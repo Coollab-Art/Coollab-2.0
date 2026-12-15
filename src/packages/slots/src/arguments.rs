@@ -5,7 +5,7 @@
 use crate::matching::{Ties, TypeRank, match_by_role_then_rank};
 use crate::{
     Arriving, BoundTypes, Carrier, Form, InputSlot, InputSlotContract, Interface, Signature,
-    SlotId, SlotType, UnplugSourceInput, UsersWires,
+    SlotId, SlotType, UnplugSourceInput, UserWires,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -64,17 +64,17 @@ pub enum NotAnArgument {
 impl Interface {
     /// The inputs taking the arguments of `signature`, in its order, as
     /// [`Signature::inputs_matching_parameters_in`] picks them; blocked where one of them is an
-    /// input the user wired, in `users_wires`, or one that cannot be an argument
+    /// input the user wired, in `user_wires`, or one that cannot be an argument
     /// ([`InputSlot::argument_use`]).
     pub fn arguments_for(
         &self,
         signature: &Signature,
-        users_wires: &UsersWires,
+        user_wires: &UserWires,
     ) -> Result<Vec<&InputSlot>, Blocked> {
         let arguments = signature.inputs_matching_parameters_in(self)?;
         for (input, parameter) in arguments.iter().zip(&signature.inputs) {
             let (parameter_type, id) = (parameter.slot_type(), input.contract.id.clone());
-            if users_wires.contains(&id) {
+            if user_wires.contains(&id) {
                 return Err(Blocked::Wired {
                     parameter_type,
                     input: id,

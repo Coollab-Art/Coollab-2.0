@@ -302,7 +302,7 @@ fn connect_members(
         let located = at_member(compiled, member);
         let mut table_wired_into =
             |graph: &mut HirGraph| -> Result<OutputPin<TypedAtConstruction>> {
-                let (wires, _) = (scene.wires_into(graph, member.index, None)).map_err(&located)?;
+                let (wires, _) = (scene.feeds_into(graph, member.index, None)).map_err(&located)?;
                 let wire = (wires.get(&SlotPath::of_slot(graph_ui_node_pin_id())))
                     .internal_context("a Table of particles has no wire into it")?;
                 Ok(wire.producer.clone())
@@ -342,7 +342,7 @@ fn pack_parameters(
 ) -> Result<(PackParameters, Vec<Error>)> {
     let pins = pack.pins;
     let node = host.ui_node(pack.ui_node)?;
-    let (wired, mut warnings) = host.wires_into(graph, pack.ui_node, Some(pins))?;
+    let (wired, mut warnings) = host.feeds_into(graph, pack.ui_node, Some(pins))?;
     let binding = binding_of(pins, &wired, None)?;
     // The pins of its scene's run-time inputs, connected as a scene placed in a graph has its
     // inputs connected, then read by its Input UiNodes.
@@ -358,7 +358,7 @@ fn pack_parameters(
         pins,
         &binding.bound_types,
         &wired,
-        &node.split_inputs,
+        Some(&node.split_inputs),
     );
     warnings.extend(connect_and_plug(graph, &mut arguments, &wiring)?);
     let parameters = (arguments.iter())
@@ -454,7 +454,7 @@ fn rule_wires_of(
     // the `.ok()` then becomes an error.
     let reader = scene.readable_interface(member.index)?;
     // The functions placed into its inputs left unwired are nested in its placement.
-    let (wired, warnings) = scene.wires_into(graph, member.index, reader.as_deref())?;
+    let (wired, warnings) = scene.feeds_into(graph, member.index, reader.as_deref())?;
     let entry = (scene.ui_node(member.index)?.kind.rule())
         .internal_context("a rule member of a UiNode placing no rule")?;
     if let Ok(entry) = scene.scenes.get(entry)

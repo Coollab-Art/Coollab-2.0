@@ -8,7 +8,7 @@ use scene_format::{SceneId, Scenes};
 use slots::{
     ArchetypePart, Arriving, Carrier, DefaultFunction, Dimension, EntryId, Form, InputSlot,
     Interface, LeafType, LibraryEntryId, PlugEnd, PlugInto, ReadAs, Role, SlotId, SlotPath,
-    UsersWires, ValueType, Widget,
+    UserWires, ValueType, Widget,
 };
 use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
@@ -323,7 +323,7 @@ pub fn fits_in_place_of_default<D: DefaultFunctions>(
         return false;
     }
     // Nothing wired into it yet: no wire of the user's blocks passing it.
-    let read = interface.read_as_function_by(&input.contract, dimension, &UsersWires::default());
+    let read = interface.read_as_function_by(&input.contract, dimension, &UserWires::default());
     let Ok(read) = read else {
         return false;
     };

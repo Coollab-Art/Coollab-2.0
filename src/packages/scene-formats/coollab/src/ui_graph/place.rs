@@ -25,7 +25,7 @@ use scene_format::{
 };
 use slots::{
     Arriving, Binding, BoundTypes, Dimension, InputSlot, InputSlotContract, Interface, LiftedAlpha,
-    ReadAsFunction, Role, SlotId, SlotPath, UsersWires,
+    ReadAsFunction, Role, SlotId, SlotPath, UserWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -41,10 +41,10 @@ pub(super) struct SceneLowering<'a> {
     kind: AuthoredSceneKind,
     /// The pack UiNodes inlining it into the scene compiled, the outermost first, which enclose
     /// each of its UiNodes ([`UiNodePath::enclosing`]); none for the scene compiled itself.
-    enclosing: Vec<AuthoredId>,
+    pub(super) enclosing: Vec<AuthoredId>,
     inputs: InputsFrom,
     /// What each UiNode, and each placement nested in one, placed so far gives, by its id.
-    producers: HashMap<Producer, Placed<'a>>,
+    pub(super) producers: HashMap<Producer, PlacedOutputs<'a>>,
     /// The UiNode previewed, placed even where it feeds only inputs calling a scene on each row,
     /// which compile it into their own.
     pub(super) previewed: Option<UiNodeIndex>,
@@ -83,7 +83,7 @@ impl<'a> GraphIndex<'a> {
 }
 
 /// What a UiNode, or a placement nested in one, placed gives.
-pub(super) struct Placed<'a> {
+pub(super) struct PlacedOutputs<'a> {
     pub(super) outputs: OutputPins,
     /// What a reader of a function may read it as, in place of its value: a function of some of
     /// its inputs. `None` for a UiNode placing no scene.
@@ -93,7 +93,7 @@ pub(super) struct Placed<'a> {
     pub(super) functions: BTreeMap<Vec<SlotId>, OutputPin<TypedAtConstruction>>,
 }
 
-impl Placed<'_> {
+impl PlacedOutputs<'_> {
     fn outputs(outputs: OutputPins) -> Self {
         Self {
             outputs,
@@ -109,49 +109,61 @@ pub(super) struct PassablePlacement<'a> {
     pub(super) placement: &'a Placement,
     scene: Cow<'a, Scene>,
     pub(super) interface: Arc<Interface>,
-    split: &'a BTreeSet<SlotPath>,
+    split: Option<&'a BTreeSet<SlotPath>>,
     /// Every wire into it, what is nested in it included.
     wired: BTreeMap<SlotPath, Wire>,
     /// What the user wired into its inputs, which alone decides whether it can be passed as a
     /// function: what is nested in it fills an input only for what reads its value, while a
     /// reader of it as a function takes that input as an argument.
-    pub(super) users_wires: UsersWires,
+    pub(super) user_wires: UserWires,
     bound: BoundSlots,
 }
 
 impl PassablePlacement<'_> {
-    /// Its scene into `graph` as `function`, placed in the authored scene `host_scene`: its inputs
-    /// other than the function's arguments wired as it wires them.
+    /// Its scene into `graph` as `function`, placed at `at`: its inputs other than the
+    /// function's arguments wired as it wires them.
     pub(super) fn place_as_function(
         &self,
         graph: &mut HirGraph,
-        host_scene: scene_format::SceneId,
+        at: &PlacingIn,
         function: &ReadAsFunction,
     ) -> Result<OutputPin<TypedAtConstruction>> {
-        let arrivals = (&self.wired, self.split, &self.bound);
-        (self.placement).place_as_function(graph, &self.scene, host_scene, arrivals, function)
+        let arrivals = Arrivals {
+            wired: &self.wired,
+            split: self.split,
+            implicit: None,
+            bound: &self.bound,
+        };
+        (self.placement).place_as_function(graph, &self.scene, at, arrivals, function)
     }
 }
 
 /// A placement to place: a UiNode's, on the canvas, or one nested in an input of another's.
 #[derive(Clone, Copy)]
-pub(super) struct Site<'a> {
+pub(super) struct ToPlace<'a> {
     pub(super) placement: &'a Placement,
     /// The UiNode placing it, which wires go into; `None` for a nested placement, which none do.
     pub(super) ui_node: Option<UiNodeIndex>,
-    split: &'a BTreeSet<SlotPath>,
+    /// The inputs its UiNode splits; `None` for a nested placement, which no wire goes into.
+    split: Option<&'a BTreeSet<SlotPath>>,
 }
 
-/// A nested placement splits no input: no wire goes into it.
-static NOTHING_SPLIT: BTreeSet<SlotPath> = BTreeSet::new();
-
-impl<'a> Site<'a> {
+impl<'a> ToPlace<'a> {
     /// The placement nested as `nested`.
     fn nested(nested: &'a NestedUiPlacement) -> Self {
         Self {
             placement: &nested.placement,
             ui_node: None,
-            split: &NOTHING_SPLIT,
+            split: None,
+        }
+    }
+
+    /// The placement of `ui_node`, the UiNode at `index`.
+    fn of_ui_node(placement: &'a Placement, index: UiNodeIndex, ui_node: &'a UiNode) -> Self {
+        Self {
+            placement,
+            ui_node: Some(index),
+            split: Some(&ui_node.split_inputs),
         }
     }
 }
@@ -225,11 +237,6 @@ impl<'a> SceneLowering<'a> {
         Some(&self.producers.get(&id)?.outputs)
     }
 
-    /// What the UiNode, or the placement nested in one, `id` gives, once placed, to read.
-    pub(super) fn placed_mut(&mut self, id: Producer) -> Option<&mut Placed<'a>> {
-        self.producers.get_mut(&id)
-    }
-
     pub(super) fn ui_node(&self, index: UiNodeIndex) -> Result<&'a UiNode> {
         node_at(self.ui_graph, index)
     }
@@ -275,7 +282,7 @@ impl<'a> SceneLowering<'a> {
                     InputsFrom::Defaults => self.input_default(graph, index, input)?,
                 };
                 (
-                    Placed::outputs(OutputPins::new(vec![(
+                    PlacedOutputs::outputs(OutputPins::new(vec![(
                         GRAPH_UI_NODE_PIN.to_owned(),
                         producer,
                     )])),
@@ -285,14 +292,14 @@ impl<'a> SceneLowering<'a> {
             // The graph's parameter playing it: what its caller passes, or for
             // the graph shown on its own, its driver.
             UiNodeKind::InheritedInput(input) => (
-                Placed::outputs(OutputPins::new(vec![(
+                PlacedOutputs::outputs(OutputPins::new(vec![(
                     GRAPH_UI_NODE_PIN.to_owned(),
                     graph.role_parameter(&input.role),
                 )])),
                 Vec::new(),
             ),
             UiNodeKind::Value(value) => (
-                Placed::outputs(OutputPins::new(vec![(
+                PlacedOutputs::outputs(OutputPins::new(vec![(
                     GRAPH_UI_NODE_PIN.to_owned(),
                     self.read_own_value_slot(graph, index, &value.label)?,
                 )])),
@@ -300,7 +307,7 @@ impl<'a> SceneLowering<'a> {
             ),
             UiNodeKind::Output(output) => {
                 let (outputs, warnings) = self.place_output(graph, index, output)?;
-                (Placed::outputs(outputs), warnings)
+                (PlacedOutputs::outputs(outputs), warnings)
             }
         };
         self.producers
@@ -403,7 +410,7 @@ impl<'a> SceneLowering<'a> {
             Some(_) => None,
             None => Some(interface_of(&self.ui_node(index)?.kind, self.scenes)?),
         };
-        let (wired, _) = self.wires_into(graph, index, interface.as_deref())?;
+        let (wired, _) = self.feeds_into(graph, index, interface.as_deref())?;
         let path = SlotPath::of_slot(graph_ui_node_pin_id());
         let Some(wire) = wired.get(&path) else {
             return Err(
@@ -486,50 +493,104 @@ impl<'a> SceneLowering<'a> {
         graph: &mut HirGraph,
         index: UiNodeIndex,
         implicit: Option<ImplicitInput>,
-    ) -> Result<(Placed<'a>, Vec<Error>)> {
+    ) -> Result<(PlacedOutputs<'a>, Vec<Error>)> {
         let ui_node = self.ui_node(index)?;
         let placement =
             (ui_node.placement()).internal_context("placing a node placing no scene")?;
-        let site = Site {
-            placement,
-            ui_node: Some(index),
-            split: &ui_node.split_inputs,
-        };
-        self.place_placement(graph, site, implicit, None)
+        let to_place = ToPlace::of_ui_node(placement, index, ui_node);
+        self.place_placement(graph, to_place, implicit, None)
     }
 
-    /// The placement `site` into the graph, its inputs wired - the placements nested in it placed
-    /// first, drawing the particles it draws, else `particles` -, fed by `implicit` or filled in,
-    /// its call sited at its path: what it gives, and its scene's interface warnings.
+    /// The placement `to_place` into the graph, its inputs wired as [`Self::arrivals_of`] says,
+    /// fed by `implicit` or filled in, its call sited at its path: what it gives, and its scene's
+    /// interface warnings.
     fn place_placement(
         &mut self,
         graph: &mut HirGraph,
-        site: Site<'a>,
+        to_place: ToPlace<'a>,
         implicit: Option<ImplicitInput>,
         particles: Option<&OutputPin<TypedAtConstruction>>,
-    ) -> Result<(Placed<'a>, Vec<Error>)> {
-        let placement = site.placement;
+    ) -> Result<(PlacedOutputs<'a>, Vec<Error>)> {
+        let placement = to_place.placement;
         let scene = placement.scene(self.scenes)?;
         let interface = Arc::clone(scene.interface().ready_or_error()?);
+        let (wired, not_by_user, bound, mut warnings) = self.arrivals_of(
+            graph,
+            to_place,
+            (&scene, &interface),
+            implicit.as_ref(),
+            particles,
+        )?;
+        let arrivals = Arrivals {
+            wired: &wired,
+            split: to_place.split,
+            implicit,
+            bound: &bound,
+        };
+        let at = placing_in(self.ui_graph, &self.enclosing, self.scene_render_size);
+        let (outputs, placing_warnings) = placement.place(graph, &scene, &at, arrivals)?;
+        warnings.extend(placing_warnings);
+        let user_wires = UserWires::new((interface.inputs.iter()).filter_map(|input| {
+            let id = &input.contract.id;
+            if not_by_user.contains(&SlotPath::of_slot(id.clone())) {
+                return None;
+            }
+            Some((id.clone(), wired_slot_type(&wired, id)?))
+        }));
+        let passable = PassablePlacement {
+            placement,
+            scene,
+            interface,
+            split: to_place.split,
+            wired,
+            user_wires,
+            bound,
+        };
+        let placed = PlacedOutputs {
+            outputs,
+            passable: Some(passable),
+            functions: BTreeMap::new(),
+        };
+        Ok((placed, warnings))
+    }
+
+    /// What arrives at the inputs of `to_place`, placing `scene` of `interface`: the wires of the
+    /// canvas, then the placements nested in it, placed first, drawing the particles it draws,
+    /// else `particles`, and the shape of those particles; which of them the user wired none of;
+    /// what that binds it to; and the warnings of what is nested. `implicit` is fed into it, and
+    /// read to bind it.
+    fn arrivals_of(
+        &mut self,
+        graph: &mut HirGraph,
+        to_place: ToPlace<'a>,
+        (scene, interface): (&Scene, &Interface),
+        implicit: Option<&ImplicitInput>,
+        particles: Option<&OutputPin<TypedAtConstruction>>,
+    ) -> Result<(
+        BTreeMap<SlotPath, Wire>,
+        BTreeSet<SlotPath>,
+        BoundSlots,
+        Vec<Error>,
+    )> {
+        let placement = to_place.placement;
         // The wires of the UiNodes of the canvas first: a renderer's Table of particles is one,
         // which what is nested in it reads the shape of.
-        let mut wired = match site.ui_node {
-            Some(index) => self.canvas_wires_into(graph, index, Some(&interface))?,
+        let mut wired = match to_place.ui_node {
+            Some(index) => self.canvas_feeds_into(graph, index, Some(interface))?,
             None => BTreeMap::new(),
         };
-        let particles =
-            drawn_particles(&interface, &wired, implicit.as_ref()).or_else(|| particles.cloned());
-        let (nested, mut warnings) =
-            self.nested_feeds(graph, placement, Some(&interface), particles.as_ref())?;
-        let mut not_users: BTreeSet<SlotPath> = nested.keys().cloned().collect();
+        let particles = drawn_particles(interface, &wired, implicit).or_else(|| particles.cloned());
+        let (nested, warnings) =
+            self.nested_feeds(graph, placement, Some(interface), particles.as_ref())?;
+        let mut not_by_user: BTreeSet<SlotPath> = nested.keys().cloned().collect();
         wired.extend(nested);
         if let Some(particles) = &particles {
             let unset = |id: &SlotId| {
                 !placement.values_set_by_owner.contains_key(id)
                     && !wired.contains_key(&SlotPath::of_slot(id.clone()))
             };
-            let shapes = particle_shapes(graph, &interface, particles, unset)?;
-            not_users.extend(shapes.keys().cloned());
+            let shapes = particle_shapes(graph, interface, particles, unset)?;
+            not_by_user.extend(shapes.keys().cloned());
             wired.extend(shapes);
         }
         // A renderer draws its particle scene's particles while nothing is wired into it - here,
@@ -548,52 +609,16 @@ impl<'a> SceneLowering<'a> {
             }
         };
         // No UiNode name in these errors: `lower` adds it.
-        let binding = binding_of(&interface, &wired, implicit.as_ref());
+        let binding = binding_of(interface, &wired, implicit);
         // An input with nothing to read says so before a binding refusing it does.
         let dimension = (binding.as_ref()).map_or(Dimension::default(), |binding| {
             binding.bound_types.dimension()
         });
-        verify_functions_wired((&interface, &scene), &wired, dimension)
+        verify_functions_wired((interface, scene), &wired, dimension)
             .map_err(pointing_to_a_particle_scene)?;
         let binding = binding.map_err(pointing_to_a_particle_scene)?;
-        let bound = self.bound_slots_of(site, &interface, &binding)?;
-        let at = PlacingIn {
-            host_scene: self.ui_graph.scene,
-            enclosing: &self.enclosing,
-            render_size: self.scene_render_size,
-            host_scale: self.ui_graph.resolution_scale,
-        };
-        let arrivals = Arrivals {
-            wired: &wired,
-            split: site.split,
-            implicit,
-            binding: &binding,
-            bound: &bound,
-        };
-        let (outputs, placing_warnings) = placement.place(graph, &scene, &at, arrivals)?;
-        warnings.extend(placing_warnings);
-        let users_wires = UsersWires::new((interface.inputs.iter()).filter_map(|input| {
-            let id = &input.contract.id;
-            if not_users.contains(&SlotPath::of_slot(id.clone())) {
-                return None;
-            }
-            Some((id.clone(), wired_slot_type(&wired, id)?))
-        }));
-        let passable = PassablePlacement {
-            placement,
-            scene,
-            interface,
-            split: site.split,
-            wired,
-            users_wires,
-            bound,
-        };
-        let placed = Placed {
-            outputs,
-            passable: Some(passable),
-            functions: BTreeMap::new(),
-        };
-        Ok((placed, warnings))
+        let bound = self.bound_slots_of(to_place, interface, &binding)?;
+        Ok((wired, not_by_user, bound, warnings))
     }
 
     /// What the placements nested in `placement`, of `interface` - `None` where it cannot be read
@@ -641,11 +666,26 @@ impl<'a> SceneLowering<'a> {
         let located =
             |error: Error| (error.context(format!("the node '{label}'"))).attach(id.as_authored());
         let (placed, warnings) =
-            (self.place_placement(graph, Site::nested(nested), None, particles)).with_context(
+            (self.place_placement(graph, ToPlace::nested(nested), None, particles)).with_context(
                 || format!("placing '{label}', the function of its input '{input}'"),
             )?;
         self.producers.insert(Producer::Placement(id), placed);
         Ok(warnings.into_iter().map(located).collect())
+    }
+}
+
+/// Where a placement of `ui_graph` is placed: in its authored scene, inlined by the packs
+/// `enclosing` it, at `render_size` where that is not the graph's, and at its scene's scale.
+pub(super) fn placing_in<'p>(
+    ui_graph: &UiGraph,
+    enclosing: &'p [AuthoredId],
+    render_size: Option<OutputPin<DtyImageSize>>,
+) -> PlacingIn<'p> {
+    PlacingIn {
+        host_scene: ui_graph.scene,
+        enclosing,
+        render_size,
+        host_scale: ui_graph.resolution_scale,
     }
 }
 
@@ -750,24 +790,24 @@ pub(super) fn is_wired(ui_graph: &UiGraph, index: UiNodeIndex, slot: &SlotId) ->
 }
 
 impl<'a> SceneLowering<'a> {
-    /// What the placement `site` of a scene of `interface` as `binding` says binds it to: its
+    /// What the placement `to_place` of a scene of `interface` as `binding` says binds it to: its
     /// types, and the scene fed to each of its inputs calling one on each row - wired, or nested
     /// there. A user error where none is.
     fn bound_slots_of(
         &self,
-        site: Site<'a>,
+        to_place: ToPlace<'a>,
         interface: &Interface,
         binding: &Binding,
     ) -> Result<BoundSlots> {
         let mut functions = BTreeMap::new();
         for input in interface.inputs_called_on_rows() {
             let id = &input.contract.id;
-            let wire = (site.ui_node.into_iter())
+            let wire = (to_place.ui_node.into_iter())
                 .flat_map(|index| self.connections_into(index))
                 .find(|wire| wire.to_input.slot == *id);
-            let called = match (wire, site.placement.nested.get(id)) {
-                (Some(wire), _) => self.site_of(wire.from)?,
-                (None, Some(nested)) => Site::nested(nested),
+            let called = match (wire, to_place.placement.nested.get(id)) {
+                (Some(wire), _) => self.to_place_at(wire.from)?,
+                (None, Some(nested)) => ToPlace::nested(nested),
                 (None, None) => {
                     let label = input.label(binding.bound_types.dimension());
                     return Err(
@@ -790,7 +830,7 @@ impl<'a> SceneLowering<'a> {
 
     /// The placement of the UiNode at `index`, called as a function. A user error where it places
     /// none.
-    fn site_of(&self, index: UiNodeIndex) -> Result<Site<'a>> {
+    fn to_place_at(&self, index: UiNodeIndex) -> Result<ToPlace<'a>> {
         let ui_node = self.ui_node(index)?;
         let placement = (ui_node.placement()).filter(|_| ui_node.kind.places_a_scene());
         let Some(placement) = placement else {
@@ -800,25 +840,21 @@ impl<'a> SceneLowering<'a> {
             )
             .fix("wire a node placing a scene into the input instead"));
         };
-        Ok(Site {
-            placement,
-            ui_node: Some(index),
-            split: &ui_node.split_inputs,
-        })
+        Ok(ToPlace::of_ui_node(placement, index, ui_node))
     }
 
-    /// The scene of the placement `site`, fed to `input`, calling it on each row, on a placement
+    /// The scene of the placement `to_place`, fed to `input`, calling it on each row, on a placement
     /// binding `bound_types`: the column each of its inputs reads, and its compile at the types it
     /// declares, the scenes fed to its own inputs calling one. A user error where it fits not, or
     /// where a wire, or a placement nested in it, feeds one of its inputs that calls no scene: a
     /// scene called on each row reads its arguments from what calls it.
     fn wired_function(
         &self,
-        site: Site<'a>,
+        to_place: ToPlace<'a>,
         input: &InputSlotContract,
         bound_types: &BoundTypes,
     ) -> Result<BoundFunction> {
-        let placement = site.placement;
+        let placement = to_place.placement;
         let label = &placement.label;
         if let Some(scene) = placement.placed.placed_entry()
             && self.scenes.name(scene).is_none()
@@ -834,7 +870,7 @@ impl<'a> SceneLowering<'a> {
         };
         // TODO(Functions) the inputs of a scene called on each row that read no column as
         // captures: what is wired into them, or set on them.
-        let captured = (site.ui_node.into_iter())
+        let captured = (to_place.ui_node.into_iter())
             .flat_map(|index| self.connections_into(index))
             .map(|wire| &wire.to_input.slot)
             .chain(placement.nested.keys())
@@ -852,7 +888,7 @@ impl<'a> SceneLowering<'a> {
             })?;
         // TODO(Functions) bind a generic scene's inputs to the columns they read, which
         // `verify_called_on_rows` refuses until then.
-        let own = self.bound_slots_of(site, interface, &interface.unbound_binding())?;
+        let own = self.bound_slots_of(to_place, interface, &interface.unbound_binding())?;
         BoundFunction::new(interface.clone(), rows_read, scene.callee_for(&own))
     }
 

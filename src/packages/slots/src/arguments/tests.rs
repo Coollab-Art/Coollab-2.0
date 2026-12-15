@@ -2,7 +2,7 @@ use super::*;
 use crate::test_support::{code_input, id, input, output, predicate};
 use crate::{
     ArchetypePart, Encoding, InputSlotContract, LeafType, OutputSlot, OutputSlotContract, Role,
-    UsersWires, ValueType,
+    UserWires, ValueType,
 };
 
 /// Unroled parameters of different types are each found by type, whatever the order the
@@ -171,7 +171,7 @@ fn a_parameter_playing_a_role_is_taken_by_the_input_playing_it() {
 #[test]
 fn a_user_wire_into_an_argument_blocks_passing_a_pick_does_not() {
     let gradient = colour_of(input("t", ValueType::Percentage).contract);
-    let wired = |input: &str| UsersWires::new([(id(input), SlotType::single(ValueType::Number))]);
+    let wired = |input: &str| UserWires::new([(id(input), SlotType::single(ValueType::Number))]);
     let mix = mix_colors();
     assert!(matches!(
         mix.arguments_for(&gradient, &wired("t")),
@@ -196,7 +196,7 @@ fn an_input_read_as_data_cannot_be_an_argument() {
         outputs: vec![output("height", LeafType::single(ValueType::Number)).contract],
     };
     assert!(matches!(
-        sine.arguments_for(&curve, &UsersWires::default()),
+        sine.arguments_for(&curve, &UserWires::default()),
         Err(Blocked::NotAnArgument {
             why: NotAnArgument::ReadAsData { by: None },
             ..

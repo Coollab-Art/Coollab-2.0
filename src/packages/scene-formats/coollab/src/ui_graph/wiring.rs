@@ -3,6 +3,7 @@
 //! each row.
 
 use super::place::SceneLowering;
+use super::place::placing_in;
 use super::{Producer, UiNodeIndex, interface_of};
 use compiler::hir_graph::HirGraph;
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
@@ -17,13 +18,13 @@ impl<'a> SceneLowering<'a> {
     /// ([`Self::nested_feeds`]), read as [`Self::read_feed`] says. `reader` is the UiNode's
     /// interface, `None` for one whose inputs read no function. Also the warnings of what is
     /// nested in it.
-    pub(super) fn wires_into(
+    pub(super) fn feeds_into(
         &mut self,
         graph: &mut HirGraph,
         index: UiNodeIndex,
         reader: Option<&Interface>,
     ) -> Result<(BTreeMap<SlotPath, Wire>, Vec<Error>)> {
-        let mut wired = self.canvas_wires_into(graph, index, reader)?;
+        let mut wired = self.canvas_feeds_into(graph, index, reader)?;
         let Some(placement) = self.ui_node(index)?.placement() else {
             return Ok((wired, Vec::new()));
         };
@@ -32,8 +33,8 @@ impl<'a> SceneLowering<'a> {
         Ok((wired, warnings))
     }
 
-    /// [`Self::wires_into`], of the wires of the canvas alone.
-    pub(super) fn canvas_wires_into(
+    /// [`Self::feeds_into`], of the wires of the canvas alone.
+    pub(super) fn canvas_feeds_into(
         &mut self,
         graph: &mut HirGraph,
         index: UiNodeIndex,
@@ -82,8 +83,8 @@ impl<'a> SceneLowering<'a> {
         reads: Option<&InputSlotContract>,
         into: &SlotPath,
     ) -> Result<OutputPin<TypedAtConstruction>> {
-        let host_scene = self.ui_graph.scene;
-        let placed = (self.placed_mut(from))
+        let at = placing_in(self.ui_graph, &self.enclosing, self.scene_render_size);
+        let placed = (self.producers.get_mut(&from))
             .internal_context("it is fed by a node that has not been built yet")?;
         let value = output_at(graph, &placed.outputs, output)
             .with_context(|| format!("reading the wire into '{into}'"))?;
@@ -96,7 +97,7 @@ impl<'a> SceneLowering<'a> {
         let passable_scene = PassableScene {
             interface: &passable.interface,
             label: (&passable.placement.label).into(),
-            users_wires: &passable.users_wires,
+            user_wires: &passable.user_wires,
         };
         match passable_scene.read_by(reads)? {
             Ok(None) => Ok(value),
@@ -104,7 +105,7 @@ impl<'a> SceneLowering<'a> {
                 if let Some(built) = placed.functions.get(&function.arguments) {
                     return Ok(built.clone());
                 }
-                let built = passable.place_as_function(graph, host_scene, &function)?;
+                let built = passable.place_as_function(graph, &at, &function)?;
                 placed.functions.insert(function.arguments, built.clone());
                 Ok(built)
             }

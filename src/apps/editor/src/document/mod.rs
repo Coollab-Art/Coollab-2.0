@@ -862,7 +862,7 @@ impl Document {
             }
             let placed = placed?;
             let controller = placed.scene_input(input)?;
-            (placed.input_values().slot_value_as_set(controller))
+            (placed.input_values().slot_value_if_it_fits(controller))
                 .or(controller.fields(placed.dimension()).default.as_ref())
         })
     }

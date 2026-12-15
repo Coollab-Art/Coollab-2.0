@@ -389,7 +389,7 @@ fn value_grid(
                 let Some(default) = &slot.fields(values.pins().dimension()).default else {
                     continue;
                 };
-                let held = values.slot_value_as_set(slot).unwrap_or(default);
+                let held = values.slot_value_if_it_fits(slot).unwrap_or(default);
                 shown += 1;
                 let slot_id = &slot.contract.id;
                 // A value following the dimension is held in 3D, shown in its UiNode's.

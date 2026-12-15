@@ -9,7 +9,7 @@ use compiler::pin::{InputPinGroup, OutputPin, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::DtyImageSize;
 use runtime::{AuthoredId, SceneId, UiNodePath};
 use slots::prelude::{FrequencyValue, ValueRef, hash_value};
-use slots::{Binding, BoundTypes, Interface, ReadAsFunction, ResolutionScale, SlotId, SlotPath};
+use slots::{Interface, ReadAsFunction, ResolutionScale, SlotId, SlotPath};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
@@ -22,16 +22,16 @@ runtime::authored_id_type!(
 );
 
 /// What a placement places, and as what: a scene its host lists, a rule, or a scene only it holds,
-/// made from what the user typed on it (a Math Expression's code), of its format `I`. Each carries
+/// made from what the user typed on it (a Math Expression's code), of its format `Inline`. Each carries
 /// only the modes it may be placed in.
 #[derive(Clone, Debug, PartialEq, Hash)]
-pub enum Placed<I> {
+pub enum Placed<Inline> {
     /// A scene its host lists, run as `PlacedAs` says.
     Scene(SceneId, PlacedAs),
     /// A particle rule, by its host's entry holding it, which a particle scene compiles into its
     /// system: no scene is called.
     Rule(SceneId),
-    Inline(I),
+    Inline(Inline),
 }
 
 /// What a placement of a scene its host lists makes of it, which the user picks by the nodes
@@ -48,7 +48,7 @@ pub enum PlacedAs {
     Pack,
 }
 
-impl<I> Placed<I> {
+impl<Inline> Placed<Inline> {
     /// The scene it runs, as a scene or a pack; `None` for a rule, and a scene only it holds.
     pub fn scene(&self) -> Option<SceneId> {
         match self {
@@ -75,7 +75,7 @@ impl<I> Placed<I> {
     }
 
     /// The scene only it holds; `None` for one of its host's.
-    pub fn inline(&self) -> Option<&I> {
+    pub fn inline(&self) -> Option<&Inline> {
         match self {
             Placed::Inline(inline) => Some(inline),
             Placed::Scene(..) | Placed::Rule(_) => None,
@@ -83,7 +83,7 @@ impl<I> Placed<I> {
     }
 
     /// As [`Self::inline`], to edit.
-    pub fn inline_mut(&mut self) -> Option<&mut I> {
+    pub fn inline_mut(&mut self) -> Option<&mut Inline> {
         match self {
             Placed::Inline(inline) => Some(inline),
             Placed::Scene(..) | Placed::Rule(_) => None,
@@ -116,15 +116,15 @@ pub trait InlineSource {
 }
 
 /// A scene placed somewhere - on a canvas, by a UiNode - with what is set on it. Its format knows
-/// nothing of its host but the values `A` it sets on its inputs: what it compiles (the format's
+/// nothing of its host but the values `Values` it sets on its inputs: what it compiles (the format's
 /// lowering), or all the user set (the editor's document).
 #[derive(Clone, Debug, PartialEq)]
-pub struct ScenePlacement<I, A> {
+pub struct ScenePlacement<Inline, Values> {
     pub id: ScenePlacementId,
     /// What errors and profiles call it. Display only: two placements may share one.
     pub label: String,
-    pub placed: Placed<I>,
-    pub values: A,
+    pub placed: Placed<Inline>,
+    pub values: Values,
     /// The values its owner's default function sets on its inputs
     /// ([`slots::DefaultInput::Value`]): what an input left unwired reads until edited, in place
     /// of its scene's default.
@@ -137,15 +137,15 @@ pub struct ScenePlacement<I, A> {
     pub update_rate: UpdateRate<FrequencyValue>,
     /// The placements nested in its inputs, by input: the function placed into each, its default
     /// or one the user picked, which it places as what feeds that input.
-    pub nested: BTreeMap<SlotId, NestedPlacement<I, A>>,
+    pub nested: BTreeMap<SlotId, NestedPlacement<Inline, Values>>,
 }
 
 /// A placement nested in an input of another ([`ScenePlacement::nested`]).
 #[derive(Clone, Debug, PartialEq)]
-pub struct NestedPlacement<I, A> {
+pub struct NestedPlacement<Inline, Values> {
     /// Its output feeding the input.
     pub output: SlotId,
-    pub placement: ScenePlacement<I, A>,
+    pub placement: ScenePlacement<Inline, Values>,
 }
 
 /// Where a placement is placed.
@@ -165,21 +165,22 @@ pub struct PlacingIn<'a> {
 pub struct Arrivals<'a> {
     pub wired: &'a BTreeMap<SlotPath, Wire>,
     /// The Bundle inputs, and members of them, split into their members' pins: a wire into a
-    /// member composes every Bundle above it, split or not.
-    pub split: &'a BTreeSet<SlotPath>,
+    /// member composes every Bundle above it, split or not. `None` for a placement nested in an
+    /// input, which no wire goes into.
+    pub split: Option<&'a BTreeSet<SlotPath>>,
     pub implicit: Option<ImplicitInput<'a>>,
-    pub binding: &'a Binding,
+    /// What its scene is bound to, its types included.
     pub bound: &'a BoundSlots,
 }
 
-impl<I, A> ScenePlacement<I, A> {
+impl<Inline, Values> ScenePlacement<Inline, Values> {
     /// `placed`, labelled `label`, as placed: stepped every frame, nothing set on it but
     /// `values`.
     pub fn new(
         id: ScenePlacementId,
         label: impl Into<String>,
-        placed: Placed<I>,
-        values: A,
+        placed: Placed<Inline>,
+        values: Values,
     ) -> Self {
         Self {
             id,
@@ -220,9 +221,9 @@ impl<I, A> ScenePlacement<I, A> {
 
     /// The same placement setting `values`, and nesting nothing: each placement nested in it sets
     /// values of its own, which its holder nests with them.
-    pub fn with_values<B>(&self, values: B) -> ScenePlacement<I, B>
+    pub fn with_values<NewValues>(&self, values: NewValues) -> ScenePlacement<Inline, NewValues>
     where
-        I: Clone,
+        Inline: Clone,
     {
         ScenePlacement {
             id: self.id,
@@ -240,7 +241,7 @@ impl<I, A> ScenePlacement<I, A> {
     /// placements nested in it, which their holder hashes.
     pub fn hash_compiled(&self, compiled: &mut impl Hasher)
     where
-        I: Hash,
+        Inline: Hash,
     {
         let ScenePlacement {
             id,
@@ -278,8 +279,7 @@ impl<I, A> ScenePlacement<I, A> {
         let update_rate =
             (self.update_rate).map(|rate| graph.add_node(HirConstant::new(rate.clone())));
         let (mut call, mut warnings) = scene.place(&self.label, arrivals.bound, update_rate)?;
-        let bound_types = &arrivals.binding.bound_types;
-        let wiring = self.wiring(at, interface, bound_types, arrivals.wired, arrivals.split);
+        let wiring = self.wiring(at, interface, &arrivals);
         // Its own scale times its host's: what it places renders at that fraction of the render
         // size, but only its own scale stores its outputs - what its host's alone shrinks, the
         // host stores, so a scene at 50% does not bake between every placement.
@@ -309,31 +309,34 @@ impl<I, A> ScenePlacement<I, A> {
         Ok((outputs, warnings))
     }
 
-    /// Its scene `scene` into `graph` as `function`, bound as `bound`: its inputs other than the
-    /// function's arguments wired as `wired` wires them, the others reading what is set on them.
+    /// Its scene `scene` into `graph` as `function`, at `at`: its inputs other than the function's
+    /// arguments wired as `arrivals` says, the others reading what is set on them. Its call is
+    /// sited nowhere: a placement read as a value and as functions places a call each, which one
+    /// site would give one state.
     pub fn place_as_function(
         &self,
         graph: &mut HirGraph,
         scene: &Scene,
-        host_scene: SceneId,
-        (wired, split, bound): (&BTreeMap<SlotPath, Wire>, &BTreeSet<SlotPath>, &BoundSlots),
+        at: &PlacingIn,
+        arrivals: Arrivals,
         function: &ReadAsFunction,
     ) -> Result<OutputPin<TypedAtConstruction>> {
         let interface = scene.interface().ready_or_error()?;
         let arguments = &function.arguments;
-        let mut function = scene.place_as_function(&self.label, bound, function)?;
+        let mut function = scene.place_as_function(&self.label, arrivals.bound, function)?;
         // What is wired into its arguments is their default, never read: a reader passes them.
-        let parameters: BTreeMap<SlotPath, Wire> = (wired.iter())
+        let parameters: BTreeMap<SlotPath, Wire> = (arrivals.wired.iter())
             .filter(|(path, _)| !arguments.contains(&path.slot))
             .map(|(path, wire)| (path.clone(), wire.clone()))
             .collect();
-        let at = PlacingIn {
-            host_scene,
-            enclosing: &[],
-            render_size: None,
-            host_scale: ResolutionScale::default(),
-        };
-        let wiring = self.wiring(&at, interface, &bound.types, &parameters, split);
+        let wiring = self.wiring(
+            at,
+            interface,
+            &Arrivals {
+                wired: &parameters,
+                ..arrivals
+            },
+        );
         connect_and_plug(graph, &mut function, &wiring)?;
         graph.add_node(function).output_pin()
     }
@@ -342,22 +345,20 @@ impl<I, A> ScenePlacement<I, A> {
         &'w self,
         at: &PlacingIn,
         interface: &'w Interface,
-        bound_types: &'w BoundTypes,
-        wired: &'w BTreeMap<SlotPath, Wire>,
-        split: &BTreeSet<SlotPath>,
+        arrivals: &Arrivals<'w>,
     ) -> PlacementWiring<'w> {
         PlacementWiring::new(
             (at.host_scene, self.id.as_authored()),
             &self.values_set_by_owner,
             interface,
-            bound_types,
-            wired,
-            split,
+            &arrivals.bound.types,
+            arrivals.wired,
+            arrivals.split,
         )
     }
 }
 
-impl<I: InlineSource, A> ScenePlacement<I, A> {
+impl<Inline: InlineSource, Values> ScenePlacement<Inline, Values> {
     /// The scene it places: `scenes`' own, or the one it holds.
     pub fn scene<'s>(&self, scenes: &'s Scenes) -> Result<Cow<'s, Scene>> {
         match &self.placed {

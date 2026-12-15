@@ -279,9 +279,9 @@ impl<'a> PlacementWiring<'a> {
         interface: &'a Interface,
         bound_types: &'a BoundTypes,
         wired: &'a BTreeMap<SlotPath, Wire>,
-        split: &BTreeSet<SlotPath>,
+        split: Option<&BTreeSet<SlotPath>>,
     ) -> Self {
-        let composed = (split.iter().cloned())
+        let composed = (split.into_iter().flatten().cloned())
             .chain(wired.keys().flat_map(ancestors))
             .collect();
         Self {
@@ -318,17 +318,12 @@ pub struct Target<'a> {
     pub lifted_alpha: LiftedAlpha,
 }
 
-/// `wire`'s producer as `target`, at `path`, reads it: through the
-/// conversion `slots::plug` offers, as the wire chose it, or each part's
-/// default where it chose nothing or what it chose is no longer offered,
-/// which is a warning. Every conversion it resolves is `compiler::convert`'s. An input
-/// of code is plugged as it declares, one value of it, whatever function its placement applies
-/// to it. A user error, naming its quick fixes, on a wire `plug` refuses. Also where the wire
-/// chose a function it carries to be baked at, which the target's pin is to take
-/// (`InputPinView::bake_at`). Into a subject forwarding its alpha, only its encoding is
-/// converted, by the encoding pass: its code converts the value
-/// (`slots::AlphaForwarding::straight_read_conversion`). An internal error on a wire into such a
-/// subject that `slots::plug` has nothing to say of.
+/// `wire`'s producer as `target`, at `path`, reads it - through the conversion of
+/// `slots::plug`'s the wire chose, else each part's default, with a warning where its choice is
+/// no longer offered -, and where the wire chose to bake a function it carries, which the
+/// target's pin takes (`InputPinView::bake_at`). A user error, naming its quick fixes, on a wire
+/// `plug` refuses; an internal one on a wire into a subject forwarding its alpha that `plug` says
+/// nothing of.
 pub fn converted_producer(
     graph: &mut HirGraph,
     wire: &Wire,

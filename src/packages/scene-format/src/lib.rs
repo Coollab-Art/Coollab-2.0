@@ -15,8 +15,11 @@
 //! Every entry also has its declaration ([`EntryDeclaration`]): what its file declares, merged
 //! with the `.clbmeta` sidecar beside it - the id and name a library knows it by, and its
 //! [`EntryMetadata`], which a project keeps (`288-Entry Metadata.md`).
-//! Placing a scene, whatever its format, is here too: wiring what arrives at its inputs into its
-//! call ([`PlacementWiring`]), the inputs nothing arrives at reading the values set on them.
+//! Placing a scene, whatever its format, is here too: a [`ScenePlacement`] - what it places
+//! ([`Placed`]: a scene its host lists, as a scene or a pack, a rule, or a scene only it holds),
+//! what is set on it, and the placements nested in its inputs - placed into a graph by wiring
+//! what arrives at its inputs ([`Arrivals`]) into its call ([`PlacementWiring`]), the inputs
+//! nothing arrives at reading the values set on them.
 
 mod compilable;
 mod interface_state;

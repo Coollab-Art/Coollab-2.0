@@ -310,10 +310,10 @@ fn a_scene_wired_into_a_value_input_is_read_as_its_value() {
 /// What a wire from `interface` into `reader` reads in place of its value, the user having wired a
 /// number into each of its inputs `wired`.
 fn read_by(interface: &Interface, reader: &InputSlot, wired: &[&str]) -> ReadAs {
-    let users_wires = UsersWires::new(
+    let user_wires = UserWires::new(
         (wired.iter()).map(|input| (id(input), SlotType::single(ValueType::Number))),
     );
-    (interface.read_as_function_by(&reader.contract, Dimension::Two, &users_wires)).unwrap()
+    (interface.read_as_function_by(&reader.contract, Dimension::Two, &user_wires)).unwrap()
 }
 
 /// A reader of a `Number -> Number`.
@@ -347,8 +347,8 @@ fn a_reader_of_a_function_no_input_takes_reads_the_value() {
 #[test]
 fn a_scene_lifting_a_function_is_read_as_its_value() {
     let curve = SlotType::Leaf(function_of(&[ValueType::Number], ValueType::Number));
-    let users_wires = UsersWires::new([(id("x"), curve)]);
-    let lifted = sine().read_as_function_by(&curve_reader().contract, Dimension::Two, &users_wires);
+    let user_wires = UserWires::new([(id("x"), curve)]);
+    let lifted = sine().read_as_function_by(&curve_reader().contract, Dimension::Two, &user_wires);
     assert_eq!(lifted.unwrap(), ReadAs::Value);
 }
 
@@ -359,7 +359,7 @@ fn a_value_wired_into_the_input_taking_the_argument_is_refused() {
     let passable = PassableScene {
         interface: &sine,
         label: "Sine".into(),
-        users_wires: &UsersWires::new([(id("x"), number.clone())]),
+        user_wires: &UserWires::new([(id("x"), number.clone())]),
     };
     let Err(refusal) = passable.read_by(&curve_reader().contract).unwrap() else {
         panic!("a wire into `x` blocks passing the Sine");
@@ -509,8 +509,8 @@ fn a_scene_lifting_an_image_into_a_function_input_is_read_as_its_value() {
         "x",
         LeafType::single(ValueType::Number),
     )));
-    let users_wires = UsersWires::new([(id("color"), SlotType::Leaf(image()))]);
-    let read = glowing.read_as_function_by(&curve_reader().contract, Dimension::Two, &users_wires);
+    let user_wires = UserWires::new([(id("color"), SlotType::Leaf(image()))]);
+    let read = glowing.read_as_function_by(&curve_reader().contract, Dimension::Two, &user_wires);
     assert_eq!(read.unwrap(), ReadAs::Value);
 }
 

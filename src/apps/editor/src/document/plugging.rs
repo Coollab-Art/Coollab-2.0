@@ -8,7 +8,7 @@ use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
     Arriving, Bridge, Conversion, Dimension, InputSlot, InputSlotContract, Interface, Offer,
     OutputSlotContract, PassableScene, PlugEnd, PlugInto, QuickFix, ReadAsFunction, SlotId,
-    SlotPath, SlotType, UnplugSourceInput, UsersWires, ValueRange, refusal_error,
+    SlotPath, SlotType, UnplugSourceInput, UserWires, ValueRange, refusal_error,
 };
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -354,7 +354,7 @@ impl GraphSource {
         Some(PassableScene {
             interface: producer.interface()?,
             label: producer.node.label(node),
-            users_wires: &producer.derived.users_wires,
+            user_wires: &producer.derived.user_wires,
         })
     }
 
@@ -376,14 +376,14 @@ impl GraphSource {
         })
     }
 
-    /// What the user wired into each input of each UiNode (`DerivedPins::users_wires`).
-    fn project_users_wires(&mut self) {
+    /// What the user wired into each input of each UiNode (`DerivedPins::user_wires`).
+    fn project_user_wires(&mut self) {
         let sources: BTreeMap<InPin<NodeId>, OutPin<NodeId>> = (self.graph.wires().iter())
             .map(|wire| (wire.to, wire.from))
             .collect();
         let is_owned =
             |node: NodeId| (self.node(node)).is_some_and(|node| node.payload.owner().is_some());
-        let users_wires: Vec<(NodeId, UsersWires)> = (self.nodes())
+        let user_wires: Vec<(NodeId, UserWires)> = (self.nodes())
             .filter_map(|(node, placed)| {
                 let interface = placed.payload.interface()?;
                 let wired = (interface.inputs.iter()).filter_map(|input| {
@@ -393,12 +393,12 @@ impl GraphSource {
                     (!is_owned(from.node)).then_some(())?;
                     Some((id.clone(), self.output_type(from)?))
                 });
-                Some((node, UsersWires::new(wired)))
+                Some((node, UserWires::new(wired)))
             })
             .collect();
-        for (node, users_wires) in users_wires {
+        for (node, user_wires) in user_wires {
             if let Some(derived) = self.derived.get_mut(&node) {
-                derived.users_wires = users_wires;
+                derived.user_wires = user_wires;
             }
         }
     }
@@ -498,7 +498,7 @@ impl GraphSource {
     /// whenever a conversion chosen on one changes. Then which inputs of each UiNode are the
     /// arguments of the function every wire out of it reads it as.
     pub(super) fn project_plugs(&mut self) {
-        self.project_users_wires();
+        self.project_user_wires();
         self.plugs = self
             .graph
             .wires()

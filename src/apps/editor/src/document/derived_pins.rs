@@ -14,7 +14,7 @@ use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
     ArchetypePart, Arriving, Binding, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot,
-    Interface, OutputSlot, Role, Side, SlotId, SlotPath, SlotType, UsersWires,
+    Interface, OutputSlot, Role, Side, SlotId, SlotPath, SlotType, UserWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -70,7 +70,7 @@ pub struct DerivedPins {
     /// What the user wired into each of its inputs, by its type: never what it owns, a default or
     /// a pick, which an argument replaces. What decides whether a wire out of it reads it as a
     /// function (`slots::PassableScene`). Derived by the projection.
-    pub(super) users_wires: UsersWires,
+    pub(super) user_wires: UserWires,
 }
 
 impl DerivedPins {
@@ -84,7 +84,7 @@ impl DerivedPins {
             picker_defaults: BTreeMap::new(),
             particle_role: ParticleRole::Ordinary,
             function_arguments: BTreeSet::new(),
-            users_wires: UsersWires::default(),
+            user_wires: UserWires::default(),
         }
     }
 
@@ -571,7 +571,7 @@ impl<'a> InputValues<'a> {
 
     /// The value set on `slot`, when it is of the type the input takes now -
     /// inside its domain or not.
-    pub fn slot_value_as_set(self, slot: &InputSlot) -> Option<&'a Value> {
+    pub fn slot_value_if_it_fits(self, slot: &InputSlot) -> Option<&'a Value> {
         (self.slot_value(input_id(slot.contract.id.as_str())))
             .filter(|value| slot_takes(slot, value))
     }

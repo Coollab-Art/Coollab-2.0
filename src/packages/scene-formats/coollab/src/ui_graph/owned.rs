@@ -21,7 +21,7 @@ use crate::{
 use scene_format::{Placed, Scene, SceneId, ScenePlacementId, Scenes};
 use slots::{
     DefaultFunction, Dimension, InputSlot, Interface, LibraryEntryId, PassableScene, SlotId,
-    SlotPath, TableRows, UsersWires,
+    SlotPath, TableRows, UserWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -584,7 +584,7 @@ fn arguments_passed_by(slot: &InputSlot, name: &str, interface: &Interface) -> R
     let passable = PassableScene {
         interface,
         label: name.into(),
-        users_wires: &UsersWires::default(),
+        user_wires: &UserWires::default(),
     };
     Ok(match passable.read_by(&slot.contract)? {
         Ok(Some(function)) => function.arguments,

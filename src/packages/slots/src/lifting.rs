@@ -372,9 +372,9 @@ pub enum ReadAs {
 /// UiNode owns, a default or a pick, which an argument replaces. Only these block passing it as a
 /// function ([`Interface::read_as_function_by`]).
 #[derive(Clone, PartialEq, Debug, Default)]
-pub struct UsersWires(BTreeMap<SlotId, SlotType>);
+pub struct UserWires(BTreeMap<SlotId, SlotType>);
 
-impl UsersWires {
+impl UserWires {
     pub fn new(wires: impl IntoIterator<Item = (SlotId, SlotType)>) -> Self {
         Self(wires.into_iter().collect())
     }
@@ -396,14 +396,14 @@ pub struct PassableScene<'a> {
     pub interface: &'a Interface,
     /// Its UiNode's, naming it where a reader refuses it.
     pub label: Cow<'a, str>,
-    pub users_wires: &'a UsersWires,
+    pub user_wires: &'a UserWires,
 }
 
 impl PassableScene<'_> {
     /// The dimension the user's wires bind it to, as its placement binds it.
     pub fn dimension(&self) -> Result<Dimension> {
         let bound =
-            (self.interface).bound_dimension(None, |input| self.users_wires.get(input).cloned())?;
+            (self.interface).bound_dimension(None, |input| self.user_wires.get(input).cloned())?;
         Ok(bound.unwrap_or_default())
     }
 
@@ -415,7 +415,7 @@ impl PassableScene<'_> {
         reader: &InputSlotContract,
     ) -> Result<std::result::Result<Option<ReadAsFunction>, Refusal>> {
         let read =
-            (self.interface).read_as_function_by(reader, self.dimension()?, self.users_wires)?;
+            (self.interface).read_as_function_by(reader, self.dimension()?, self.user_wires)?;
         Ok(match read {
             ReadAs::Value => Ok(None),
             ReadAs::Function(function) => Ok(Some(*function)),
@@ -493,13 +493,13 @@ impl Interface {
     /// function of it - or where a function the user wired into an input taking one value, lifted
     /// or called by the domain rule, or lifted into an input taking a function
     /// ([`Form::lifts_into_function`]), makes it a function already. Blocked where an argument would
-    /// go into an input `users_wires` feeds, or one that cannot take it. An internal error where
+    /// go into an input `user_wires` feeds, or one that cannot take it. An internal error where
     /// the inputs picked make no function.
     pub fn read_as_function_by(
         &self,
         reader: &InputSlotContract,
         dimension: Dimension,
-        users_wires: &UsersWires,
+        user_wires: &UserWires,
     ) -> Result<ReadAs> {
         // The wire binds a reader following the dimension to that of the function: the first it
         // can be passed as is read.
@@ -513,7 +513,7 @@ impl Interface {
         // A function wired into an input taking one value, or lifted into one taking a function,
         // makes what it computes a function already.
         let applies_a_function = (self.inputs.iter()).any(|input| {
-            let Some(wired) = users_wires.get(&input.contract.id) else {
+            let Some(wired) = user_wires.get(&input.contract.id) else {
                 return false;
             };
             let takes_one_value = (input.contract.leaf_in(dimension))
@@ -528,7 +528,7 @@ impl Interface {
         }
         let mut blocked = None;
         for (read_form, parameters) in read_functions {
-            match self.arguments_for(&signature_of(parameters)?, users_wires) {
+            match self.arguments_for(&signature_of(parameters)?, user_wires) {
                 Ok(arguments) => {
                     let arguments = (arguments.into_iter())
                         .map(|input| input.contract.id.clone())
