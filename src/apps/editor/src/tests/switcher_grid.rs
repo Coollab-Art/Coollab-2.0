@@ -52,8 +52,14 @@ fn settings_columns(editor: &TestEditor, scene: SceneId) -> Vec<coollab_formats:
 
 /// What the grid labels `cell`.
 fn label_of(editor: &TestEditor, scene: SceneId, cell: GridCell) -> String {
-    let layer = editor.document().name_of(layer_node_id(cell.layer)).unwrap();
-    cell_label(&layer, &column_name(&settings_columns(editor, scene), cell.column))
+    let layer = editor
+        .document()
+        .name_of(layer_node_id(cell.layer))
+        .unwrap();
+    cell_label(
+        &layer,
+        &column_name(&settings_columns(editor, scene), cell.column),
+    )
 }
 
 fn press_button(editor: &mut TestEditor, button: usize) {

@@ -21,8 +21,8 @@ use slots::{
     Interface, OutputSlot, Role, Side, SlotId, SlotPath, SlotType, UserWires,
 };
 use std::borrow::Cow;
-use std::hash::{Hash, Hasher};
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{Error, Result, internal_error, user_error};

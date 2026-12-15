@@ -144,7 +144,7 @@ impl EditorState {
         let is_generator = (self.document.compilable_scenes().get(scene))
             .ok()
             .and_then(|scene| scene.interface().ready())
-            .is_some_and(|interface| is_image_generator(&interface));
+            .is_some_and(|interface| is_image_generator(interface));
         let version = self.document.scene_version(scene);
         let now = self.tasks.now();
         let thumbnail = self.thumbnails.thumbnails.entry(scene).or_default();
@@ -330,7 +330,10 @@ impl Task for RenderThumbnail {
                 .gpu(move |lane: &mut super::GpuLane| {
                     let mut simulation = simulation;
                     let stepped = step_until(lane, &mut simulation, &mut clock, &mut steps_left);
-                    (simulation, stepped.map(|pending| (pending, clock, steps_left)))
+                    (
+                        simulation,
+                        stepped.map(|pending| (pending, clock, steps_left)),
+                    )
                 })
                 .await?;
             simulation = returned;
@@ -346,11 +349,9 @@ impl Task for RenderThumbnail {
         let image = loop {
             let (returned, rendered) = task
                 .gpu(move |lane: &mut super::GpuLane| {
-                    let rendered = lane.runtime.render::<runtime::Await>(
-                        &simulation,
-                        &roles(clock),
-                        None,
-                    );
+                    let rendered =
+                        lane.runtime
+                            .render::<runtime::Await>(&simulation, &roles(clock), None);
                     (simulation, rendered)
                 })
                 .await?;
@@ -364,7 +365,8 @@ impl Task for RenderThumbnail {
             }
         };
         drop((simulation, held_jobs));
-        let image = image.ok_or_else(|| internal_error!("a generator placed alone shows no image"))?;
+        let image =
+            image.ok_or_else(|| internal_error!("a generator placed alone shows no image"))?;
         Ok(Rendered { image, at: clock })
     }
 }

@@ -35,8 +35,8 @@ mod shared_files;
 mod stepped_audio;
 #[cfg(any(test, feature = "test-support"))]
 mod test_access;
-mod ui_automation;
 mod thumbnails;
+mod ui_automation;
 mod widget_renders;
 
 pub use driven_simulation::PlotView;

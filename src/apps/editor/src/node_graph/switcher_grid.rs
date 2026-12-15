@@ -13,18 +13,21 @@ use crate::command::commands::switcher::{
 };
 use crate::command::commands::{Placing, graph, nodes_menu};
 use crate::command_button::command_button_with;
-use crate::document::{Document, GridCell, NodeId, SceneId, SwitcherSource, ValueAddress, layer_node_id};
+use crate::document::{
+    Document, GridCell, NodeId, SceneId, SwitcherSource, ValueAddress, layer_node_id,
+};
 use crate::editor_state::{ThumbnailImage, Thumbnails};
 use crate::inspector::slot_value_widget;
 use crate::nodes_menu::paint_thumbnail;
 use crate::switchers_shown::{ShownClips, SwitchersShown};
+use crate::widgets;
 use control::{Action, ButtonAction};
 use coollab_formats::{
     GridColumn, GridColumnId, LayerId, SELECTION_INPUT, blend_input, selection_options,
 };
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-    vec2,
+    Align2, Color32, CornerRadius, FontId, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, vec2,
 };
 use runtime::operations::prelude::WhileHidden;
 use slots::SlotId;
@@ -94,11 +97,8 @@ pub(super) fn show(ui: &mut Ui, view: &mut GridView, mut context: GridContext) -
                     if layer_header(ui, view, &mut context, (index, layer, &name), layer_count) {
                         clicked = Some(layer_node_id(layer));
                     }
-                    let shown = (context.switchers_shown).clips_of(
-                        context.document,
-                        context.scene,
-                        layer,
-                    );
+                    let shown =
+                        (context.switchers_shown).clips_of(context.document, context.scene, layer);
                     for column in &columns {
                         let cell = GridCell {
                             layer,
@@ -166,7 +166,7 @@ fn column_header(
         if response.double_clicked() {
             view.renaming = Some((renamed, column.name.clone().unwrap_or_default()));
         }
-        response.context_menu(|ui| {
+        widgets::context_menu(&response, |ui| {
             if ui.button("Rename").clicked() {
                 view.renaming = Some((renamed, column.name.clone().unwrap_or_default()));
             }
@@ -230,7 +230,7 @@ fn layer_header(
                     if response.double_clicked() {
                         view.renaming = Some((renamed, name.to_owned()));
                     }
-                    response.context_menu(|ui| {
+                    widgets::context_menu(&response, |ui| {
                         if ui.button("Rename").clicked() {
                             view.renaming = Some((renamed, name.to_owned()));
                         }
@@ -332,8 +332,10 @@ fn show_cell(
     (layer_name, column_name): (&str, String),
     shown: ShownClips,
 ) -> Option<NodeId> {
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(THUMBNAIL.x, THUMBNAIL.y + NAME_HEIGHT), Sense::click_and_drag());
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(THUMBNAIL.x, THUMBNAIL.y + NAME_HEIGHT),
+        Sense::click_and_drag(),
+    );
     let label = cell_label(layer_name, &column_name);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
     let clip = context.switcher.clips_in(cell).next();
@@ -389,9 +391,11 @@ fn show_cell(
                 painter.rect_stroke(thumbnail, corner, stroke, StrokeKind::Inside);
             }
             if response.clicked() {
-                context
-                    .commands
-                    .push(select_column(context.switcher, cell.layer, Some(cell.column)));
+                context.commands.push(select_column(
+                    context.switcher,
+                    cell.layer,
+                    Some(cell.column),
+                ));
                 clicked = Some(clip);
             }
             if response.drag_started() {
@@ -424,7 +428,7 @@ fn show_cell(
                     place,
                 });
             }
-            response.context_menu(|ui| map_to_a_controller(ui, context, cell));
+            widgets::context_menu(&response, |ui| map_to_a_controller(ui, context, cell));
         }
     }
     if let Some(dragged) = response.dnd_release_payload::<DraggedClip>()
@@ -445,9 +449,13 @@ fn show_cell(
 
 /// The menu of the clip `clip`, in `cell`: removing it, what it does while hidden, and mapping a
 /// control onto showing it.
-fn clip_menu(response: &egui::Response, context: &mut GridContext, (clip, cell): (NodeId, GridCell)) {
+fn clip_menu(
+    response: &egui::Response,
+    context: &mut GridContext,
+    (clip, cell): (NodeId, GridCell),
+) {
     let while_hidden = (context.switcher.clips().get(&clip)).and_then(|clip| clip.while_hidden);
-    response.context_menu(|ui| {
+    widgets::context_menu(response, |ui| {
         if ui.button("Remove").clicked() {
             context.commands.push(RemoveClip { clip });
         }
@@ -486,6 +494,11 @@ fn map_to_a_controller(ui: &mut Ui, context: &mut GridContext, cell: GridCell) {
         },
         action: Some(Action::Button(ButtonAction::Set(value))),
     };
-    command_button_with(ui, context.commands, egui::Button::new("Map to a controller"), learn)
-        .on_hover_text("Move a control next: pressing it shows this cell on its layer.");
+    command_button_with(
+        ui,
+        context.commands,
+        egui::Button::new("Map to a controller"),
+        learn,
+    )
+    .on_hover_text("Move a control next: pressing it shows this cell on its layer.");
 }

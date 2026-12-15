@@ -928,7 +928,9 @@ impl NodesMenuRequest {
     pub fn scene(&self, document: &Document) -> Option<SceneId> {
         match self {
             NodesMenuRequest::Canvas(place_at) => place_at.scene(document),
-            NodesMenuRequest::Cell { scene, .. } => document.contains_scene(*scene).then_some(*scene),
+            NodesMenuRequest::Cell { scene, .. } => {
+                document.contains_scene(*scene).then_some(*scene)
+            }
         }
     }
 

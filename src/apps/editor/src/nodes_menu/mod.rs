@@ -230,7 +230,15 @@ pub fn show_nodes_menu_modal(
         ctx,
         egui::Id::unique("nodes_menu_entries"),
         entries_key.clone(),
-        || Arc::new(menu_entries(document, scene_library, scene, wire, for_a_cell)),
+        || {
+            Arc::new(menu_entries(
+                document,
+                scene_library,
+                scene,
+                wire,
+                for_a_cell,
+            ))
+        },
     );
     let memory_id = egui::Id::unique("nodes_menu_memory");
     let mut memory: MenuMemory = ctx

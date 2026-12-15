@@ -37,8 +37,8 @@ use egui::{RichText, Ui};
 pub use node::InspectorContext;
 use node::show_node;
 use scene::show_scene;
-pub(crate) use switcher::slot_value_widget;
 use switcher::show_in_switcher;
+pub(crate) use switcher::slot_value_widget;
 use wire::show_wire;
 
 /// What the Inspector is named for a screen reader.

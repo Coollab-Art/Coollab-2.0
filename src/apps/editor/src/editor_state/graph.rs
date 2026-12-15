@@ -11,12 +11,12 @@ use super::GpuLane;
 use super::driven_simulation::bind_texture;
 use super::widget_renders::WidgetSubject;
 use crate::command::PreviewSource;
-use crate::switchers_shown::SwitchersShown;
 use crate::debug_options::{self, CACHE_TINY_BUDGET, FAULT_COMPILE, FAULT_GPU_DEVICE};
 use crate::document::{NodeId, SceneId, TranslatedParticleScene, scene_placed_alone};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
 use crate::preview_png::GraphPng;
+use crate::switchers_shown::SwitchersShown;
 use compiler::{BakeDecisions, CompileDebugOptions};
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
@@ -300,8 +300,8 @@ impl EditorState {
     /// Start compiling the Switcher scene `scene`, shown whole: placed alone, as a UiNode placing
     /// it shows it.
     fn start_switcher_scene_compile(&mut self, scene: SceneId, debug_options: CompileDebugOptions) {
-        let name = (self.document.scene(scene))
-            .map_or_else(String::new, |scene| scene.name().to_owned());
+        let name =
+            (self.document.scene(scene)).map_or_else(String::new, |scene| scene.name().to_owned());
         let started = self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Preview,
             ui_graph: scene_placed_alone(scene, &name),

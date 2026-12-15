@@ -41,9 +41,8 @@ impl Command for Open {
                 .pos
                 .unwrap_or_else(|| canvas.layout().viewport.center())
         });
-        *ctx.nodes_menu_request = Some(NodesMenuRequest::Canvas(PlaceAt::new(
-            scene, at, self.wire,
-        )));
+        *ctx.nodes_menu_request =
+            Some(NodesMenuRequest::Canvas(PlaceAt::new(scene, at, self.wire)));
         Ok(CommandOutput::Nothing.into())
     }
 

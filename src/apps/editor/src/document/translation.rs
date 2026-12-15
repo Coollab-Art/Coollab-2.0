@@ -5,8 +5,8 @@ use super::{
     Document, InputValues, NestedPlacement, NodeId, Placement, ProjectedNode, SceneId, UiNodeKind,
     output_id,
 };
-use coollab_formats::{NestedUiPlacement, StoredKind};
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
+use coollab_formats::{NestedUiPlacement, StoredKind};
 use slots::{Side, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};

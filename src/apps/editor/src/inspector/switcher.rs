@@ -31,7 +31,14 @@ pub(super) fn show_in_switcher(
 ) {
     let document = context.document();
     if let Some((layer, _)) = switcher.layer_of_node(id) {
-        return show_layer(ui, context, (scene, switcher), layer, widget_renders, commands);
+        return show_layer(
+            ui,
+            context,
+            (scene, switcher),
+            layer,
+            widget_renders,
+            commands,
+        );
     }
     let Some(placed) = document.placement(id) else {
         return hint(ui, "That clip is gone.");
@@ -65,8 +72,7 @@ pub(super) fn show_in_switcher(
         egui::ComboBox::from_id_salt(("clip_while_hidden", id))
             .selected_text(shown)
             .show_ui(ui, |ui| {
-                let choices =
-                    std::iter::once(None).chain(WhileHidden::iter().map(Some));
+                let choices = std::iter::once(None).chain(WhileHidden::iter().map(Some));
                 for choice in choices {
                     let label = choice.map_or_else(
                         || format!("The Switcher's ({})", default.label()),
@@ -132,7 +138,10 @@ fn show_layer(
             .selected_text(default.label())
             .show_ui(ui, |ui| {
                 for choice in WhileHidden::iter() {
-                    if ui.selectable_label(choice == default, choice.label()).clicked() {
+                    if ui
+                        .selectable_label(choice == default, choice.label())
+                        .clicked()
+                    {
                         commands.push(SetWhileHidden {
                             of: WhileHiddenOf::Switcher {
                                 scene,
