@@ -21,7 +21,7 @@ use compiler::pin::{
 };
 use compiler::plug_unwired_value_inputs_with_stored_reads;
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
-use runtime::{NodeId, UiNodePath, ValueKey};
+use runtime::{AuthoredId, UiNodePath, ValueKey};
 use slots::prelude::Value;
 use slots::{Dimension, Interface, LiftedAlpha, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -199,12 +199,12 @@ fn renderers_image(
 }
 
 /// Each scene of a system lowered, by the pack UiNodes inlining it (none for the scene compiled).
-type LoweredScenes<'a> = HashMap<Vec<NodeId>, SceneLowering<'a>>;
+type LoweredScenes<'a> = HashMap<Vec<AuthoredId>, SceneLowering<'a>>;
 
 /// The scene inlined by the pack UiNodes `path`, lowered.
 fn lowered_scene<'s, 'a>(
     scenes: &'s LoweredScenes<'a>,
-    path: &[NodeId],
+    path: &[AuthoredId],
 ) -> Result<&'s SceneLowering<'a>> {
     scenes
         .get(path)
@@ -249,7 +249,7 @@ fn lower_scenes<'a>(
 fn lower_scene<'a>(
     system_nodes: &ParticleSystemUiNodes,
     parts: ParticleSceneParts<'a>,
-    enclosing: Vec<NodeId>,
+    enclosing: Vec<AuthoredId>,
     graph: &mut HirGraph,
     inputs: InputsFrom,
 ) -> Result<(SceneLowering<'a>, Vec<Error>)> {
@@ -381,9 +381,9 @@ fn plug_unwired_rule_inputs(
         let member = (system_nodes.member(rule))
             .with_internal_context(|| format!("the rule {rule} is no member"))?;
         Ok((
-            ValueKey::UnwiredNodeInput {
+            ValueKey::AuthoredValue {
                 scene: member.parts.ui_graph.scene,
-                node: rule.own(),
+                of: rule.own(),
                 slot: SlotPath::of_slot(slot.clone()),
             },
             None,

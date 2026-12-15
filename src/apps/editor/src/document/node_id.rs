@@ -1,17 +1,17 @@
 use crate::random::random_u64;
-pub use runtime::NodeId;
+pub use runtime::AuthoredId;
 pub use scene_format::SceneId;
 use utils::{Result, ResultExt};
 
 /// Where this session's UiNode ids come from, the only place one is made.
 /// Session state, not document state: the random `site` is what keeps ids
 /// unique across sessions, so the counter can start over every time.
-pub struct NodeIdMinter {
+pub struct AuthoredIdMinter {
     site: u64,
     next_counter: u64,
 }
 
-impl NodeIdMinter {
+impl AuthoredIdMinter {
     pub fn new() -> Result<Self> {
         Ok(Self {
             site: random_u64().context("could not draw a random session id for node identities")?,
@@ -19,8 +19,8 @@ impl NodeIdMinter {
         })
     }
 
-    pub fn mint(&mut self) -> NodeId {
-        let id = NodeId::new(self.site, self.next_counter);
+    pub fn mint(&mut self) -> AuthoredId {
+        let id = AuthoredId::new(self.site, self.next_counter);
         self.next_counter += 1;
         id
     }
@@ -59,7 +59,7 @@ mod tests {
     #[test]
     fn a_saved_node_id_reads_back() {
         let saved = r#""1f:3""#;
-        let id: NodeId = serde_json::from_str(saved).unwrap();
+        let id: AuthoredId = serde_json::from_str(saved).unwrap();
         assert_eq!(id, "1f:3".parse().unwrap());
         assert_eq!(serde_json::to_string(&id).unwrap(), saved);
     }

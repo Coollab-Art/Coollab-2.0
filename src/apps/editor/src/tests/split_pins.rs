@@ -8,7 +8,7 @@ use crate::command::commands::graph::{AddNode, Connect, RecomposePin, SplitPin};
 use crate::command::commands::table;
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::input;
-use crate::document::{NodeId, SceneId, output_id};
+use crate::document::{AuthoredId, SceneId, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::{PointerButton, Pos2};
@@ -18,7 +18,7 @@ use slots::{Side, SlotPath};
 
 /// A new table's UiNode, placed and previewed: it outputs `table`, a Bundle of
 /// the columns `x` and `y`.
-fn table_node(editor: &mut TestEditor) -> NodeId {
+fn table_node(editor: &mut TestEditor) -> AuthoredId {
     let scene = editor.shown_scene();
     let CommandOutput::Json(answer) = editor
         .run_command(table::New {
@@ -38,7 +38,7 @@ fn table_node(editor: &mut TestEditor) -> NodeId {
     node
 }
 
-fn output_paths(editor: &TestEditor, node: NodeId) -> Vec<String> {
+fn output_paths(editor: &TestEditor, node: AuthoredId) -> Vec<String> {
     editor
         .document()
         .node(node)

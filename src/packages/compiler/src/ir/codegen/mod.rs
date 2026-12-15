@@ -222,9 +222,9 @@ pub(crate) struct Codegen<'a> {
     /// state is kept under.
     placed_calls: HashSet<UiNodePath>,
     /// The UiNode each IrNode was added for (`IrGraph::placing_for`).
-    placed_for: &'a HashMap<NodeIndex, NodeId>,
+    placed_for: &'a HashMap<NodeIndex, AuthoredId>,
     /// The UiNode the IrNode being lowered was added for: what its ops serve.
-    lowering_for: Option<NodeId>,
+    lowering_for: Option<AuthoredId>,
 }
 
 /// What an IrNode lowered to. An operation's outputs are indexed on its one

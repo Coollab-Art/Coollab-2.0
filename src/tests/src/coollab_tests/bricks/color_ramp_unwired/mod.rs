@@ -39,9 +39,9 @@ pub(super) fn red_to_blue_alone(
         as_string: extrapolation.to_owned(),
         shown_as: None,
     });
-    let extrapolation_key = ValueKey::UnwiredNodeInput {
+    let extrapolation_key = ValueKey::AuthoredValue {
         scene: ROOT,
-        node: ramp.id,
+        of: ramp.id,
         slot: SlotPath::of_slot(SlotId::new("extrapolation")?),
     };
     let mut tables = AuthoredTables::new();

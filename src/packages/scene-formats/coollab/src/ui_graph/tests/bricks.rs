@@ -721,7 +721,7 @@ fn a_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
         ],
     );
     let executable = compile_against(&passed, &lifting_scenes()).unwrap();
-    let read: Vec<(NodeId, String)> = unwired_inputs_read(&executable);
+    let read: Vec<(AuthoredId, String)> = unwired_inputs_read(&executable);
     assert!(
         !read.iter().any(|(_, input)| input == "amplitude"),
         "the wire into the amplitude is read, not its value: {read:?}"
@@ -1685,7 +1685,7 @@ fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
     let pair_id = pair.id;
     graph.nodes.push(pair);
     let plan = plan_owned_nodes(&graph, &resolved, &scenes, None).unwrap();
-    let failed: Vec<NodeId> = plan.errors.iter().map(|(node, _)| *node).collect();
+    let failed: Vec<AuthoredId> = plan.errors.iter().map(|(node, _)| *node).collect();
     assert_eq!(failed, vec![pair_id]);
     let placed: Vec<SceneId> = plan.placed.iter().map(|owned| owned.scene).collect();
     assert!(placed.contains(&CHECKERBOARD_ID) && placed.contains(&RADIAL_GRADIENT_ID));

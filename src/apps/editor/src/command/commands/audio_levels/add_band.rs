@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::NodeId;
+use crate::document::AuthoredId;
 use crate::random::random_u64;
 use coollab_formats::{BandId, NewBand};
 use schemars::JsonSchema;
@@ -18,7 +18,7 @@ use utils::{Result, ResultExt};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddBand {
-    pub node: NodeId,
+    pub node: AuthoredId,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]

@@ -1,7 +1,7 @@
 //! The scenes a pick may take: those of [`super::entries`] fitting the input picked for.
 
 use crate::command::commands::{Placing, SceneToRun};
-use crate::document::{Document, FunctionInput, NodeId, TakesAFunction};
+use crate::document::{Document, FunctionInput, AuthoredId, TakesAFunction};
 use coollab_formats::{DefaultFunctions, fits_in_place_of_default};
 use coollab_scenes::{Group, SceneLibrary, group_of};
 use slots::{Dimension, InputSlot, Interface, LibraryEntryId};
@@ -97,7 +97,7 @@ impl DefaultFunctions for LibraryDefaults<'_> {
 pub fn implementations(
     document: &Document,
     library: &SceneLibrary,
-    id: NodeId,
+    id: AuthoredId,
     group: Group,
 ) -> Vec<FittingScene> {
     fitting_scenes(document, library, id, |_, interface| {
@@ -110,7 +110,7 @@ pub fn implementations(
 fn fitting_scenes(
     document: &Document,
     library: &SceneLibrary,
-    id: NodeId,
+    id: AuthoredId,
     fits: impl Fn(&SceneToRun, &Interface) -> bool,
 ) -> Vec<FittingScene> {
     let Some(into) = document.scene_of(id) else {

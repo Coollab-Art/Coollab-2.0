@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, Edit, NodeId, UiNode, input_id, output_id};
+use crate::document::{Document, Edit, AuthoredId, UiNode, input_id, output_id};
 use crate::placeable::verify_placeable;
 use coollab_scenes::{Group, group_of};
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
@@ -20,7 +20,7 @@ use utils::{OptionExt, Result, ResultExt, user_error};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickImplementation {
-    pub node: NodeId,
+    pub node: AuthoredId,
     pub scene: SceneToRun,
 }
 
@@ -91,7 +91,7 @@ impl StaticRisk for PickImplementation {
 
 /// The group `node` implements, which `scene` may implement in its place: an error, as its
 /// dropdown greys it, where `scene` implements another or may not be placed there.
-fn verify_pick(ctx: &CommandContext, node: NodeId, scene: &SceneToRun) -> Result<Group> {
+fn verify_pick(ctx: &CommandContext, node: AuthoredId, scene: &SceneToRun) -> Result<Group> {
     let into = (ctx.document.scene_of(node))
         .with_internal_context(|| format!("node {node} is not there"))?;
     let placed = (ctx.document.entry_interface(node))
@@ -159,7 +159,7 @@ fn moved_pins(placed: &Interface, picked: &Interface, group: Group) -> MovedPins
 /// before any arrives, so none arrives on a pin another has not left yet.
 fn wire_edits(
     document: &Document,
-    node: NodeId,
+    node: AuthoredId,
     picked: &Interface,
     moved: &MovedPins,
 ) -> Vec<Edit> {
@@ -181,7 +181,7 @@ fn wire_edits(
 
 /// `wire`, touching `node`, moved onto the pin of the picked scene playing the part its pin
 /// played; `None` where it stays where it is.
-fn moved_wire(wire: Wire<NodeId>, node: NodeId, moved: &MovedPins) -> Option<Wire<NodeId>> {
+fn moved_wire(wire: Wire<AuthoredId>, node: AuthoredId, moved: &MovedPins) -> Option<Wire<AuthoredId>> {
     if wire.to.node == node {
         let input = *moved.inputs.get(&wire.to.input)?;
         return (input != wire.to.input).then_some(Wire {
@@ -197,7 +197,7 @@ fn moved_wire(wire: Wire<NodeId>, node: NodeId, moved: &MovedPins) -> Option<Wir
 }
 
 /// Whether `picked` has the pin of `node` that `wire` touches.
-fn has_pin_of(wire: Wire<NodeId>, node: NodeId, picked: &Interface) -> bool {
+fn has_pin_of(wire: Wire<AuthoredId>, node: AuthoredId, picked: &Interface) -> bool {
     if wire.to.node == node {
         (picked.inputs.iter()).any(|input| input_id(input.contract.id.as_str()) == wire.to.input)
     } else {
@@ -211,7 +211,7 @@ fn has_pin_of(wire: Wire<NodeId>, node: NodeId, picked: &Interface) -> bool {
 /// no input of its type to take it. Every moved value leaves before any arrives, so none is
 /// cleared once another arrived on its input.
 fn value_edits(
-    (id, node): (NodeId, &UiNode),
+    (id, node): (AuthoredId, &UiNode),
     (placed, picked): (&Interface, &Interface),
     moved: &MovedPins,
 ) -> Vec<Edit> {

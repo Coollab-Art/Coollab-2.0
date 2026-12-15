@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{self, Edit, NodeId};
+use crate::document::{self, Edit, AuthoredId};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{Side, SlotPath};
@@ -15,7 +15,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SplitPin {
-    pub node: NodeId,
+    pub node: AuthoredId,
     pub side: Side,
     /// The pin: an input or output id, `transform`, or a member of one split
     /// already, `transform.position`.

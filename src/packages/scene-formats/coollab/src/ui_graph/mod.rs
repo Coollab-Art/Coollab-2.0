@@ -12,7 +12,7 @@
 //! read the graph's inherited inputs, its role parameters; its Value UiNodes an entry of the
 //! simulation's value store each, which the app writes, so editing one never recompiles. An input
 //! left unwired reads an entry of its own too, keyed by the authored scene, the UiNode and the
-//! input (`ValueKey::UnwiredNodeInput`): two placements of one scene keep separate values, and a
+//! input (`ValueKey::AuthoredValue`): two placements of one scene keep separate values, and a
 //! rename keeps them.
 //!
 //! A Bundle pin the user split shows its members as pins of their own. A wire from a member of an
@@ -75,7 +75,7 @@ use compiler::{BakeSetting, BoundSlots};
 pub(crate) use place::GraphIndex;
 pub(crate) use place::is_stored_at_a_resolution_scale;
 use place::{SceneLowering, output_stored_at};
-use runtime::NodeId;
+use runtime::AuthoredId;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
@@ -100,7 +100,7 @@ pub struct UiNode {
     /// Which UiNode it is, across every edit: what its scene's state is kept
     /// under, what the values of its inputs left unwired are keyed by, and
     /// what its errors and warnings point at.
-    pub id: NodeId,
+    pub id: AuthoredId,
     pub kind: UiNodeKind,
     /// How often it steps its scene, and at what rate: a constant, which
     /// placing it wires into its call's rate pin.
@@ -128,7 +128,7 @@ pub struct UiNode {
     pub compile_time_values: BTreeMap<SlotId, Value>,
     /// Which particles a rule's stages run on, or a renderer draws, its sources by the UiNode
     /// placing each in its particle scene: every particle for any other UiNode.
-    pub filter: ParticleFilter<NodeId>,
+    pub filter: ParticleFilter<AuthoredId>,
     /// The input it feeds as the function placed there, a default or one picked: placed by its
     /// owner, which its role inputs inherit from (a renderer's particle shape), hidden from the
     /// canvas, and deleted, copied and undone with it. `None` for a UiNode the user placed.
@@ -164,14 +164,14 @@ pub enum Owner {
     /// The UiNode `node`, whose input `input` it feeds: the input's default function, or one
     /// the user picked or collapsed into it, alike. Never a wire of the user's: a wire reading
     /// its owner as a function takes the input as an argument, ignoring it.
-    Input { node: NodeId, input: SlotId },
+    Input { node: AuthoredId, input: SlotId },
     /// The particle scene holding it: the renderer drawing its particles while it places none
     /// of its own ([`implicit_renderer_id`]).
     Scene,
     /// The wire into the input `input` of the UiNode `node`, which a bridge routes through it, its
     /// `hop`-th scene ([`BridgedWire`]): a wire is keyed by its target, one per input.
     Wire {
-        node: NodeId,
+        node: AuthoredId,
         input: SlotId,
         hop: u8,
     },
@@ -180,7 +180,7 @@ pub enum Owner {
 impl Owner {
     /// The UiNode whose input it feeds, and that input; `None` for the scene's own, and for one a
     /// wire is routed through.
-    pub fn fed(&self) -> Option<(NodeId, &SlotId)> {
+    pub fn fed(&self) -> Option<(AuthoredId, &SlotId)> {
         match self {
             Owner::Input { node, input, .. } => Some((*node, input)),
             Owner::Scene | Owner::Wire { .. } => None,
@@ -189,7 +189,7 @@ impl Owner {
 
     /// The UiNode its id is derived from: its owner, or the target of the wire owning it; `None`
     /// for the scene's own.
-    pub fn node(&self) -> Option<NodeId> {
+    pub fn node(&self) -> Option<AuthoredId> {
         match self {
             Owner::Input { node, .. } | Owner::Wire { node, .. } => Some(*node),
             Owner::Scene => None,
@@ -198,7 +198,7 @@ impl Owner {
 
     /// The id of the UiNode placing `scene` it owns, were [`Self::node`] `node`; `None` for the
     /// scene's own, which is no derived id.
-    pub fn derived_id(&self, node: NodeId, scene: SceneId) -> Option<NodeId> {
+    pub fn derived_id(&self, node: AuthoredId, scene: SceneId) -> Option<AuthoredId> {
         match self {
             Owner::Input { input, .. } => Some(owned_id(node, input, scene)),
             Owner::Wire { input, hop, .. } => Some(bridge_step_id(node, input, *hop, scene)),
@@ -219,7 +219,7 @@ impl Owner {
 impl UiNode {
     /// The UiNode `id` of `kind`, labelled `instance_label`, as placed: stepped every frame,
     /// enabled, nothing split nor set on it, owned by no UiNode.
-    pub fn new(id: NodeId, instance_label: impl Into<String>, kind: UiNodeKind) -> Self {
+    pub fn new(id: AuthoredId, instance_label: impl Into<String>, kind: UiNodeKind) -> Self {
         UiNode {
             instance_label: instance_label.into(),
             id,
@@ -347,7 +347,7 @@ impl UiGraph {
             scene,
             (kinds.into_iter().zip(1..))
                 .map(|(kind, counter)| {
-                    UiNode::new(NodeId::new(0, counter), format!("node {counter}"), kind)
+                    UiNode::new(AuthoredId::new(0, counter), format!("node {counter}"), kind)
                 })
                 .collect(),
             Vec::new(),
@@ -421,7 +421,7 @@ enum InputsFrom {
 /// which the user can then drive.
 /// Also what each UiNode's scene loaded differently from what it asked for.
 /// Every error and warning of a UiNode, here or in the compile, carries the
-/// UiNode's `NodeId`, for a UI to point at it.
+/// UiNode's `AuthoredId`, for a UI to point at it.
 pub fn build_scene_graph(
     ui_graph: &UiGraph,
     scenes: &Scenes,

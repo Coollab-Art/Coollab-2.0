@@ -3,7 +3,7 @@
 //! handing egui its image.
 
 use crate::debug_options::{self, FAULT_OUT_OF_GPU_MEMORY};
-use crate::document::{Document, NodeId, TableAt};
+use crate::document::{Document, AuthoredId, TableAt};
 use crate::preview::BoundTexture;
 use runtime::{
     Clock, Data, DeviceLost, EntryParameter, ImageData, Key, Live, LiveEvaluation, OpProfiler,
@@ -23,11 +23,11 @@ use utils::{Error, ImageSize, Result, user_error};
 fn write_authored_values(
     document: &Document,
     simulation: &mut Simulation,
-) -> BTreeMap<NodeId, Error> {
+) -> BTreeMap<AuthoredId, Error> {
     let mut misfits = BTreeMap::new();
     let keys: Vec<ValueKey> = simulation.values().keys().cloned().collect();
     for key in keys {
-        let ValueKey::UnwiredNodeInput { scene, node, slot } = &key else {
+        let ValueKey::AuthoredValue { scene, of: node, slot } = &key else {
             continue; // None yet.
         };
         let Some((value, misfit)) = document
@@ -197,7 +197,7 @@ impl DrivenSimulation {
 /// What [`DrivenSimulation::project`] wrote that did not fit.
 pub(super) struct Projected {
     /// The values that no longer fit their inputs, by UiNode.
-    pub misfits: BTreeMap<NodeId, Error>,
+    pub misfits: BTreeMap<AuthoredId, Error>,
     /// The tables whose cells could not be read.
     pub table_failures: Vec<Error>,
 }

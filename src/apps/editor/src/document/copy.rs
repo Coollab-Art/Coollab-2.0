@@ -9,7 +9,7 @@
 
 use super::scene::default_functions_of;
 use super::{
-    Asset, AssetFile, AssetId, AssetUser, Dependencies, Document, Edit, NewVersion, NodeId, Origin,
+    Asset, AssetFile, AssetId, AssetUser, Dependencies, Document, Edit, NewVersion, AuthoredId, Origin,
     PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use compiler::ModulePath;
@@ -461,7 +461,7 @@ impl Document {
     /// updates it.
     pub fn update_only_edits(
         &self,
-        node: NodeId,
+        node: AuthoredId,
         outdated: SceneId,
         version: NewVersion,
         library: &SceneLibrary,

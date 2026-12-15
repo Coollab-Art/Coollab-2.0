@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NodeId, input_id};
+use crate::document::{Edit, AuthoredId, input_id};
 use crate::placeable::verify_placeable;
 use coollab_formats::ui_graph::{OwnedNode, Owner, output_feeding, owned_id};
 use egui_noodle::InPin;
@@ -21,7 +21,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickScene {
-    pub node: NodeId,
+    pub node: AuthoredId,
     /// The input's id, as its scene declares it.
     pub slot: String,
     pub scene: SceneToRun,

@@ -5,7 +5,7 @@
 //! winner (`207-Project Document and Sync.md`). Found here, kept by the
 //! session that saw both sides (`project::Session`).
 
-use super::{Document, Edit, NodeId, PinAddress, SceneId, session_name, store};
+use super::{Document, Edit, AuthoredId, PinAddress, SceneId, session_name, store};
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::event::{Diff, DiffBatch};
@@ -40,20 +40,20 @@ pub struct Conflict {
 /// What a conflicting field is, as far as it can be told apart.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Field {
-    NodePosition(NodeId),
+    NodePosition(AuthoredId),
     /// Whether the UiNode is enabled.
-    NodeEnabled(NodeId),
+    NodeEnabled(AuthoredId),
     /// Which particles the UiNode's stages run on, or it draws.
-    NodeFilter(NodeId),
-    NodeResolutionScale(NodeId),
+    NodeFilter(AuthoredId),
+    NodeResolutionScale(AuthoredId),
     /// Whether a function the UiNode outputs is read baked.
-    NodeBake(NodeId),
+    NodeBake(AuthoredId),
     /// One field of what the UiNode is (`UiNodeKind`), by its key: its
     /// variant (`kind`), what it runs, an Input's label...
-    NodeKind(NodeId, String),
-    SlotValue(NodeId, InputId),
+    NodeKind(AuthoredId, String),
+    SlotValue(AuthoredId, InputId),
     /// Whether the pin is split.
-    SplitPin(NodeId, PinAddress),
+    SplitPin(AuthoredId, PinAddress),
     SceneName(SceneId),
     SceneResolutionScale(SceneId),
     /// Anything else, by its path in the document.

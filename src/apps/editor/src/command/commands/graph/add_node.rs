@@ -5,7 +5,7 @@ use crate::command::{
     CommandQueue, Risk, StaticRisk,
 };
 use crate::document::{
-    AuthoredUiNode, Edit, EntryInProject, NodeId, SceneId, UiNode, UiNodeKind, input_id, output_id,
+    AuthoredUiNode, Edit, EntryInProject, AuthoredId, SceneId, UiNode, UiNodeKind, input_id, output_id,
 };
 use crate::node_graph::GraphContent;
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit, fit};
@@ -94,7 +94,7 @@ pub(in crate::command) fn add_node(
     placing: &Placing,
     place_at: PlaceAt,
     input: Option<&SlotId>,
-) -> Result<NodeId> {
+) -> Result<AuthoredId> {
     let pins = wired_pins(ctx, placing, place_at, input)?;
     let scene = (place_at.scene(ctx.document))
         .internal_context("placing a node where nothing is, which availability refuses")?;
@@ -158,10 +158,10 @@ pub(in crate::command) fn add_node(
 /// UiNode `id` of `kind` centred on `center`, and answers the rect it takes.
 fn make_room(
     ctx: &mut CommandContext,
-    id: NodeId,
+    id: AuthoredId,
     kind: &UiNodeKind,
     scene: SceneId,
-    wire: Wire<NodeId>,
+    wire: Wire<AuthoredId>,
     center: Pos2,
 ) -> Result<Rect> {
     let placed_in = (ctx.document.scene(scene))

@@ -15,7 +15,7 @@ use crate::pin::{
     InputPin, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins, PinType, TypedAtConstruction,
 };
 use crate::{BakeSetting, Callee, CompileDebugOptions};
-use runtime::{NodeId, UiNodePath};
+use runtime::{AuthoredId, UiNodePath};
 use slots::{LeafProduction, ProducedEncoding};
 use utils::{OptionExt, Result, internal_error, session_hash};
 
@@ -245,7 +245,7 @@ impl HirCall {
 struct ReturnedFrom {
     label: String,
     /// The UiNode placing the call, if any.
-    returned_by: Option<NodeId>,
+    returned_by: Option<AuthoredId>,
     /// That UiNode's switch.
     bake_setting: BakeSetting,
 }

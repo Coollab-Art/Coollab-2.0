@@ -340,7 +340,7 @@ fn a_missing_gone_or_misfit_pick_is_an_error_on_its_ui_node() {
         let error = build_preview(&previewed, &number_scenes()).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User, "{picked:?}");
         assert_eq!(
-            error.find::<NodeId>(),
+            error.find::<AuthoredId>(),
             Some(&previewed.graph.nodes[1].id),
             "{picked:?}"
         );
@@ -738,7 +738,7 @@ fn an_unwired_value_member_is_plugged_with_an_entry_of_its_own() {
         .stored_reads
         .iter()
         .filter_map(|read| match &read.key {
-            ValueKey::UnwiredNodeInput { slot, .. } => Some(slot.to_string()),
+            ValueKey::AuthoredValue { slot, .. } => Some(slot.to_string()),
             ValueKey::Shared(_) | ValueKey::BuiltIn(_) => None,
         })
         .collect();
@@ -1054,7 +1054,7 @@ mod graph_scenes {
         let error = build_scene_graph(&graph, &number_scenes(), &interface, &BoundSlots::default())
             .unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
-        assert_eq!(error.find::<NodeId>(), Some(&graph.nodes[1].id));
+        assert_eq!(error.find::<AuthoredId>(), Some(&graph.nodes[1].id));
     }
 
     const PNG_ID: SceneId = SceneId::from_raw(34);
@@ -1299,9 +1299,9 @@ mod graph_scenes {
         let key = own_ui_node_value_key(GRAPH_ID, previewed.graph.nodes[0].id);
         assert_eq!(
             key,
-            ValueKey::UnwiredNodeInput {
+            ValueKey::AuthoredValue {
                 scene: GRAPH_ID,
-                node: previewed.graph.nodes[0].id,
+                of: previewed.graph.nodes[0].id,
                 slot: SlotPath::of_slot(crate::value_input_id()),
             }
         );

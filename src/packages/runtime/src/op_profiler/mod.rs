@@ -12,7 +12,7 @@ pub(crate) use gpu_timing::FrameTimer;
 use gpu_timing::GpuTiming;
 pub use gpu_timing::PassTimestamps;
 
-use crate::NodeId;
+use crate::AuthoredId;
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{CallPath, PullKind};
 use crate::operations::DataFunctionId;
@@ -76,7 +76,7 @@ pub struct OpSample {
     /// function it bakes or renders, for an op composing the code a call
     /// returned (`OpOrigin::ui_node`). `None` for the plumbing between the
     /// UiNodes.
-    pub call_site: Option<NodeId>,
+    pub call_site: Option<AuthoredId>,
     /// The time in its `execute`, the calls it makes left out; zero unless it
     /// ran.
     pub self_cpu_time: Duration,
@@ -97,7 +97,7 @@ pub struct PullProfile {
     /// [`OpSample::call_site`]: a reused call's output came from its memory,
     /// nothing in it decided, so its ops have no sample
     /// (`244-Keys Kept Across Pulls.md`).
-    pub reused_calls: Vec<Option<NodeId>>,
+    pub reused_calls: Vec<Option<AuthoredId>>,
     /// The whole pull, what runs between the ops included.
     pub total_cpu_time: Duration,
     /// Every pass of the pull, an op's or not.
@@ -154,8 +154,8 @@ impl PullProfile {
 
     /// What each UiNode cost this pull (`OpSample::call_site`); the plumbing
     /// between the UiNodes is left out.
-    pub fn cost_by_node(&self) -> BTreeMap<NodeId, NodeCost> {
-        let mut costs: BTreeMap<NodeId, NodeCost> = BTreeMap::new();
+    pub fn cost_by_node(&self) -> BTreeMap<AuthoredId, NodeCost> {
+        let mut costs: BTreeMap<AuthoredId, NodeCost> = BTreeMap::new();
         for sample in &self.samples {
             let Some(node) = sample.call_site else {
                 continue;
@@ -174,7 +174,7 @@ impl PullProfile {
 #[derive(Debug, Default)]
 pub(crate) struct OpSamples {
     pub samples: Vec<OpSample>,
-    pub reused_calls: Vec<Option<NodeId>>,
+    pub reused_calls: Vec<Option<AuthoredId>>,
     /// The pull's outcome when it did not fail ([`PullOutcome::Reused`]).
     pub entry_reused: bool,
     /// The time the ops the running one called spent in their `execute`:

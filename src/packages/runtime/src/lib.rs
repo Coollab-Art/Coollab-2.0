@@ -30,7 +30,7 @@ mod image_data;
 mod index_buffer_data;
 mod jobs;
 mod live_clock;
-mod node_id;
+mod authored_id;
 mod op_profiler;
 // Native only: loads the NDI runtime as a native library.
 #[cfg(not(target_arch = "wasm32"))]
@@ -78,7 +78,7 @@ pub use jobs::{
     ReadbackJob, Spawn,
 };
 pub use live_clock::{LiveClock, PlaybackSpeed};
-pub use node_id::{NodeId, UiNodePath, attached_to_ui_node};
+pub use authored_id::{AuthoredId, UiNodePath, attached_to_ui_node};
 pub use op_profiler::{
     NodeCost, OpCallId, OpOutcome, OpProfiler, OpSample, OpStatistics, PullGpuTime, PullOutcome,
     PullProfile,

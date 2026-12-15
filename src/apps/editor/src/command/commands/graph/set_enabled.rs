@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NodeId};
+use crate::document::{Edit, AuthoredId};
 use coollab_formats::TableUse;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -16,7 +16,7 @@ use utils::Result;
 /// beside the population - and says so.
 #[derive(Deserialize, JsonSchema)]
 pub struct SetEnabled {
-    pub node: NodeId,
+    pub node: AuthoredId,
     pub enabled: bool,
 }
 

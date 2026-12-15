@@ -1,6 +1,6 @@
 use crate::operations::gpu::stored_from_pin;
 use crate::prelude::*;
-use crate::{Converted, NodeId, attached_to_ui_node};
+use crate::{Converted, AuthoredId, attached_to_ui_node};
 use slots::{AcceptedAsItIs, ColorLosses};
 use utils::{Error, user_error};
 
@@ -51,7 +51,7 @@ pub struct ClampedReading {
     /// labels: an op never locates a UiNode by its origin, which two
     /// placements share (`OpCall::call_site`), so a conversion warning of
     /// its reader's clamp is that reader's own, never shared with another's.
-    pub placed_by: Option<NodeId>,
+    pub placed_by: Option<AuthoredId>,
 }
 
 impl ClampedReading {

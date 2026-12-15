@@ -4,7 +4,7 @@ use super::{
     RESOLUTION_SCALE, SLOT_VALUES, SPLIT_PINS, TABLES, TableFields, VALUES_SET_BY_OWNER, child_map,
     from_loro, scene_child, to_loro,
 };
-use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, UiNodeKind};
+use crate::document::{AuthoredId, PinAddress, QualityTrade, SceneId, UiNodeKind};
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use coollab_formats::ui_graph::Owner;
@@ -32,7 +32,7 @@ pub(in crate::document) struct StoredNode {
     /// By `SlotPath`: read with [`Self::take_tables`].
     tables: BTreeMap<String, TableFields>,
     pub enabled: bool,
-    pub filter: ParticleFilter<NodeId>,
+    pub filter: ParticleFilter<AuthoredId>,
     pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     /// Under the keys [`RESOLUTION_SCALE`] and [`BAKE_SETTING`], each written alone.
@@ -60,7 +60,7 @@ impl StoredNode {
 pub(in crate::document) fn insert_node(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    id: AuthoredId,
     kind: &UiNodeKind,
     pos: Pos2,
 ) -> Result<()> {
@@ -86,7 +86,7 @@ pub(in crate::document) fn insert_node(
 pub(in crate::document) fn set_resolution_scale(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    id: AuthoredId,
     scale: ResolutionScale,
 ) -> Result<()> {
     write_resolution_scale(&node(doc, scene, id)?, scale)
@@ -95,7 +95,7 @@ pub(in crate::document) fn set_resolution_scale(
 pub(in crate::document) fn set_bake(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    id: AuthoredId,
     bake: BakeSetting,
 ) -> Result<()> {
     write_bake(&node(doc, scene, id)?, bake)
@@ -104,7 +104,7 @@ pub(in crate::document) fn set_bake(
 pub(in crate::document) fn set_owner(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    id: AuthoredId,
     owner: Option<&Owner>,
     values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
 ) -> Result<()> {
@@ -114,7 +114,7 @@ pub(in crate::document) fn set_owner(
 pub(in crate::document) fn set_enabled(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    id: AuthoredId,
     enabled: bool,
 ) -> Result<()> {
     write_enabled(&node(doc, scene, id)?, enabled)
@@ -123,13 +123,13 @@ pub(in crate::document) fn set_enabled(
 pub(in crate::document) fn set_filter(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
-    filter: &ParticleFilter<NodeId>,
+    id: AuthoredId,
+    filter: &ParticleFilter<AuthoredId>,
 ) -> Result<()> {
     write_filter(&node(doc, scene, id)?, filter)
 }
 
-pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<()> {
+pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, id: AuthoredId) -> Result<()> {
     scene_child(doc, scene, NODES)?
         .delete(&id.to_string())
         .internal_context("could not remove a node from the document")
@@ -138,7 +138,7 @@ pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, id: NodeId
 pub(in crate::document) fn set_pos(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    id: AuthoredId,
     pos: Pos2,
 ) -> Result<()> {
     write_pos(&node(doc, scene, id)?, pos)
@@ -147,7 +147,7 @@ pub(in crate::document) fn set_pos(
 pub(in crate::document) fn set_kind(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    id: AuthoredId,
     kind: &UiNodeKind,
 ) -> Result<()> {
     write_kind(&node(doc, scene, id)?, kind)
@@ -156,7 +156,7 @@ pub(in crate::document) fn set_kind(
 pub(in crate::document) fn set_slot_value(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    id: AuthoredId,
     input: InputId,
     value: Option<&Value>,
 ) -> Result<()> {
@@ -169,7 +169,7 @@ pub(in crate::document) fn set_slot_value(
 pub(in crate::document) fn set_split(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    id: AuthoredId,
     pin: &PinAddress,
     split: bool,
 ) -> Result<()> {
@@ -189,7 +189,7 @@ pub(in crate::document) fn set_split(
 pub(in crate::document) fn node_read(
     doc: &LoroDoc,
     scene: SceneId,
-    node: NodeId,
+    node: AuthoredId,
 ) -> Result<Option<serde_json::Value>> {
     match scene_child(doc, scene, NODES)?.get(&node.to_string()) {
         Some(ValueOrContainer::Container(Container::Map(map))) => {
@@ -205,7 +205,7 @@ pub(in crate::document) fn parse_node(node: serde_json::Value) -> Result<StoredN
     serde_json::from_value(node).internal_context("a node in the document is malformed")
 }
 
-pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
+pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: AuthoredId) -> Result<LoroMap> {
     child_map(&scene_child(doc, scene, NODES)?, &id.to_string())
         .with_internal_context(|| format!("node {id} is not in scene {scene}"))
 }
@@ -347,7 +347,7 @@ fn write_owner(
 }
 
 /// Written whole: an edit of it carries the whole filter.
-fn write_filter(node: &LoroMap, filter: &ParticleFilter<NodeId>) -> Result<()> {
+fn write_filter(node: &LoroMap, filter: &ParticleFilter<AuthoredId>) -> Result<()> {
     node.insert(FILTER, to_loro(filter)?)
         .internal_context("could not write a node's filter")
 }

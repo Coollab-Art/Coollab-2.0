@@ -26,7 +26,7 @@ use coollab_formats::{
     RuleCall, RuleId, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::NodeId;
+use runtime::AuthoredId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{SlotId, SlotType};
 use std::path::{Path, PathBuf};
@@ -120,5 +120,5 @@ fn beside_the_test(file: &str) -> PathBuf {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, counter), label, kind)
+    UiNode::new(AuthoredId::new(0, counter), label, kind)
 }

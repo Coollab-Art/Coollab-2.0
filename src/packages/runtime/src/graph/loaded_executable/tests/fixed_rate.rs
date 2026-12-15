@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::Clock;
-use crate::NodeId;
+use crate::AuthoredId;
 use crate::UiNodePath;
 use crate::operations::{CallRate, FixedRate};
 use slots::prelude::FrequencyValue;
@@ -34,7 +34,7 @@ pub(super) fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Ex
             .chain([Operation::Call(OpCall {
                 function: scene,
                 arguments: vec![],
-                call_site: Some(UiNodePath::of_ui_node(NodeId::new(0, 1))),
+                call_site: Some(UiNodePath::of_ui_node(AuthoredId::new(0, 1))),
                 rate: CallRate::Fixed(FixedRate {
                     rate: InputPin::new(rate),
                     max_ticks_per_frame: None,

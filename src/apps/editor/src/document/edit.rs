@@ -5,7 +5,7 @@
 
 use super::{
     Asset, AssetId, AudioSource, AuthoredSceneSpec, ControllerMapping, Dependencies, Document,
-    MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId, TableAt, UiNodeKind,
+    MappingId, AuthoredId, Origin, Person, PinAddress, PortableScene, SceneId, TableAt, UiNodeKind,
     store,
 };
 use compiler::BakeSetting;
@@ -108,7 +108,7 @@ pub enum Edit {
     /// into it, holding `table`: the rows the input declares, made when the UiNode is placed
     /// (`Document::edits_holding_node_tables`), or a pasted UiNode's. Recompiles nothing.
     AddNodeTable {
-        node: NodeId,
+        node: AuthoredId,
         slot: SlotPath,
         table: AuthoredTable,
     },
@@ -177,34 +177,34 @@ pub enum Edit {
     /// it later are separate edits. A user error when it places, directly or
     /// through others, the scene it is added to.
     AddNode {
-        id: NodeId,
+        id: AuthoredId,
         scene: SceneId,
         kind: UiNodeKind,
         pos: Pos2,
     },
     /// With every wire touching it, those the graph hides included - into an
     /// input the UiNode lost.
-    RemoveNode(NodeId),
+    RemoveNode(AuthoredId),
     /// The wire's input must be free. `conversion` is stored on it: the one of the wire it copies,
     /// or for a new one what connecting it stores (`Document::conversion_on_plugging`).
     AddWire {
-        wire: Wire<NodeId>,
+        wire: Wire<AuthoredId>,
         conversion: Option<Conversion>,
     },
-    RemoveWire(Wire<NodeId>),
+    RemoveWire(Wire<AuthoredId>),
     /// The wire into `wire.to`, which must hold one, comes from `wire.from`
     /// from now on: changed in place, its conversion kept, so a peer's
     /// change to that conversion meanwhile holds.
-    Rewire(Wire<NodeId>),
+    Rewire(Wire<AuthoredId>),
     /// The conversion chosen on the wire into `to`, which must hold one;
     /// `None` puts each part back to its default. Recompiles: the
     /// conversion is compiled into the graph.
     SetWireConversion {
-        to: InPin<NodeId>,
+        to: InPin<AuthoredId>,
         conversion: Option<Conversion>,
     },
     MoveNode {
-        id: NodeId,
+        id: AuthoredId,
         to: Pos2,
     },
     /// Replaces what the UiNode is - everything authored on it besides its
@@ -215,7 +215,7 @@ pub enum Edit {
     /// present and future. A user error when it places, directly or through
     /// others, the scene it is in.
     SetKind {
-        id: NodeId,
+        id: AuthoredId,
         kind: UiNodeKind,
     },
     /// The value of one of the UiNode's inputs; `None` puts it back to its
@@ -225,7 +225,7 @@ pub enum Edit {
     /// is the command's to check - after a reload the input may be gone while
     /// the value stays.
     SetSlotValue {
-        id: NodeId,
+        id: AuthoredId,
         input: InputId,
         value: Option<Value>,
     },
@@ -234,39 +234,39 @@ pub enum Edit {
     /// wiring.
     /// Recompiles.
     SetEnabled {
-        id: NodeId,
+        id: AuthoredId,
         enabled: bool,
     },
     /// The input of another UiNode it feeds as the function placed there, and the values that
     /// function's default sets on its inputs (`ui_graph::UiNode::owner`): set when it is placed
     /// for its owner, `None` once it is a UiNode of its own. Recompiles.
     SetOwner {
-        id: NodeId,
+        id: AuthoredId,
         owner: Option<Owner>,
         values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     },
     /// Which particles a rule's stages run on, or a renderer draws.
     /// Recompiles.
     SetFilter {
-        id: NodeId,
-        filter: ParticleFilter<NodeId>,
+        id: AuthoredId,
+        filter: ParticleFilter<AuthoredId>,
     },
     /// What the UiNode places renders at, times the graph's render size
     /// (`QualityTrade::resolution_scale`). Recompiles.
     SetResolutionScale {
-        id: NodeId,
+        id: AuthoredId,
         scale: ResolutionScale,
     },
     /// Whether a function the UiNode outputs is read baked
     /// (`QualityTrade::bake`). Recompiles.
     SetBake {
-        id: NodeId,
+        id: AuthoredId,
         bake: BakeSetting,
     },
     /// Whether one of the UiNode's Bundle pins is split into its members'
     /// pins. The wires into or out of its members are separate edits.
     SetSplit {
-        id: NodeId,
+        id: AuthoredId,
         pin: PinAddress,
         split: bool,
     },
@@ -296,7 +296,7 @@ pub enum Edit {
 impl Edit {
     pub fn apply(self, document: &mut Document) -> Result<()> {
         let loro = &document.loro;
-        let scene_of = |id: NodeId, doing: &str| {
+        let scene_of = |id: AuthoredId, doing: &str| {
             document
                 .scene_of(id)
                 .with_internal_context(|| format!("{doing} node {id}, which is in no scene"))
@@ -759,7 +759,7 @@ mod tests {
     use crate::command::History;
     use crate::document::new_scene_id;
     use crate::document::test_support::*;
-    use crate::document::{AssetFile, NodeIdMinter, ValueAddress, input_id};
+    use crate::document::{AssetFile, AuthoredIdMinter, ValueAddress, input_id};
     use crate::mappable_value::ValueSources;
     use crate::project::PreviewView;
     use coollab_formats::{AudioBands, BandId, NewBand};
@@ -770,8 +770,8 @@ mod tests {
     /// What the round-trip tests compare: the wires, and where every UiNode is,
     /// what it is and the values set on its inputs.
     type Shape = (
-        BTreeSet<Wire<NodeId>>,
-        Vec<(NodeId, Pos2, String, BTreeMap<InputId, Value>)>,
+        BTreeSet<Wire<AuthoredId>>,
+        Vec<(AuthoredId, Pos2, String, BTreeMap<InputId, Value>)>,
     );
 
     fn shape(document: &Document) -> Shape {
@@ -792,7 +792,7 @@ mod tests {
     /// for every primitive.
     #[test]
     fn every_edit_is_undone_and_redone_exactly() {
-        let mut minter = NodeIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let mut document = Document::new();
         let a = place(&mut document, &mut minter, "generator.fs");
         let b = place(&mut document, &mut minter, "post.fs");
@@ -856,7 +856,7 @@ mod tests {
 
     #[test]
     fn a_removed_node_comes_back_with_its_payload_and_position() {
-        let mut minter = NodeIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let mut document = Document::new();
         let mut history = History::new(&document);
         let id = minter.mint();
@@ -884,7 +884,7 @@ mod tests {
     /// gone, hidden ones included.
     #[test]
     fn removing_a_node_removes_its_wires() {
-        let mut minter = NodeIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let mut document = Document::new();
         let a = place(&mut document, &mut minter, "generator.fs");
         let b = place(&mut document, &mut minter, "post.fs");
@@ -897,7 +897,7 @@ mod tests {
         assert!(scene.stored_wires.is_empty());
     }
 
-    fn mapping_onto(node: NodeId, slot: &str) -> ControllerMapping {
+    fn mapping_onto(node: AuthoredId, slot: &str) -> ControllerMapping {
         let control = control::Control {
             device: control::DeviceName("Test".into()),
             channel: 0,
@@ -933,7 +933,7 @@ mod tests {
     /// A mapping lives as long as its UiNode, and one undo brings both back.
     #[test]
     fn removing_a_node_removes_its_mappings_and_undo_restores_them() {
-        let mut minter = NodeIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let mut document = Document::new();
         let post = place(&mut document, &mut minter, "float_then_image.fs");
         let other = place(&mut document, &mut minter, "float_then_image.fs");
@@ -966,7 +966,7 @@ mod tests {
     /// nothing.
     #[test]
     fn a_mapping_onto_a_wired_or_missing_input_is_broken() {
-        let mut minter = NodeIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let mut document = Document::new();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "float_then_image.fs");
@@ -979,7 +979,7 @@ mod tests {
     /// The preconditions a command owes the edit layer, reported as bugs.
     #[test]
     fn breaking_a_precondition_is_an_internal_error_not_a_fixup() {
-        let mut minter = NodeIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let mut document = Document::new();
         let a = place(&mut document, &mut minter, "generator.fs");
         let b = place(&mut document, &mut minter, "generator.fs");
@@ -1301,7 +1301,7 @@ mod tests {
     /// source into its input: both keep theirs.
     #[test]
     fn two_peers_changing_a_wire_s_conversion_and_its_source_both_keep_theirs() {
-        let mut minter = NodeIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let mut first = Document::new();
         let a = place(&mut first, &mut minter, "generator.fs");
         let b = place(&mut first, &mut minter, "generator.fs");
@@ -1378,7 +1378,7 @@ mod tests {
     /// move, not a delete and an insert, which would lose the rename.
     #[test]
     fn peers_renaming_moving_adding_and_removing_bands_at_once_all_keep_theirs() {
-        let mut minter = NodeIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let mut first = Document::new();
         let scene = scene(&mut first);
         let levels = minter.mint();
@@ -1438,7 +1438,7 @@ mod tests {
     /// Each edit of an Audio Levels' bands is undone and redone exactly.
     #[test]
     fn every_edit_of_the_bands_is_undone_and_redone_exactly() {
-        let mut minter = NodeIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let mut document = Document::new();
         let scene = scene(&mut document);
         let levels = minter.mint();
@@ -1482,7 +1482,7 @@ mod tests {
     /// An edit of an Audio Levels' bands, as a command makes it.
     type BandsEdit<'a> = dyn Fn(&AudioBands) -> Result<AudioBands> + 'a;
 
-    fn bands_of(document: &Document, node: NodeId) -> AudioBands {
+    fn bands_of(document: &Document, node: AuthoredId) -> AudioBands {
         let UiNodeKind::AudioLevels(bands) = document.node(node).unwrap().payload.kind() else {
             panic!("node {node} is no Audio Levels node");
         };
@@ -1555,7 +1555,7 @@ mod tests {
         slot: &str,
         value: Value,
     ) -> (Value, bool) {
-        let mut minter = NodeIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let mut document = Document::new();
         let id = minter.mint();
         let scene = scene(&mut document);

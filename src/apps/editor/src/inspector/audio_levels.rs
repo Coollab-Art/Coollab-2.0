@@ -11,7 +11,7 @@ use crate::command::commands::audio_levels::{
     AddBand, RemoveBand, RenameBand, SetBandSpan, new_band_id,
 };
 use crate::command::commands::{graph, history};
-use crate::document::{NodeId, UiNode, ValueAddress, input_id};
+use crate::document::{AuthoredId, UiNode, ValueAddress, input_id};
 use crate::editor_state::{PlotView, WidgetRenders, WidgetRequest, WidgetSubject};
 use crate::errors::{Errors, Location, show_error_body};
 use crate::widgets::{self, Enabled, context_menu, icon_button};
@@ -130,7 +130,7 @@ impl ShownBand {
 /// it, before the shared floor, attack and release.
 pub(super) fn band_editor(
     ui: &mut Ui,
-    (id, node): (NodeId, &UiNode),
+    (id, node): (AuthoredId, &UiNode),
     bands: &AudioBands,
     wired: &BTreeSet<InputId>,
     widget_renders: &mut WidgetRenders,
@@ -190,7 +190,7 @@ pub(super) fn band_editor(
 /// "+" adds a band at 1 kHz, "-" removes the selected band, then the selected band's name.
 fn band_toolbar(
     ui: &mut Ui,
-    node: NodeId,
+    node: AuthoredId,
     shown: &[ShownBand],
     memory: &mut Memory,
     errors: &mut Errors,
@@ -237,7 +237,7 @@ fn band_toolbar(
 
 /// Adds a band to `node`, at `center_in_hertz` (1 kHz when `None`), selected at once.
 fn add_band(
-    node: NodeId,
+    node: AuthoredId,
     center_in_hertz: Option<f64>,
     memory: &mut Memory,
     errors: &mut Errors,
@@ -423,7 +423,7 @@ fn select_and_add(
     response: &Response,
     lanes: &Lanes,
     shown: &[ShownBand],
-    node: NodeId,
+    node: AuthoredId,
     memory: &mut Memory,
     errors: &mut Errors,
     commands: &mut CommandQueue,
@@ -446,7 +446,7 @@ fn select_and_add(
 
 /// What a drag sets: the values of a band's inputs no wire feeds.
 struct BandEdits<'a> {
-    node: NodeId,
+    node: AuthoredId,
     wired: &'a BTreeSet<InputId>,
 }
 
@@ -592,7 +592,7 @@ fn band_menu(
     response: &Response,
     lanes: &Lanes,
     shown: &[ShownBand],
-    node: NodeId,
+    node: AuthoredId,
     memory: &mut Memory,
     commands: &mut CommandQueue,
 ) {

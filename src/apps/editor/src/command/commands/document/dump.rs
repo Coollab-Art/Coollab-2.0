@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, NodeId, UiNode, UiNodeKind};
+use crate::document::{Document, AuthoredId, UiNode, UiNodeKind};
 use crate::node_graph::NodeGraphState;
 use egui_noodle::Node;
 use schemars::JsonSchema;
@@ -75,7 +75,7 @@ fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json
     })
 }
 
-fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
+fn node_json(id: AuthoredId, node: &Node<UiNode>) -> serde_json::Value {
     // A Value's value, an Input's default: the value set on its own input.
     let own_value = || {
         node.payload

@@ -9,7 +9,7 @@ use crate::command_button::{command_button, command_icon_button};
 use crate::controller_widgets::{CellName, MappingContext, learn_mode_cell, show_mappings};
 use crate::document::output_ui_nodes;
 use crate::document::{
-    Document, EntryInProject, NodeId, PreviewEvent, PreviewValue, UiNode, ValueAddress,
+    Document, EntryInProject, AuthoredId, PreviewEvent, PreviewValue, UiNode, ValueAddress,
 };
 use crate::errors::{Errors, StatusKey, highlight_nodes, show_error_body, show_location_link};
 use crate::node_graph::NodeGraphState;
@@ -419,7 +419,7 @@ fn show_empty_preview_hint(
 
 /// Over the preview's centre: nothing reaches the Output node `output`, and a
 /// button selecting it and bringing it into view.
-fn show_unwired_output_hint(ui: &mut egui::Ui, output: NodeId, commands: &mut CommandQueue) {
+fn show_unwired_output_hint(ui: &mut egui::Ui, output: AuthoredId, commands: &mut CommandQueue) {
     let rect = egui::Rect::from_center_size(
         ui.max_rect().center(),
         egui::vec2(ui.max_rect().width(), 48.0),
@@ -451,7 +451,7 @@ fn show_preview_bar(
     ui: &mut egui::Ui,
     document: &Document,
     node_graph: &NodeGraphState,
-    graph: &Graph<UiNode, NodeId>,
+    graph: &Graph<UiNode, AuthoredId>,
     commands: &mut CommandQueue,
 ) {
     let outputs = output_ui_nodes(graph);

@@ -12,7 +12,7 @@ use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, ValueDeclaration, own_ui_node_value_key,
     shipped_modules,
 };
-use runtime::{NodeId, ValueKey};
+use runtime::{AuthoredId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, PercentageValue, Value};
 use slots::{EditingSpec, LeafType, SlotId, SlotPath, SlotType, ValueType};
@@ -79,10 +79,10 @@ pub fn test() -> Result<Project> {
 }
 
 /// What the value set on the unwired input `input` of the UiNode `node` is kept under.
-fn input_of(node: NodeId, input: &str) -> Result<ValueKey> {
-    Ok(ValueKey::UnwiredNodeInput {
+fn input_of(node: AuthoredId, input: &str) -> Result<ValueKey> {
+    Ok(ValueKey::AuthoredValue {
         scene: ROOT,
-        node,
+        of: node,
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }

@@ -11,7 +11,7 @@ use crate::operations::{
 use crate::operations::{EncodedField, OpUniformBuffer, Uniform};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{
-    Clock, EntryDeclaration, EntryParameter, NodeId, OpProfiler, OpSample, Runtime, SceneId,
+    Clock, EntryDeclaration, EntryParameter, AuthoredId, OpProfiler, OpSample, Runtime, SceneId,
     SetOutcome, Simulation, StoredRead, ValueKey, WriteOrigin, audio_argument, roles_only,
 };
 use slots::prelude::*;
@@ -320,9 +320,9 @@ fn declared(id: &str, data_type: DataType) -> StoredRead {
 
 /// What a test names the value `id` by.
 fn value_key(id: &str) -> ValueKey {
-    ValueKey::UnwiredNodeInput {
+    ValueKey::AuthoredValue {
         scene: SceneId::from_raw(0),
-        node: NodeId::new(0, 0),
+        of: AuthoredId::new(0, 0),
         slot: slots::SlotPath::of_slot(slots::SlotId::new(id).unwrap()),
     }
 }

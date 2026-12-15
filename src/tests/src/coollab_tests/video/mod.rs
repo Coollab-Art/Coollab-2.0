@@ -28,9 +28,9 @@ const VIDEO: SceneId = SceneId::from_raw(1);
 /// The clip `file` of `test-videos/`, its ending `ending`, shown through an image Output.
 fn video_project(file: &str, ending: VideoEnding) -> Result<Project> {
     let video = ui_node("video", UiNodeKind::Scene(PlacedScene::new(VIDEO)));
-    let ending_key = ValueKey::UnwiredNodeInput {
+    let ending_key = ValueKey::AuthoredValue {
         scene: ROOT,
-        node: video.id,
+        of: video.id,
         slot: SlotPath::of_slot(SlotId::new("ending")?),
     };
     let mut scenes = Scenes::new();

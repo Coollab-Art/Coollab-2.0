@@ -10,7 +10,7 @@ use compiler::particles::{
     ParticlePopulation, ParticleRule, ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
     ReflectedRule, RuleDeclaration, drive_toggle_id, highest_min_rate, toggle_is_off,
 };
-use runtime::{NodeId, UiNodePath};
+use runtime::{AuthoredId, UiNodePath};
 use scene_format::SceneId;
 use slots::prelude::FrequencyValue;
 use slots::{ElementRole, InputSlot, Interface, SlotId, Table, ValueType};
@@ -223,11 +223,11 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// Adds the UiNodes of `parts` forming its system, inlined by the pack UiNodes `path` into the
     /// scenes `hosts` (both the outermost first; empty for the scene compiled), their filters
     /// read as its system's.
-    fn collect(&mut self, parts: ParticleSceneParts<'a>, hosts: &[SceneId], path: &[NodeId]) {
+    fn collect(&mut self, parts: ParticleSceneParts<'a>, hosts: &[SceneId], path: &[AuthoredId]) {
         // Each member's filter, by its index, and each pack's, by its index and that of its
         // first member, as their UiNodes author them.
-        let mut authored: Vec<(usize, ParticleFilter<NodeId>)> = Vec::new();
-        let mut packs: Vec<(usize, usize, ParticleFilter<NodeId>)> = Vec::new();
+        let mut authored: Vec<(usize, ParticleFilter<AuthoredId>)> = Vec::new();
+        let mut packs: Vec<(usize, usize, ParticleFilter<AuthoredId>)> = Vec::new();
         for (index, node) in parts.ui_graph.nodes.iter().enumerate() {
             // Left out, kept with its wiring, whatever it is. The renderer the scene owns draws
             // only when no other does, which the lowering decides.
@@ -340,7 +340,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         &mut self,
         parts: ParticleSceneParts<'a>,
         hosts: &[SceneId],
-        path: &[NodeId],
+        path: &[AuthoredId],
         (index, node): (UiNodeIndex, &UiNode),
         scene: &'a ParticleScene,
     ) -> Option<usize> {
@@ -427,7 +427,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
 
     /// Narrows by `filter` the filter of each member from `first` on inlined by the pack UiNodes
     /// `path`, leaving out those it passes no particle of (`Member::narrow_filter`).
-    fn narrow_members_from(&mut self, first: usize, path: &[NodeId], filter: &ParticleFilter) {
+    fn narrow_members_from(&mut self, first: usize, path: &[AuthoredId], filter: &ParticleFilter) {
         let tail = self.members.split_off(first);
         self.members
             .extend(tail.into_iter().filter_map(|mut member| {
@@ -443,11 +443,11 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// filter applies on top of its members' own.
     fn read_authored_filters(
         &mut self,
-        path: &[NodeId],
-        authored: Vec<(usize, ParticleFilter<NodeId>)>,
-        packs: Vec<(usize, usize, ParticleFilter<NodeId>)>,
+        path: &[AuthoredId],
+        authored: Vec<(usize, ParticleFilter<AuthoredId>)>,
+        packs: Vec<(usize, usize, ParticleFilter<AuthoredId>)>,
     ) {
-        let read = |packs_of_scene: &[Pack], filter: &ParticleFilter<NodeId>| {
+        let read = |packs_of_scene: &[Pack], filter: &ParticleFilter<AuthoredId>| {
             let sources = (filter.sources.iter())
                 .flat_map(|source| {
                     let pack = (packs_of_scene.iter())
@@ -621,7 +621,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
 
     /// The UiNodes its system reads of the scene inlined by the pack UiNodes `path`: its members
     /// and its packs.
-    pub(super) fn ui_nodes_read(&self, path: &[NodeId]) -> Vec<UiNodeIndex> {
+    pub(super) fn ui_nodes_read(&self, path: &[AuthoredId]) -> Vec<UiNodeIndex> {
         (self.members.iter())
             .filter(|member| member.id().enclosing() == path)
             .map(|member| member.index)
@@ -636,7 +636,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// `conflict`, read at the UiNodes of the scene compiled ([`UiNodePath::outermost`]),
     /// each named once: a pack as one rule. `None` for a conflict within one pack, its own
     /// scene's to resolve.
-    pub fn conflict_as_ui_nodes(&self, conflict: &Conflict) -> Option<Conflict<NodeId>> {
+    pub fn conflict_as_ui_nodes(&self, conflict: &Conflict) -> Option<Conflict<AuthoredId>> {
         match conflict.map_ids(UiNodePath::outermost) {
             Conflict::TwoPopulations(populations) => {
                 let owners = first_per_key(populations, |owner| *owner);
@@ -691,7 +691,7 @@ fn at_ui_node_in<'n>(
     compiled: &'n UiGraph,
     parts: ParticleSceneParts<'n>,
     index: UiNodeIndex,
-    path: &[NodeId],
+    path: &[AuthoredId],
 ) -> impl Fn(Error) -> Error + 'n {
     let own = parts.ui_graph.nodes.get(index.0);
     let outermost =

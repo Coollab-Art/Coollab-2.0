@@ -12,7 +12,7 @@ use super::{connect, place, undo};
 use crate::command::commands::{asset as asset_commands, conflicts, graph, project, user_settings};
 use crate::document::test_support::scene_kind;
 use crate::document::{
-    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, derive_entries, input_id,
+    AssetFile, AssetId, Conflict, Document, Edit, Field, AuthoredId, Person, derive_entries, input_id,
     session_name,
 };
 use crate::project::{
@@ -152,7 +152,7 @@ fn editor_on_disk() -> TestEditor {
     editor
 }
 
-fn node_pos(editor: &TestEditor, node: NodeId) -> Pos2 {
+fn node_pos(editor: &TestEditor, node: AuthoredId) -> Pos2 {
     editor.document().node(node).unwrap().pos
 }
 
@@ -497,7 +497,7 @@ fn segments_arriving_out_of_order_show_once_both_are_there() {
     editor.settle();
     let mut teammate = Teammate::join(&folder(&editor));
     let scene = editor.document().authored_scenes().next().unwrap().0;
-    let node = crate::document::NodeIdMinter::new().unwrap().mint();
+    let node = crate::document::AuthoredIdMinter::new().unwrap().mint();
     let kind = scene_kind(&mut teammate.document, "generator.fs");
     let added = teammate.change(Edit::AddNode {
         id: node,
@@ -743,7 +743,7 @@ fn conflicts(editor: &TestEditor) -> Vec<(u64, Conflict)> {
 }
 
 /// Moves the UiNode `node` to `to` in the editor, as a drag would.
-fn move_to(editor: &mut TestEditor, node: NodeId, to: Pos2) {
+fn move_to(editor: &mut TestEditor, node: AuthoredId, to: Pos2) {
     editor
         .run_command(graph::MoveNodes {
             moves: vec![egui_noodle::NodeMove { id: node, to }],
@@ -754,7 +754,7 @@ fn move_to(editor: &mut TestEditor, node: NodeId, to: Pos2) {
 
 /// The editor and a teammate who joined before it, both moving one UiNode:
 /// the editor's value, then the teammate's, which the editor merges.
-fn both_move(editor: &mut TestEditor, node: NodeId, mine: Pos2, theirs: Pos2) -> Teammate {
+fn both_move(editor: &mut TestEditor, node: AuthoredId, mine: Pos2, theirs: Pos2) -> Teammate {
     let mut teammate = Teammate::join(&folder(editor));
     teammate.introduce("Bob (laptop)");
     move_to(editor, node, mine);

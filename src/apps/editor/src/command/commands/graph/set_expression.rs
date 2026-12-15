@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{NodeId, UiNodeKind};
+use crate::document::{AuthoredId, UiNodeKind};
 use coollab_formats::ExpressionDeclaration;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -17,7 +17,7 @@ use utils::{Result, internal_error};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetExpression {
-    pub node: NodeId,
+    pub node: AuthoredId,
     pub code: String,
     #[schemars(with = "String")]
     pub returns: ValueType,

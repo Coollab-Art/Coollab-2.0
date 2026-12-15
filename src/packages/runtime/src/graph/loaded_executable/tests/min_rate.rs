@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::Clock;
-use crate::NodeId;
+use crate::AuthoredId;
 use crate::UiNodePath;
 use crate::operations::{CallRate, MinRate};
 use slots::{ClockRole, SlotType};
@@ -49,7 +49,7 @@ fn calling_a_state_at_a_floored_min_rate(
             .chain([Operation::Call(OpCall {
                 function: scene,
                 arguments: vec![],
-                call_site: Some(UiNodePath::of_ui_node(NodeId::new(0, 1))),
+                call_site: Some(UiNodePath::of_ui_node(AuthoredId::new(0, 1))),
                 rate: CallRate::Min(MinRate {
                     rate: InputPin::new(min_rate),
                     floor,
@@ -262,7 +262,7 @@ fn a_capped_frame_warns_on_the_node_placing_the_call() {
     let warnings = live_step_warnings(&mut runtime, &mut simulation, 1);
     assert!(!warnings.is_empty());
     for warning in warnings {
-        assert_eq!(warning.find_all::<NodeId>(), [&NodeId::new(0, 1)]);
+        assert_eq!(warning.find_all::<AuthoredId>(), [&AuthoredId::new(0, 1)]);
     }
 }
 
@@ -298,9 +298,9 @@ fn a_call_capped_inside_a_substep_warns_on_both_nodes() {
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     // 1000 Hz in a substep of 10 ms takes 10 substeps, capped to 1.
-    let inner = calling_at_a_min_rate(scene, false, NodeId::new(0, 2), 1000.0, NonZeroU32::new(1));
+    let inner = calling_at_a_min_rate(scene, false, AuthoredId::new(0, 2), 1000.0, NonZeroU32::new(1));
     let inner = functions.add(inner).unwrap();
-    let outer = calling_at_a_min_rate(inner, true, NodeId::new(0, 1), 100.0, None);
+    let outer = calling_at_a_min_rate(inner, true, AuthoredId::new(0, 1), 100.0, None);
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(Arc::new(functions.finish(outer).unwrap()))
@@ -309,8 +309,8 @@ fn a_call_capped_inside_a_substep_warns_on_both_nodes() {
     assert!(!warnings.is_empty());
     for warning in warnings {
         assert_eq!(
-            warning.find_all::<NodeId>(),
-            [&NodeId::new(0, 2), &NodeId::new(0, 1)]
+            warning.find_all::<AuthoredId>(),
+            [&AuthoredId::new(0, 2), &AuthoredId::new(0, 1)]
         );
     }
 }
@@ -322,7 +322,7 @@ fn a_call_capped_inside_a_substep_warns_on_both_nodes() {
 fn calling_at_a_min_rate(
     callee: DataFunctionId,
     passes_the_clock: bool,
-    call_site: NodeId,
+    call_site: AuthoredId,
     min_rate_in_hertz: f64,
     max_substeps_per_frame: Option<NonZeroU32>,
 ) -> DataFunctionCode {
@@ -389,7 +389,7 @@ fn a_call_failing_while_decided_is_named_in_its_reader_s_error() {
     let mut placing = DataFunction::from(calling_at_a_min_rate(
         scene,
         false,
-        NodeId::new(0, 1),
+        AuthoredId::new(0, 1),
         -1.0,
         None,
     ));
@@ -453,7 +453,7 @@ fn a_substepped_call_inside_a_call_reads_what_it_passes() {
             Operation::Call(OpCall {
                 function: scene,
                 arguments: vec![UntypedInputPin { from: output_of(0) }],
-                call_site: Some(UiNodePath::of_ui_node(NodeId::new(0, 1))),
+                call_site: Some(UiNodePath::of_ui_node(AuthoredId::new(0, 1))),
                 rate: CallRate::Min(MinRate {
                     rate: InputPin::new(min_rate),
                     floor: None,
@@ -479,7 +479,7 @@ fn a_substepped_call_inside_a_call_reads_what_it_passes() {
                     from: Operand::Parameter(index),
                 })
                 .collect(),
-            call_site: Some(UiNodePath::of_ui_node(NodeId::new(0, 2))),
+            call_site: Some(UiNodePath::of_ui_node(AuthoredId::new(0, 2))),
             rate: CallRate::EveryFrame,
         })],
         parameters: parameters(),

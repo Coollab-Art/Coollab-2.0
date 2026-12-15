@@ -9,14 +9,14 @@ use crate::coollab_tests::Project;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::UiNode;
 use coollab_formats::{PlacedScene, UiNodeKind};
-use runtime::NodeId;
+use runtime::AuthoredId;
 use scene_format::Scenes;
 
 pub fn test() -> Result<Project> {
     TableParticles {
         shape: ParticleShape::Square,
         nodes: vec![UiNode::new(
-            NodeId::new(0, 3),
+            AuthoredId::new(0, 3),
             "sprites",
             UiNodeKind::Scene(PlacedScene::new(SPRITES)),
         )],

@@ -10,7 +10,7 @@ use compiler::{
     convert, plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_stored_reads,
 };
 use runtime::operations::prelude::{DataType, DtyColorImage};
-use runtime::{NodeId, TableCellsSource, TableId, ValueKey};
+use runtime::{AuthoredId, TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
@@ -75,9 +75,9 @@ fn plug_unwired_values(
             ),
             Some(_) | None => None,
         };
-        let key = ValueKey::UnwiredNodeInput {
+        let key = ValueKey::AuthoredValue {
             scene: wiring.scene,
-            node: wiring.node,
+            of: wiring.node,
             slot,
         };
         Ok((key, set_here))
@@ -313,7 +313,7 @@ pub(super) struct NodeWires<'a> {
     /// The authored scene and the UiNode keying what its inputs left unwired read: an entry of
     /// the value store, or for a Table, the table the UiNode holds of it.
     scene: SceneId,
-    node: NodeId,
+    node: AuthoredId,
     /// What those start at, by input, in place of their scene's defaults
     /// ([`UiNode::values_set_by_owner`]).
     values_set_by_owner: &'a BTreeMap<SlotId, serde_json::Value>,

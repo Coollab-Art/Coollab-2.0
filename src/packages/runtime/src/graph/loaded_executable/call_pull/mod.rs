@@ -27,7 +27,7 @@ use crate::jobs::{JobStatus, JobSuccession, ModeKind, Placeholder, StandIn};
 use crate::op_profiler::{OpCallId, OpOutcome, OpSample};
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
-use crate::{NodeId, UiNodePath};
+use crate::{AuthoredId, UiNodePath};
 use std::collections::HashSet;
 use std::mem;
 use std::time::Duration;
@@ -1609,7 +1609,7 @@ pub(super) fn op_warnings(operation: &Operation, warnings: Vec<Error>) -> Vec<Er
 /// finds every UiNode it went through, the outermost last.
 pub(super) fn located(operation: &Operation, error: Error) -> Error {
     match operation.call_site().map(UiNodePath::outermost) {
-        Some(node) if error.find_all::<NodeId>().last() != Some(&&node) => error.attach(node),
+        Some(node) if error.find_all::<AuthoredId>().last() != Some(&&node) => error.attach(node),
         Some(_) | None => error,
     }
 }

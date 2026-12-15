@@ -287,7 +287,7 @@ pub struct Attribute {
 
 /// What writes an attribute: a column of the Table of a population or a Table spawner - its
 /// starting value - or a rule's stage. Each by its system's id, or read at the UiNodes of the scene
-/// compiled (`Writer<NodeId>`, [`Conflict::map_ids`]).
+/// compiled (`Writer<AuthoredId>`, [`Conflict::map_ids`]).
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Writer<Id = UiNodePath> {
     Column(Id),
@@ -533,7 +533,7 @@ pub enum ConflictAt {
 }
 
 /// Two writes the system cannot compose, for the editor to resolve (the most recent change wins).
-/// Each by its system's id, or read at the UiNodes of the scene compiled (`Conflict<NodeId>`,
+/// Each by its system's id, or read at the UiNodes of the scene compiled (`Conflict<AuthoredId>`,
 /// [`Conflict::map_ids`]).
 #[derive(Clone, PartialEq, Debug)]
 pub enum Conflict<Id = UiNodePath> {

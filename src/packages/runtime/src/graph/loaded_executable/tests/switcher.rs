@@ -4,7 +4,7 @@
 use super::*;
 use crate::operations::WhileHidden;
 use crate::operations::prelude::ShownColumns;
-use crate::{NodeId, UiNodePath};
+use crate::{AuthoredId, UiNodePath};
 use slots::SlotType;
 use std::time::Duration;
 
@@ -56,7 +56,7 @@ fn switching_clips(
     };
     let mut switcher = switcher_op(&mut functions, &mut pool, column, vec![clip, clip], roles);
     switcher.while_hidden = vec![while_hidden; 2];
-    switcher.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 9)));
+    switcher.call_site = Some(UiNodePath::of_ui_node(AuthoredId::new(0, 9)));
     switcher.clock = crate::operations::ReceivedClock {
         current_time: InputPin::new(Operand::Parameter(0)),
         frame_delta: InputPin::new(Operand::Parameter(1)),
@@ -166,7 +166,7 @@ fn what_a_placed_switcher_shows_is_published() {
     assert_eq!(
         simulation.switchers_shown(),
         [(
-            UiNodePath::of_ui_node(NodeId::new(0, 9)),
+            UiNodePath::of_ui_node(AuthoredId::new(0, 9)),
             ShownColumns {
                 shown: Some(1),
                 outgoing: None

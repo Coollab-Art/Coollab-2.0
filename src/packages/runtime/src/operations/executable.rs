@@ -191,7 +191,7 @@ mod tests {
     use crate::operations::CallRate;
     use crate::operations::input_pin::{InputPin, UntypedInputPin};
     use crate::value_store::EntryDeclaration;
-    use crate::{NodeId, SceneId};
+    use crate::{AuthoredId, SceneId};
     use slots::prelude::{NumberValue, Value};
     use slots::{SlotId, SlotPath};
     use std::collections::BTreeMap;
@@ -220,9 +220,9 @@ mod tests {
     /// A read of the number `speed` of one UiNode, labelled `label`.
     fn speed(label: &str) -> StoredRead {
         StoredRead {
-            key: ValueKey::UnwiredNodeInput {
+            key: ValueKey::AuthoredValue {
                 scene: SceneId::from_raw(1),
-                node: NodeId::new(0, 1),
+                of: AuthoredId::new(0, 1),
                 slot: SlotPath::of_slot(SlotId::new("speed").unwrap()),
             },
             declaration: EntryDeclaration {

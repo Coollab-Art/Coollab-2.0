@@ -6,7 +6,7 @@ use super::sampler::Sampler;
 use crate::command::commands::graph::{AddNode, Connect, SetSlotValue};
 use crate::command::commands::{debug_options, history, nodes_menu, palette};
 use crate::debug_options::all_options;
-use crate::document::NodeId;
+use crate::document::AuthoredId;
 use crate::document::test_support::{entry_id, image_output, input};
 use crate::frame_times::UiFroze;
 use crate::placeable::PlaceAt;
@@ -184,7 +184,7 @@ fn undo_redo_of_a_large_paste(sampler: &Sampler) -> Result<ScenarioMeasurements>
 /// stays the size it was.
 fn paste_and_undo_of_a_large_graph(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
-    let nodes: BTreeSet<NodeId> = editor.document().nodes().map(|(id, _)| id).collect();
+    let nodes: BTreeSet<AuthoredId> = editor.document().nodes().map(|(id, _)| id).collect();
     sampler.measure(|| {
         editor.paste_copy_of(nodes.clone(), Pos2::new(5_000.0, 0.0));
         editor.run_command(history::Undo).expect("the paste undoes");
@@ -248,7 +248,7 @@ fn large_graph() -> TestEditor {
         .expect("the generator feeds the post-process");
     let mut row = 1.0;
     while editor.document().nodes().count() < LARGE_GRAPH_NODES {
-        let nodes: BTreeSet<NodeId> = editor.document().nodes().map(|(id, _)| id).collect();
+        let nodes: BTreeSet<AuthoredId> = editor.document().nodes().map(|(id, _)| id).collect();
         editor.paste_copy_of(nodes, Pos2::new(-300.0, 150.0 * row));
         row *= 2.0;
     }

@@ -121,7 +121,7 @@ fn into_a_stroke(source: SceneId) -> Previewed {
 }
 
 /// The ids of the UiNodes a wire owns in `graph`.
-fn wire_owned_ids(graph: &UiGraph) -> Vec<NodeId> {
+fn wire_owned_ids(graph: &UiGraph) -> Vec<AuthoredId> {
     (graph.nodes.iter())
         .filter(|node| matches!(node.owner, Some(Owner::Wire { .. })))
         .map(|node| node.id)

@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{NodeId, UiNodeKind};
+use crate::document::{AuthoredId, UiNodeKind};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -15,7 +15,7 @@ use utils::Result;
 pub struct ConvertToInput {
     /// The selected node when left out.
     #[serde(default)]
-    pub node: Option<NodeId>,
+    pub node: Option<AuthoredId>,
 }
 
 impl Command for ConvertToInput {

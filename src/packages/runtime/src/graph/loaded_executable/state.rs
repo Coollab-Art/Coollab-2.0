@@ -3,7 +3,7 @@ use crate::gpu::cache_store::KeyAsked;
 use crate::jobs::JobHandle;
 use crate::operations::{CallRate, ClipClock, DataFunctionId, SwitcherState, TickSchedule};
 use crate::prelude::*;
-use crate::{NodeId, UiNodePath};
+use crate::{AuthoredId, UiNodePath};
 use std::any::Any;
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -104,7 +104,7 @@ impl CallPath {
     /// The UiNode that placed the outermost placed call on this route: the
     /// UiNode the route's work counts against. `None` when no UiNode placed any
     /// call on it.
-    pub fn outermost_call_site(&self) -> Option<NodeId> {
+    pub fn outermost_call_site(&self) -> Option<AuthoredId> {
         let mut outermost = None;
         let mut path = self;
         while let Some(link) = path.last_link() {
@@ -682,7 +682,7 @@ mod tests {
     #[test]
     fn a_placement_moves_with_each_placed_call_only() {
         let placed = |caller, counter| {
-            let site = UiNodePath::of_ui_node(NodeId::new(0, counter));
+            let site = UiNodePath::of_ui_node(AuthoredId::new(0, counter));
             placement_at(caller, &CallingOp::Placed(site))
         };
         let (one, two) = (placed(ENTRY_PLACEMENT, 1), placed(ENTRY_PLACEMENT, 2));
@@ -697,7 +697,7 @@ mod tests {
         assert_eq!(
             placement_at(
                 ENTRY_PLACEMENT,
-                &CallingOp::Placed(UiNodePath::of_ui_node(NodeId::new(0x1f, 3)))
+                &CallingOp::Placed(UiNodePath::of_ui_node(AuthoredId::new(0x1f, 3)))
             ),
             6_167_109_688_301_661_764
         );

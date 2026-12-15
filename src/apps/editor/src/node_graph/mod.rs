@@ -19,7 +19,7 @@ use crate::command::commands::Placing;
 use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{
-    Document, NodeId, OutputUiNode, Pin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
+    Document, AuthoredId, OutputUiNode, Pin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
     output_ui_nodes,
 };
 use crate::errors::{Errors, take_highlighted_nodes};
@@ -40,13 +40,13 @@ use style::v1_style;
 
 pub struct NodeGraphState {
     /// The shown scene's: its pan, zoom and selection.
-    pub canvas: Canvas<NodeId>,
+    pub canvas: Canvas<AuthoredId>,
     pub style: CanvasStyle,
     /// What `style` and the type colours are for.
     pub theme: Theme,
     /// The last UiNode selected on its own. A multi-selection names no
     /// single UiNode, so it changes nothing.
-    last_single_selection: Option<NodeId>,
+    last_single_selection: Option<AuthoredId>,
     /// The output of the shown scene picked in the Preview tab, of a scene
     /// of several; `None` for its first.
     picked_output: Option<SlotId>,
@@ -57,7 +57,7 @@ pub struct NodeGraphState {
     // TODO(Editor) drop it once an Output UiNode can hold a Table, the tests
     // wiring what they read into an Output as the user does.
     #[cfg(test)]
-    rendered_in_tests: Option<NodeId>,
+    rendered_in_tests: Option<AuthoredId>,
     /// The scene the canvas shows. `None` until the first frame shows one.
     shown: Option<SceneId>,
     /// The other scenes' views, as they were left: switching back finds
@@ -80,16 +80,16 @@ pub struct NodeGraphState {
 /// A scene's view, kept while another scene is shown.
 #[derive(Default)]
 struct SceneView {
-    canvas: Canvas<NodeId>,
-    last_single_selection: Option<NodeId>,
+    canvas: Canvas<AuthoredId>,
+    last_single_selection: Option<AuthoredId>,
     picked_output: Option<SlotId>,
 }
 
 /// The menu of what could make a refused wire plug: the UiNodes that could
 /// fix its types, or the input of its source to unplug.
 struct QuickFixMenu {
-    from: OutPin<NodeId>,
-    to: InPin<NodeId>,
+    from: OutPin<AuthoredId>,
+    to: InPin<AuthoredId>,
     fixes: Vec<QuickFix>,
     /// The input of the wire's source whose wire, once removed, lets it plug
     /// (`WirePlug::input_to_unplug`).
@@ -100,22 +100,22 @@ struct QuickFixMenu {
 
 /// The menu of a pin: what splits or recomposes it.
 struct PinMenu {
-    pin: AnyPin<NodeId>,
+    pin: AnyPin<AuthoredId>,
     /// Opened this frame: the popup is told to open, at the pointer.
     opening: bool,
 }
 
 /// The menu of a UiNode ([`node_menu_items`]).
 struct NodeMenu {
-    node: NodeId,
+    node: AuthoredId,
     /// Opened this frame: the popup is told to open, at the pointer.
     opening: bool,
 }
 
 /// `nodes` of `document` as the canvas shows them: a UiNode another owns - a function picked for
 /// its input - as its outermost owner (`Document::outermost_owner`), each once.
-pub fn shown_nodes(document: &Document, nodes: &[NodeId]) -> Vec<NodeId> {
-    let mut shown: Vec<NodeId> = Vec::new();
+pub fn shown_nodes(document: &Document, nodes: &[AuthoredId]) -> Vec<AuthoredId> {
+    let mut shown: Vec<AuthoredId> = Vec::new();
     for node in nodes {
         let node = document.outermost_owner(*node);
         if !shown.contains(&node) {
@@ -173,7 +173,7 @@ impl NodeGraphState {
     }
 
     /// The graph of the scene the canvas shows.
-    pub fn shown_graph<'a>(&self, document: &'a Document) -> Option<&'a Graph<UiNode, NodeId>> {
+    pub fn shown_graph<'a>(&self, document: &'a Document) -> Option<&'a Graph<UiNode, AuthoredId>> {
         document.scene_graph(self.shown_scene(document)?)
     }
 
@@ -198,7 +198,7 @@ impl NodeGraphState {
 
     /// The UiNode the preview renders: [`Self::previewed_output`]'s, or in a
     /// test the one `render_in_tests` picked while it is shown.
-    pub fn rendered_ui_node(&self, document: &Document) -> Option<NodeId> {
+    pub fn rendered_ui_node(&self, document: &Document) -> Option<AuthoredId> {
         #[cfg(test)]
         if let Some(node) = (self.rendered_in_tests).filter(|node| {
             self.shown_graph(document)
@@ -212,7 +212,7 @@ impl NodeGraphState {
     /// Renders `node`, of the shown scene, in place of the scene's output;
     /// the output again for `None`.
     #[cfg(test)]
-    pub fn render_in_tests(&mut self, node: Option<NodeId>) {
+    pub fn render_in_tests(&mut self, node: Option<AuthoredId>) {
         self.rendered_in_tests = node;
     }
 
@@ -241,7 +241,7 @@ impl NodeGraphState {
 
     /// The last UiNode selected on its own, while it is still in the
     /// document.
-    pub fn last_single_selection(&self, document: &Document) -> Option<NodeId> {
+    pub fn last_single_selection(&self, document: &Document) -> Option<AuthoredId> {
         self.last_single_selection
             .filter(|node| document.contains(*node))
     }
@@ -251,14 +251,14 @@ impl NodeGraphState {
         self.picked_output = Some(output);
     }
 
-    pub fn select_only(&mut self, document: &Document, id: NodeId) {
+    pub fn select_only(&mut self, document: &Document, id: AuthoredId) {
         self.set_selection(document, Selection::of_nodes([id]));
     }
 
     /// Selects what the canvas shows of `selection`: a UiNode another owns is never selected, its
     /// outermost owner is in its place, and a wire touching it is dropped.
-    pub fn set_selection(&mut self, document: &Document, selection: Selection<NodeId>) {
-        let is_owned = |node: NodeId| document.outermost_owner(node) != node;
+    pub fn set_selection(&mut self, document: &Document, selection: Selection<AuthoredId>) {
+        let is_owned = |node: AuthoredId| document.outermost_owner(node) != node;
         let selection = Selection {
             nodes: (selection.nodes.into_iter())
                 .map(|node| document.outermost_owner(node))
@@ -501,7 +501,7 @@ impl NodeGraphState {
     fn show_node_menu(
         &mut self,
         ui: &Ui,
-        graph: &Graph<UiNode, NodeId>,
+        graph: &Graph<UiNode, AuthoredId>,
         commands: &mut CommandQueue,
     ) {
         let Some(menu) = &mut self.node_menu else {
@@ -784,7 +784,7 @@ impl NodeGraphState {
 
 /// The menu of the UiNode `id`: enabling or disabling a rule,
 /// a Table of particles or a pack, converting a Value into an Input or back.
-fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: &UiNode) {
+fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: AuthoredId, node: &UiNode) {
     let mut enabled = node.enabled();
     if node.may_be_disabled() && ui.checkbox(&mut enabled, "Enabled").changed() {
         commands.push(commands::graph::SetEnabled { node: id, enabled });
@@ -818,7 +818,7 @@ fn update_menu_items(
     ui: &mut Ui,
     document: &Document,
     commands: &mut CommandQueue,
-    id: NodeId,
+    id: AuthoredId,
     outdated: &[SceneId],
 ) {
     let using = document.nodes_using_any(outdated);
@@ -852,7 +852,7 @@ enum PinMenuItem {
 
 /// A Bundle pin splits, or recomposes once split; a member's pin
 /// recomposes the Bundle holding it. Empty for a pin with none of these.
-fn pin_menu_items(document: &Document, pin: AnyPin<NodeId>) -> Vec<PinMenuItem> {
+fn pin_menu_items(document: &Document, pin: AnyPin<AuthoredId>) -> Vec<PinMenuItem> {
     let items = match pin {
         AnyPin::In(pin) => document
             .node(pin.node)

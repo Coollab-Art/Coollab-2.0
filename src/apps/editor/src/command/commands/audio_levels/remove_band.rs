@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::NodeId;
+use crate::document::AuthoredId;
 use coollab_formats::BandId;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -14,7 +14,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RemoveBand {
-    pub node: NodeId,
+    pub node: AuthoredId,
     pub band: BandId,
 }
 

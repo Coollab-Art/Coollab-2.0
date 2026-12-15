@@ -18,7 +18,7 @@ use coollab_formats::{
     RuleCall, RuleId, UiNodeKind,
 };
 use glam::DVec2;
-use runtime::{NodeId, ValueKey};
+use runtime::{AuthoredId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
@@ -49,9 +49,9 @@ pub fn test() -> Result<Project> {
     );
     let blue = Value::Color(ColorValue::new(0.1, 0.3, 1.0, 1.0));
     let values = vec![
-        (pin_key(NodeId::new(0, 1), "origin")?, vector(0.0, -0.8)),
-        (pin_key(NodeId::new(0, 3), "start")?, blue.clone()),
-        (pin_key(NodeId::new(0, 3), "end")?, blue),
+        (pin_key(AuthoredId::new(0, 1), "origin")?, vector(0.0, -0.8)),
+        (pin_key(AuthoredId::new(0, 3), "start")?, blue.clone()),
+        (pin_key(AuthoredId::new(0, 3), "end")?, blue),
     ];
     Ok(Project {
         graph: root()?,
@@ -139,10 +139,10 @@ fn beside_the_test(file: &str) -> PathBuf {
 
 /// What the value set on the pin `input` of the UiNode `node` of the particle scene, left
 /// unwired, is kept under.
-fn pin_key(node: NodeId, input: &str) -> Result<ValueKey> {
-    Ok(ValueKey::UnwiredNodeInput {
+fn pin_key(node: AuthoredId, input: &str) -> Result<ValueKey> {
+    Ok(ValueKey::AuthoredValue {
         scene: PARTICLES,
-        node,
+        of: node,
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }
@@ -156,5 +156,5 @@ fn rule(entry: RuleId) -> UiNodeKind {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, counter), label, kind)
+    UiNode::new(AuthoredId::new(0, counter), label, kind)
 }

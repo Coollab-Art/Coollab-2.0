@@ -3,7 +3,7 @@ use super::{
     SceneFields, SourceFields, TABLE_SCENE, TABLES, VALUE_TYPE, child_list, child_map, from_loro,
     new_scene, nodes, scene, to_loro, write_fields,
 };
-use crate::document::{NodeId, Origin, SceneId, TableAt};
+use crate::document::{AuthoredId, Origin, SceneId, TableAt};
 use loro::{LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
@@ -138,7 +138,7 @@ fn write_table(scene: &LoroMap, table: &AuthoredTable) -> Result<()> {
 pub(in crate::document) fn insert_node_table(
     doc: &LoroDoc,
     scene: SceneId,
-    node: NodeId,
+    node: AuthoredId,
     slot: &SlotPath,
     table: &AuthoredTable,
 ) -> Result<()> {
@@ -149,7 +149,7 @@ pub(in crate::document) fn insert_node_table(
 }
 
 /// The map of the tables the UiNode `node` of the scene `scene` holds, by input.
-fn node_tables(doc: &LoroDoc, scene: SceneId, node: NodeId) -> Result<LoroMap> {
+fn node_tables(doc: &LoroDoc, scene: SceneId, node: AuthoredId) -> Result<LoroMap> {
     child_map(&nodes::node(doc, scene, node)?, TABLES)
         .with_internal_context(|| format!("node {node} in the document holds no tables"))
 }

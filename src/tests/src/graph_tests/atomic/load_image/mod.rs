@@ -15,7 +15,7 @@ use compiler::hir_graph::*;
 use compiler::image::HirLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
-use runtime::{EntryDeclaration, NodeId, SceneId, ValueKey};
+use runtime::{EntryDeclaration, AuthoredId, SceneId, ValueKey};
 use slots::prelude::*;
 use slots::{SlotId, SlotPath};
 use std::sync::Arc;
@@ -58,9 +58,9 @@ pub fn test_from_stored_value() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
 
     // The UiNode is made up: no graph scene places it.
-    let key = ValueKey::UnwiredNodeInput {
+    let key = ValueKey::AuthoredValue {
         scene: SceneId::from_raw(0),
-        node: NodeId::new(0, 0),
+        of: AuthoredId::new(0, 0),
         slot: SlotPath::of_slot(SlotId::new("path")?),
     };
     let declaration = EntryDeclaration {

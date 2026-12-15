@@ -173,7 +173,7 @@ mod tests {
     use coollab_scenes::{
         Category, CopySource, EntryLocation, GroupBox, LibraryEntry, SceneCopySource, SpotPlace,
     };
-    use runtime::{NodeId, UiNodePath, ValueStore};
+    use runtime::{AuthoredId, UiNodePath, ValueStore};
     use slots::LibraryEntryId;
     use slots::prelude::Value;
     use slots::{
@@ -376,7 +376,7 @@ void main() { gl_FragColor = vec4(1.0); }
                         // The graph placing it: any does.
                         SceneId::from_raw(0),
                         vec![UiNode::new(
-                            NodeId::new(0, 0),
+                            AuthoredId::new(0, 0),
                             entry.to_string(),
                             UiNodeKind::Scene(PlacedScene::new(scene)),
                         )],
@@ -547,7 +547,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 dimension: Dimension::Three,
                 shape: ParticleShape::Disk,
                 rules: vec![RuleInstance {
-                    id: UiNodePath::of_ui_node(NodeId::new(0, 1)),
+                    id: UiNodePath::of_ui_node(AuthoredId::new(0, 1)),
                     declaration: &rule.declaration,
                     reflected,
                     undriven: HashSet::new(),
@@ -557,7 +557,7 @@ void main() { gl_FragColor = vec4(1.0); }
                 // A pool of its own when it spawns, a population otherwise.
                 populations: (!rule.declaration.is_spawner())
                     .then(|| Population {
-                        id: UiNodePath::of_ui_node(NodeId::new(0, 0)),
+                        id: UiNodePath::of_ui_node(AuthoredId::new(0, 0)),
                         seeded: vec![AttributeKey::Role(ElementRole::Position)],
                     })
                     .into_iter()
@@ -723,7 +723,7 @@ void main() { gl_FragColor = vec4(1.0); }
         let spawns = (rules.iter()).any(|rule| rule.declaration.is_spawner());
         let instances: Vec<ParticleRuleInstance> = (rules.into_iter().zip(1..))
             .map(|(rule, counter)| {
-                let id = UiNodePath::of_ui_node(NodeId::new(0, counter));
+                let id = UiNodePath::of_ui_node(AuthoredId::new(0, counter));
                 ParticleRuleInstance::new(id, rule, Dimension::Two)
             })
             .collect::<utils::Result<_>>()?;
@@ -735,7 +735,7 @@ void main() { gl_FragColor = vec4(1.0); }
             Vec::new(),
         )?;
         let population = (!spawns).then(|| ParticlePopulation {
-            id: UiNodePath::of_ui_node(NodeId::new(0, 0)),
+            id: UiNodePath::of_ui_node(AuthoredId::new(0, 0)),
             table: table.clone(),
         });
         let sources = ParticleSources {

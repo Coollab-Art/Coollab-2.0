@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{NodeId, PortableNodes as Nodes};
+use crate::document::{AuthoredId, PortableNodes as Nodes};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -15,7 +15,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortableNodes {
-    pub nodes: BTreeSet<NodeId>,
+    pub nodes: BTreeSet<AuthoredId>,
 }
 
 impl Command for PortableNodes {

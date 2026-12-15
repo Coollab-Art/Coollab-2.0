@@ -752,7 +752,7 @@ impl TypedHirNode for HirParticleSystem {
 
 /// A column of the Tables of a population or a Table spawner a rule's Set writes over at birth
 /// (`HirParticleSystem::overridden_columns`), by its system's ids, or read at the UiNodes of the
-/// scene compiled (`ColumnOverride<NodeId>`).
+/// scene compiled (`ColumnOverride<AuthoredId>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColumnOverride<Id = UiNodePath> {
     /// The population or the Table spawner whose Table holds it.

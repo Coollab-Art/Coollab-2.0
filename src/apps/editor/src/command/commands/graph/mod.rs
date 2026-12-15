@@ -75,7 +75,7 @@ pub(in crate::command) use add_node::add_node;
 
 use super::{require_nodes, require_scene};
 use crate::command::{Availability, CommandContext};
-use crate::document::{Document, Edit, NodeId, SceneId, UiNodeKind};
+use crate::document::{Document, Edit, AuthoredId, SceneId, UiNodeKind};
 use crate::placeable::PlaceAt;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::EditingSpec;
@@ -104,7 +104,7 @@ pub(in crate::command) fn require_place_at(
 /// rewired in place - that is the command's job, not the graph's (`egui-noodle` allows several)
 /// nor `AddWire`'s (which refuses) - and the conversion chosen for its old source goes. Empty
 /// when the wire is already there.
-fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
+fn connect_edits(document: &Document, wire: Wire<AuthoredId>) -> Vec<Edit> {
     if document.shows_wire(wire) {
         return Vec::new();
     }
@@ -126,7 +126,7 @@ fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
 
 /// `wire`, or else the one wire selected, alone: what a command acting on a
 /// wire acts on when it is not named.
-fn wire_or_selected(ctx: &CommandContext, wire: Option<Wire<NodeId>>) -> Option<Wire<NodeId>> {
+fn wire_or_selected(ctx: &CommandContext, wire: Option<Wire<AuthoredId>>) -> Option<Wire<AuthoredId>> {
     wire.or_else(|| {
         let selection = ctx.node_graph.canvas.selection();
         match (selection.nodes.is_empty(), selection.wires.len()) {
@@ -140,8 +140,8 @@ fn wire_or_selected(ctx: &CommandContext, wire: Option<Wire<NodeId>>) -> Option<
 /// why it cannot run when there is none or it is gone.
 fn available_wire(
     ctx: &CommandContext,
-    wire: Option<Wire<NodeId>>,
-) -> Result<Wire<NodeId>, Availability> {
+    wire: Option<Wire<AuthoredId>>,
+) -> Result<Wire<AuthoredId>, Availability> {
     let Some(wire) = wire_or_selected(ctx, wire) else {
         return Err(Availability::unavailable(
             "no wire is selected - click a wire, or pass `wire`",
@@ -160,11 +160,11 @@ fn available_wire(
 /// don't (`NodeContent::may_be_removed`).
 fn delete_edits(
     document: &Document,
-    nodes: &[NodeId],
-    wires: &[Wire<NodeId>],
-    reconnections: &[Wire<NodeId>],
+    nodes: &[AuthoredId],
+    wires: &[Wire<AuthoredId>],
+    reconnections: &[Wire<AuthoredId>],
 ) -> Vec<Edit> {
-    let removed: Vec<NodeId> = (nodes.iter().copied())
+    let removed: Vec<AuthoredId> = (nodes.iter().copied())
         .filter(|node| is_removable(document, *node))
         .collect();
     let mut edits: Vec<Edit> = wires
@@ -200,7 +200,7 @@ fn delete_edits(
 /// of their scenes, of the UiNodes that stay: a filter naming a source gone
 /// would pass no particle, while the Inspector, listing the scene's sources,
 /// would show it as passing every one.
-fn filters_naming_none_of(document: &Document, removed: &[NodeId]) -> Vec<Edit> {
+fn filters_naming_none_of(document: &Document, removed: &[AuthoredId]) -> Vec<Edit> {
     let scenes: BTreeSet<SceneId> = (removed.iter())
         .filter_map(|node| document.scene_of(*node))
         .collect();
@@ -229,7 +229,7 @@ pub const PLAYS_A_PART: &str = "one of the scene's main inputs and outputs, whic
 
 /// Whether the UiNode `node` is in `document` and plays no part of its
 /// graph's archetype (`UiNodeKind::is_locked`).
-fn is_removable(document: &Document, node: NodeId) -> bool {
+fn is_removable(document: &Document, node: AuthoredId) -> bool {
     (document.node(node)).is_some_and(|placed| !placed.payload.kind().is_locked())
 }
 
@@ -237,7 +237,7 @@ fn is_removable(document: &Document, node: NodeId) -> bool {
 /// playing their scene's part.
 fn require_some_unlocked<'a>(
     ctx: &CommandContext,
-    nodes: impl IntoIterator<Item = &'a NodeId>,
+    nodes: impl IntoIterator<Item = &'a AuthoredId>,
 ) -> Availability {
     let mut any_present = false;
     for node in nodes {
@@ -257,7 +257,7 @@ fn require_some_unlocked<'a>(
 /// over it, as if it went, would be wrong.
 fn require_none_locked<'a>(
     ctx: &CommandContext,
-    nodes: impl IntoIterator<Item = &'a NodeId>,
+    nodes: impl IntoIterator<Item = &'a AuthoredId>,
 ) -> Availability {
     let locked = (nodes.into_iter())
         .find(|node| ctx.document.contains(**node) && !is_removable(ctx.document, **node));
@@ -269,7 +269,7 @@ fn require_none_locked<'a>(
 
 /// Available while any of the UiNodes `nodes` is still in the document:
 /// copying, cutting or duplicating what is left is still what was meant.
-fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<NodeId>) -> Availability {
+fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<AuthoredId>) -> Availability {
     if nodes.is_empty() {
         Availability::nothing_to_do("no node is selected - select one first")
     } else if nodes.iter().any(|node| ctx.document.contains(*node)) {
@@ -283,7 +283,7 @@ fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<NodeId>) -> Availab
 /// what splits or recomposes.
 fn require_bundle_pin(
     ctx: &CommandContext,
-    node: NodeId,
+    node: AuthoredId,
     side: Side,
     slot: &SlotPath,
 ) -> Availability {
@@ -304,7 +304,7 @@ fn require_bundle_pin(
 }
 
 /// Available only while the wire is still there.
-fn require_wire(ctx: &CommandContext, wire: Wire<NodeId>) -> Availability {
+fn require_wire(ctx: &CommandContext, wire: Wire<AuthoredId>) -> Availability {
     if ctx.document.shows_wire(wire) {
         Availability::Available
     } else {
@@ -316,8 +316,8 @@ fn require_wire(ctx: &CommandContext, wire: Wire<NodeId>) -> Availability {
 /// a UiNode acts on when it is not named.
 pub(in crate::command) fn node_or_selected(
     ctx: &CommandContext,
-    node: Option<NodeId>,
-) -> Option<NodeId> {
+    node: Option<AuthoredId>,
+) -> Option<AuthoredId> {
     node.or_else(|| {
         let selection = ctx.node_graph.canvas.selection();
         match (selection.nodes.len(), selection.wires.is_empty()) {
@@ -331,8 +331,8 @@ pub(in crate::command) fn node_or_selected(
 /// on, and what it is; why it cannot run when there is none or it is gone.
 pub(in crate::command) fn available_node<'a>(
     ctx: &'a CommandContext,
-    node: Option<NodeId>,
-) -> Result<(NodeId, &'a UiNodeKind), Availability> {
+    node: Option<AuthoredId>,
+) -> Result<(AuthoredId, &'a UiNodeKind), Availability> {
     let Some(id) = node_or_selected(ctx, node) else {
         return Err(Availability::nothing_to_do(
             "no node is selected - click a node, or pass `node`",
@@ -349,7 +349,7 @@ pub(in crate::command) fn available_node<'a>(
 /// an internal error when that is nothing, which availability refuses.
 fn convert_node(
     ctx: &mut CommandContext,
-    node: Option<NodeId>,
+    node: Option<AuthoredId>,
     convert: impl FnOnce(&UiNodeKind, &[SlotId]) -> Option<UiNodeKind>,
 ) -> utils::Result<()> {
     let id = node_or_selected(ctx, node)
@@ -371,8 +371,8 @@ fn convert_node(
 /// is gone or holds none.
 pub(in crate::command) fn available_editing_spec<'a>(
     ctx: &'a CommandContext,
-    node: NodeId,
-) -> Result<(NodeId, &'a EditingSpec), Availability> {
+    node: AuthoredId,
+) -> Result<(AuthoredId, &'a EditingSpec), Availability> {
     let (id, kind) = available_node(ctx, Some(node))?;
     kind.editing_spec().map(|spec| (id, spec)).ok_or_else(|| {
         Availability::unavailable(format!(
@@ -386,7 +386,7 @@ pub(in crate::command) fn available_editing_spec<'a>(
 /// command was doing, for the error of a UiNode gone.
 pub(in crate::command) fn edit_kind(
     ctx: &mut CommandContext,
-    node: NodeId,
+    node: AuthoredId,
     what: &str,
     edit: impl FnOnce(&mut UiNodeKind) -> utils::Result<()>,
 ) -> utils::Result<()> {
@@ -405,8 +405,8 @@ pub(in crate::command) fn edit_kind(
 /// wire's target instead, and the wire's source feeds `input`.
 fn into_wire_edits(
     document: &Document,
-    wire: Wire<NodeId>,
-    node: NodeId,
+    wire: Wire<AuthoredId>,
+    node: AuthoredId,
     input: InputId,
     output: OutputId,
 ) -> Vec<Edit> {
@@ -428,7 +428,7 @@ fn into_wire_edits(
 
 /// Available only while `node` is in the document and places a scene: what renders, and outputs
 /// what others read, at a resolution and baked or not.
-fn require_scene_node(ctx: &CommandContext, node: NodeId) -> Availability {
+fn require_scene_node(ctx: &CommandContext, node: AuthoredId) -> Availability {
     let Some(placed) = ctx.document.node(node) else {
         return require_nodes(ctx, [&node]);
     };

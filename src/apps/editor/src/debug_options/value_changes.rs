@@ -53,7 +53,7 @@ pub fn show_value_changes(ui: &mut egui::Ui, values: Option<&ValueStore>, docume
 /// by their names, when the document still has them.
 fn describe_key(key: &ValueKey, document: &Document) -> String {
     match key {
-        ValueKey::UnwiredNodeInput { scene, node, slot } => {
+        ValueKey::AuthoredValue { scene, of: node, slot } => {
             let node_name = document
                 .node(*node)
                 .map(|placed| placed.payload.name(document.entries()));

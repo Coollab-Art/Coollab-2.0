@@ -6,7 +6,7 @@
 //! executable the container calls by id. See `85-IrGraph and OpList.md` and
 //! `222-Flat Module.md`.
 
-use crate::NodeId;
+use crate::AuthoredId;
 use crate::operations::prelude::*;
 use crate::value_store::StoredRead;
 use slots::prelude::Value;
@@ -61,7 +61,7 @@ pub struct OpOrigin {
     /// the function holding the op, its code composed there: the outermost such UiNode, the code
     /// it composes from other UiNodes counted on it. Read only where no call site on the path
     /// says which UiNode the op serves, as in the entry function, which no placement shares.
-    pub ui_node: Option<NodeId>,
+    pub ui_node: Option<AuthoredId>,
 }
 
 /// Its type, the role it plays, if any, and the name of the input it reads,

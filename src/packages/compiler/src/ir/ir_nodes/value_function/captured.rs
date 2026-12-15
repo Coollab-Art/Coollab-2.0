@@ -3,7 +3,7 @@ use crate::gpu_helpers::FunctionCode;
 use crate::hir_graph::{DynOutputNode, HirNode, TypedHirNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, PinType, TypedAtConstruction};
-use runtime::NodeId;
+use runtime::AuthoredId;
 use utils::{Result, internal_error};
 
 /// A function whose code crossed a call - wired into a scene, or returned by one - and the data its
@@ -16,7 +16,7 @@ pub struct HirCapturedFunction {
     pub label: Option<String>,
     /// The UiNode that placed the call returning it, for a function a call returned: what the
     /// cost of composing it is attributed to (`IrGraph::placing_for`).
-    pub(crate) returned_by: Option<NodeId>,
+    pub(crate) returned_by: Option<AuthoredId>,
     /// Whether a composition reading it reads it baked (`worth_baking`): the switch of the UiNode
     /// it comes from, whichever way it crossed.
     pub(crate) bake_setting: BakeSetting,

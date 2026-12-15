@@ -17,7 +17,7 @@ use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings,
     ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
-use runtime::{AuthoredTables, NodeId, TableId, ValueKey};
+use runtime::{AuthoredTables, AuthoredId, TableId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{LengthValue, Value};
 use slots::{NamedTable, SlotId, SlotPath, SlotType, TableRows, ValueType};
@@ -34,12 +34,12 @@ const SIZE_OVER_LIFE: RuleId = RuleId::from_raw(5);
 const INIT_SIZE: RuleId = RuleId::from_raw(6);
 
 pub fn test() -> Result<Project> {
-    let keyframes = NodeId::new(0, 4);
+    let keyframes = AuthoredId::new(0, 4);
     let born_large = ui_node(5, "born large", rule(INIT_SIZE));
     let size = (
-        ValueKey::UnwiredNodeInput {
+        ValueKey::AuthoredValue {
             scene: PARTICLES,
-            node: born_large.id,
+            of: born_large.id,
             slot: SlotPath::of_slot(SlotId::new("size")?),
         },
         Value::Length(LengthValue(0.12)),
@@ -187,5 +187,5 @@ fn rule(entry: RuleId) -> UiNodeKind {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, counter), label, kind)
+    UiNode::new(AuthoredId::new(0, counter), label, kind)
 }

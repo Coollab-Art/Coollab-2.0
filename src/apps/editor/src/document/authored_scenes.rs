@@ -1,7 +1,7 @@
 //! Which authored scenes place which, and the `Scene` of each, derived from its projected graph
 //! after the scenes it places: a scene placing itself, directly or through others, does not load.
 
-use super::{AuthoredSceneSpec, Document, EntrySource, NodeId, SceneId};
+use super::{AuthoredSceneSpec, Document, EntrySource, AuthoredId, SceneId};
 use coollab_formats::{GraphScene, ParticleScene, RuleId};
 use scene_format::{InterfaceState, Scene, SceneHashes};
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,7 +84,7 @@ impl Document {
         if placing.is_empty() {
             return Ok(false);
         }
-        let shaped: BTreeSet<NodeId> = match self
+        let shaped: BTreeSet<AuthoredId> = match self
             .scenes
             .get(&graph)
             .and_then(|scene| scene.graph_source())
@@ -360,10 +360,10 @@ mod tests {
 
     fn add(
         document: &mut Document,
-        minter: &mut NodeIdMinter,
+        minter: &mut AuthoredIdMinter,
         scene: SceneId,
         kind: UiNodeKind,
-    ) -> NodeId {
+    ) -> AuthoredId {
         let id = minter.mint();
         Edit::AddNode {
             id,
@@ -397,7 +397,7 @@ mod tests {
 
     /// A graph scene taking an image `source`, which it gives on as
     /// `image` through `post.fs`; and its Input UiNode.
-    fn post_scene(document: &mut Document, minter: &mut NodeIdMinter) -> (SceneId, NodeId) {
+    fn post_scene(document: &mut Document, minter: &mut AuthoredIdMinter) -> (SceneId, AuthoredId) {
         let scene = new_graph(document, "Post scene");
         let source = add(document, minter, scene, image_input_kind("source"));
         let post_fs = scene_kind(document, "post.fs");
@@ -422,7 +422,7 @@ mod tests {
 
     /// What the preview of `node` compiles to, built against the
     /// document's scenes.
-    fn compile_preview(document: &Document, node: NodeId) -> utils::Result<()> {
+    fn compile_preview(document: &Document, node: AuthoredId) -> utils::Result<()> {
         let ui_graph = document.to_ui_graph(document.scene_of(node).unwrap())?;
         let previewed = UiNodeIndex(
             ui_graph
@@ -447,7 +447,7 @@ mod tests {
     /// and Output UiNodes as pins, and the graph placing it compiles.
     #[test]
     fn a_graph_scene_placed_in_another_draws_its_inputs_and_outputs() {
-        let (mut document, mut minter) = (Document::new(), NodeIdMinter::new().unwrap());
+        let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
         let parent = scene(&mut document);
         let (child, _) = post_scene(&mut document, &mut minter);
         let generator = place(&mut document, &mut minter, "generator.fs");
@@ -478,7 +478,7 @@ mod tests {
     /// placing its scene holds.
     #[test]
     fn a_relabelled_input_keeps_the_wires_into_it() {
-        let (mut document, mut minter) = (Document::new(), NodeIdMinter::new().unwrap());
+        let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
         let parent = scene(&mut document);
         let (child, input) = post_scene(&mut document, &mut minter);
         let generator = place(&mut document, &mut minter, "generator.fs");
@@ -515,7 +515,7 @@ mod tests {
     /// it places, is refused, naming the scenes.
     #[test]
     fn a_scene_placing_itself_is_refused() {
-        let (mut document, mut minter) = (Document::new(), NodeIdMinter::new().unwrap());
+        let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
         let parent = scene(&mut document);
         let (child, _) = post_scene(&mut document, &mut minter);
         let in_itself = Edit::AddNode {
@@ -556,7 +556,7 @@ mod tests {
     /// why.
     #[test]
     fn a_cycle_merged_from_two_peers_does_not_load() {
-        let (mut document, mut minter) = (Document::new(), NodeIdMinter::new().unwrap());
+        let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
         let first = scene(&mut document);
         let (second, _) = post_scene(&mut document, &mut minter);
         let mut peer = Document::new();
@@ -594,7 +594,7 @@ mod tests {
     /// theirs: what it is is stored field by field.
     #[test]
     fn two_peers_editing_two_fields_of_a_ui_node_both_keep_theirs() {
-        let (mut document, mut minter) = (Document::new(), NodeIdMinter::new().unwrap());
+        let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
         let scene = scene(&mut document);
         let declaration = InputDeclaration {
             id: SlotId::new("speed").unwrap(),
@@ -650,7 +650,7 @@ mod tests {
     /// change of the default leaves the scenes placed as they were.
     #[test]
     fn placing_a_graph_scene_copies_its_inputs_defaults() {
-        let (mut document, mut minter) = (Document::new(), NodeIdMinter::new().unwrap());
+        let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
         let parent = scene(&mut document);
         let child = new_graph(&mut document, "Child");
         let speed = add(

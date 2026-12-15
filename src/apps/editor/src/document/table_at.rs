@@ -1,4 +1,4 @@
-use super::{NodeId, SceneId};
+use super::{AuthoredId, SceneId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use slots::SlotPath;
@@ -12,7 +12,7 @@ use std::fmt;
 pub enum TableAt {
     Scene(SceneId),
     NodeInput {
-        node: NodeId,
+        node: AuthoredId,
         #[schemars(with = "String")]
         slot: SlotPath,
     },
@@ -33,7 +33,7 @@ impl fmt::Display for TableAt {
 #[derive(Clone, Copy)]
 pub enum TableAtRef<'a> {
     Scene(SceneId),
-    NodeInput { node: NodeId, slot: &'a SlotPath },
+    NodeInput { node: AuthoredId, slot: &'a SlotPath },
 }
 
 impl TableAtRef<'_> {

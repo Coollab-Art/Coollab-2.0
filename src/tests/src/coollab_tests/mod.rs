@@ -23,7 +23,7 @@ use coollab_formats::{
     UiNodeKind, ValueDeclaration, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::{AuthoredTables, NodeId, TableId};
+use runtime::{AuthoredTables, AuthoredId, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{BridgeStep, EditingSpec, LeafType, LibraryEntryId, SlotId, SlotType, ValueType};
 use std::collections::BTreeMap;
@@ -147,7 +147,7 @@ fn with_bridge_copies(mut project: Project) -> Result<Project> {
 
 /// A UiNode labelled `label`, its id derived from the label.
 fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
+    UiNode::new(AuthoredId::new(0, utils::stable_hash(label)), label, kind)
 }
 
 /// From the output `output` of the UiNode at `from` into the input `input` of the one at `to`.

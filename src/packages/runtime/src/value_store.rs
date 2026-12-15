@@ -7,7 +7,7 @@
 //! (`219-Cache Store.md`). See `269-Value Store.md`.
 
 use crate::graph::Key;
-use crate::node_id::NodeId;
+use crate::authored_id::AuthoredId;
 use crate::operations::Executable;
 use crate::operations::prelude::DataType;
 use crate::scene_id::SceneId;
@@ -25,14 +25,13 @@ use web_time::Instant;
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 pub enum ValueKey {
-    /// The value of the input `slot` of the UiNode `node` of the authored scene
-    /// `scene` while nothing is wired into it: one per placement, which a
-    /// recompile, a save, a move or a rename keep, and a copy changes (a new
-    /// `node`). Two placements of `scene` elsewhere share it: it belongs to
-    /// the scene's definition.
-    UnwiredNodeInput {
+    /// The value of the input `slot` of `of`, what the user authored in the scene `scene` (a
+    /// UiNode, a scene placement), while nothing is wired into it: one per placement, which a
+    /// recompile, a save, a move or a rename keep, and a copy changes (a new `of`). Two
+    /// placements of `scene` elsewhere share it: it belongs to the scene's definition.
+    AuthoredValue {
         scene: SceneId,
-        node: NodeId,
+        of: AuthoredId,
         slot: SlotPath,
     },
     /// A value the user names and several scenes read. None yet.
@@ -57,10 +56,10 @@ pub enum BuiltInValue {}
 impl fmt::Display for ValueKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ValueKey::UnwiredNodeInput { scene, node, slot } => {
+            ValueKey::AuthoredValue { scene, of, slot } => {
                 write!(
                     formatter,
-                    "'{slot}' of the UiNode {node} in the scene {scene}"
+                    "'{slot}' of {of} in the scene {scene}"
                 )
             }
             ValueKey::Shared(id) => write!(formatter, "the shared value {id}"),
@@ -371,9 +370,9 @@ mod tests {
     use slots::prelude::{NumberValue, TextValue};
 
     fn key(slot: &str) -> ValueKey {
-        ValueKey::UnwiredNodeInput {
+        ValueKey::AuthoredValue {
             scene: SceneId::from_raw(1),
-            node: NodeId::new(2, 3),
+            of: AuthoredId::new(2, 3),
             slot: SlotPath::of_slot(SlotId::new(slot).unwrap()),
         }
     }

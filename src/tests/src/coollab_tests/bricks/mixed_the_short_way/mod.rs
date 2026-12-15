@@ -10,7 +10,7 @@ use crate::coollab_tests::{image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, shipped_modules};
-use runtime::{NodeId, ValueKey};
+use runtime::{AuthoredId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{NumberValue, PercentageValue, Value};
 use slots::{SlotId, SlotPath};
@@ -67,10 +67,10 @@ pub fn test() -> Result<Project> {
 }
 
 /// What the value set on the unwired input `input` of the UiNode `node` is kept under.
-fn input_of(node: NodeId, input: &str) -> Result<ValueKey> {
-    Ok(ValueKey::UnwiredNodeInput {
+fn input_of(node: AuthoredId, input: &str) -> Result<ValueKey> {
+    Ok(ValueKey::AuthoredValue {
         scene: ROOT,
-        node,
+        of: node,
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }

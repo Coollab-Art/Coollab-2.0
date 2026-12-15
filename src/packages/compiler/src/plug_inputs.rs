@@ -132,7 +132,7 @@ mod tests {
     use crate::ir::{IrGraph, IrNode};
     use crate::pin::{InputPin, TypedAtConstruction};
     use runtime::operations::prelude::{DataType, DtyColorImage};
-    use runtime::{NodeId, SceneId, StoredRead};
+    use runtime::{AuthoredId, SceneId, StoredRead};
     use slots::prelude::*;
     use slots::{Encoding, Form, SlotId, SlotPath};
 
@@ -142,9 +142,9 @@ mod tests {
 
     /// Each pin's own entry, as a UiNode's unwired input is keyed.
     fn key_of(pin: &str) -> Result<ValueKey> {
-        Ok(ValueKey::UnwiredNodeInput {
+        Ok(ValueKey::AuthoredValue {
             scene: SceneId::from_raw(1),
-            node: NodeId::new(0, 1),
+            of: AuthoredId::new(0, 1),
             slot: SlotPath::of_slot(SlotId::new(pin)?),
         })
     }

@@ -7,7 +7,7 @@ use super::events::Touched;
 use super::store::{StoredGraph, StoredNode};
 use super::{
     AuthoredSceneSpec, AuthoredUiNode, Changes, DerivedEntries, Document, EntryInProject,
-    EntrySource, GraphSource, NodeId, SceneId, TableAt, UiNode, UiNodeKind, own_value_input, store,
+    EntrySource, GraphSource, AuthoredId, SceneId, TableAt, UiNode, UiNodeKind, own_value_input, store,
 };
 use coollab_formats::PlacedAs;
 #[cfg(test)]
@@ -159,7 +159,7 @@ impl Document {
     fn project_node(
         &mut self,
         scene: SceneId,
-        id: NodeId,
+        id: AuthoredId,
         changes: &mut Changes,
     ) -> Result<NodeChange> {
         let Some(raw) = store::node_read(&self.loro, scene, id)? else {
@@ -228,7 +228,7 @@ impl Document {
     }
 
     /// Notes that the tables the UiNode `node` holds for the inputs `slots` changed.
-    fn note_node_tables(&mut self, node: NodeId, slots: BTreeSet<SlotPath>) {
+    fn note_node_tables(&mut self, node: AuthoredId, slots: BTreeSet<SlotPath>) {
         for slot in slots {
             let table = TableAt::NodeInput { node, slot };
             self.table_changed_at.insert(table, self.revision);
@@ -385,7 +385,7 @@ impl Document {
             scene.resolution_scale = stored.resolution_scale;
             changes.scenes.insert(id);
         }
-        let gone: Vec<NodeId> = scene
+        let gone: Vec<AuthoredId> = scene
             .graph
             .nodes()
             .map(|(node, _)| node)
@@ -440,7 +440,7 @@ impl Document {
         }
     }
 
-    fn forget_node(&mut self, node: NodeId, scene: SceneId) {
+    fn forget_node(&mut self, node: AuthoredId, scene: SceneId) {
         self.table_changed_at.retain(|table, _| {
             !matches!(table, TableAt::NodeInput { node: held_by, .. } if *held_by == node)
         });
@@ -457,9 +457,9 @@ impl Document {
 #[cfg(test)]
 type SceneWires = (
     SceneId,
-    Vec<Wire<NodeId>>,
-    BTreeSet<Wire<NodeId>>,
-    BTreeMap<InPin<NodeId>, slots::Conversion>,
+    Vec<Wire<AuthoredId>>,
+    BTreeSet<Wire<AuthoredId>>,
+    BTreeMap<InPin<AuthoredId>, slots::Conversion>,
 );
 
 /// An authored scene's UiNodes as shown, for a test to compare: their position,
@@ -468,7 +468,7 @@ type SceneWires = (
 #[cfg(test)]
 type SceneNodes = (
     SceneId,
-    Vec<(NodeId, egui::Pos2, super::UiNodeKind, String, bool)>,
+    Vec<(AuthoredId, egui::Pos2, super::UiNodeKind, String, bool)>,
 );
 
 /// A scene's own fields, for a test to compare: its name, folder and
@@ -623,7 +623,7 @@ impl GraphSource {
     /// a scene such as `placed_in`.
     fn set_node(
         &mut self,
-        id: NodeId,
+        id: AuthoredId,
         mut node: StoredNode,
         (entries, placed_in): (&DerivedEntries, AuthoredSceneSpec),
     ) -> Result<(NodeChange, BTreeSet<SlotPath>)> {
@@ -743,7 +743,7 @@ impl GraphSource {
     /// nothing, or what it does not take - is left unbound, showing the types it declares: the
     /// compile says why. Returns whether a placement changed. `order` is
     /// [`Self::dependency_order`].
-    fn project_bindings(&mut self, order: &[NodeId]) -> bool {
+    fn project_bindings(&mut self, order: &[AuthoredId]) -> bool {
         let mut rebound = false;
         for &id in order {
             let Some(node) = self.graph.node(id) else {
@@ -770,8 +770,8 @@ impl GraphSource {
     /// Every UiNode, each after those wired into it by the wires the
     /// document holds, shown or not - so it holds while placements settle;
     /// a cycle is cut where the walk first meets it.
-    fn dependency_order(&self) -> Vec<NodeId> {
-        let mut producers: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+    fn dependency_order(&self) -> Vec<AuthoredId> {
+        let mut producers: BTreeMap<AuthoredId, Vec<AuthoredId>> = BTreeMap::new();
         for wire in &self.stored_wires {
             producers
                 .entry(wire.to.node)
@@ -790,7 +790,7 @@ impl GraphSource {
     /// member of a pin recomposed since. A UiNode whose pins are not known yet
     /// keeps its wires: nothing is known about its pins.
     fn project_wires(&mut self) -> Result<()> {
-        let shown: BTreeSet<Wire<NodeId>> = self
+        let shown: BTreeSet<Wire<AuthoredId>> = self
             .stored_wires
             .iter()
             .copied()
@@ -807,7 +807,7 @@ impl GraphSource {
                         || to.payload.input_pin(wire.to.input).is_some())
             })
             .collect();
-        let current: BTreeSet<Wire<NodeId>> = self.graph.wires().iter().copied().collect();
+        let current: BTreeSet<Wire<AuthoredId>> = self.graph.wires().iter().copied().collect();
         for wire in current.difference(&shown) {
             self.graph.disconnect(*wire);
         }

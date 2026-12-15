@@ -7,7 +7,7 @@ use crate::particles::ui_node_path;
 use crate::particles::{HirParticleSprites, RADIUS_INPUT, TestRule, test_rule, test_rule_source};
 use crate::pin::{IntoOutputPin, OutputPin};
 use crate::test_utils::compile_blocking;
-use runtime::{NodeId, UiNodePath};
+use runtime::{AuthoredId, UiNodePath};
 use slots::SimulationRole;
 use slots::prelude::{EnumValue, LengthValue, NumberValue};
 use slots::{
@@ -317,7 +317,7 @@ fn two_placements_of_a_scene_drawing_random_numbers_share_its_function() {
             UpdateRate::EveryFrame,
         )
         .unwrap();
-        call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, counter)));
+        call.call_site = Some(UiNodePath::of_ui_node(AuthoredId::new(0, counter)));
         placed.push(graph.add_node(call).output_pin().unwrap());
     }
     graph.set_output(placed[0].clone());

@@ -26,7 +26,7 @@ fn placed(function: DataFunctionId, path: Operand, node: u64) -> Operation {
     Operation::Call(OpCall {
         function,
         arguments: vec![UntypedInputPin { from: path }],
-        call_site: Some(UiNodePath::of_ui_node(NodeId::new(0, node))),
+        call_site: Some(UiNodePath::of_ui_node(AuthoredId::new(0, node))),
         rate: CallRate::EveryFrame,
     })
 }
@@ -67,5 +67,5 @@ fn an_error_in_a_function_two_ui_nodes_share_is_located_on_the_one_it_was_raised
     let error = runtime
         .instantiate(Arc::new(functions.finish(entry).unwrap()))
         .unwrap_err();
-    assert_eq!(error.find_all::<NodeId>(), [&NodeId::new(0, 2)]);
+    assert_eq!(error.find_all::<AuthoredId>(), [&AuthoredId::new(0, 2)]);
 }

@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::NodeId;
+use crate::document::AuthoredId;
 use coollab_formats::{AudioBand, BandId};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -18,7 +18,7 @@ use utils::{OptionExt, Result, internal_error};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetBandSpan {
-    pub node: NodeId,
+    pub node: AuthoredId,
     pub band: BandId,
     pub low_in_hertz: f64,
     pub high_in_hertz: f64,
@@ -26,7 +26,7 @@ pub struct SetBandSpan {
 
 impl SetBandSpan {
     /// The key of the undo entry the spans of `band` merge into.
-    pub fn coalesce_key(node: NodeId, band: BandId) -> CoalesceKey {
+    pub fn coalesce_key(node: AuthoredId, band: BandId) -> CoalesceKey {
         CoalesceKey::BandSpan { node, band }
     }
 

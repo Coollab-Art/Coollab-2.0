@@ -8,7 +8,7 @@ use super::{
 use crate::command::commands::{graph, project};
 use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{DISK_BRICK, brick_entry, entry_id};
-use crate::document::{NodeId, input_id, output_id};
+use crate::document::{AuthoredId, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -16,7 +16,7 @@ use egui_noodle::{InPin, OutPin, Wire};
 use slots::{Conversion, Fit, ReadIn, ResolutionSource, Rounding};
 use std::collections::BTreeSet;
 
-fn text_of(editor: &mut TestEditor, nodes: &[NodeId]) -> String {
+fn text_of(editor: &mut TestEditor, nodes: &[AuthoredId]) -> String {
     editor.portable_text(nodes.iter().copied().collect())
 }
 
@@ -32,7 +32,7 @@ fn paste(editor: &mut TestEditor, text: &str, at: Pos2) {
 }
 
 /// A generator feeding a post-process.
-fn chain(editor: &mut TestEditor) -> (NodeId, NodeId) {
+fn chain(editor: &mut TestEditor) -> (AuthoredId, AuthoredId) {
     let generator = place(editor, "generator.fs", Pos2::ZERO);
     let post = place(editor, "post.fs", Pos2::new(300.0, 0.0));
     connect(editor, generator, post, "input_image");
@@ -48,7 +48,7 @@ fn pasted_nodes_come_back_under_new_ids_with_their_wires() {
     let all_before = all_nodes(&editor);
 
     paste(&mut editor, &text, Pos2::new(1000.0, 500.0));
-    let pasted: BTreeSet<NodeId> = nodes(&editor).difference(&before).copied().collect();
+    let pasted: BTreeSet<AuthoredId> = nodes(&editor).difference(&before).copied().collect();
     assert_eq!(pasted.len(), 2);
     assert_eq!(selection(&editor), pasted);
     assert_eq!(wires(&editor).len(), 2);
@@ -113,7 +113,7 @@ fn a_brick_pasted_beside_one_of_another_default_keeps_its_own() {
     let mut editor = TestEditor::new();
     let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
     let text = text_of(&mut editor, &[outline]);
-    let default_of = |editor: &TestEditor, node: NodeId| {
+    let default_of = |editor: &TestEditor, node: AuthoredId| {
         let document = editor.document();
         let outline = document.node(node).unwrap().payload.scene().unwrap();
         let disk = document.dependencies(outline).unwrap().owned_entry_copies
@@ -191,7 +191,7 @@ fn a_duplicate_is_fed_like_its_original() {
             nodes: Some([post, after].into()),
         })
         .unwrap();
-    let copies: BTreeSet<NodeId> = nodes(&editor).difference(&before).copied().collect();
+    let copies: BTreeSet<AuthoredId> = nodes(&editor).difference(&before).copied().collect();
     assert_eq!(copies.len(), 2);
     // The originals sit at y = 0, so the copies below them sit lower.
     for copy in &copies {
@@ -199,7 +199,7 @@ fn a_duplicate_is_fed_like_its_original() {
     }
     let wired = wires(&editor);
     let into_copies = wired.iter().filter(|wire| copies.contains(&wire.to.node));
-    let (from_generator, from_copies): (Vec<&Wire<NodeId>>, Vec<_>) =
+    let (from_generator, from_copies): (Vec<&Wire<AuthoredId>>, Vec<_>) =
         into_copies.partition(|wire| wire.from.node == generator);
     assert_eq!(
         from_generator.len(),
@@ -239,7 +239,7 @@ fn ctrl_d_duplicates_the_selection_below_itself() {
         .ui()
         .key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::D);
     editor.settle();
-    let copies: Vec<NodeId> = selection(&editor).into_iter().collect();
+    let copies: Vec<AuthoredId> = selection(&editor).into_iter().collect();
     assert_eq!(copies.len(), 1);
     assert_ne!(copies[0], original);
     assert!(editor.document().node(copies[0]).unwrap().pos.y > bottom);
@@ -316,7 +316,7 @@ fn a_wire_s_conversion_is_pasted_and_duplicated_with_it() {
             conversion: floor.clone(),
         })
         .unwrap();
-    let conversion_into_a_copy = |editor: &TestEditor, before: &BTreeSet<NodeId>| {
+    let conversion_into_a_copy = |editor: &TestEditor, before: &BTreeSet<AuthoredId>| {
         let copy = (wires(editor).into_iter())
             .find(|wire| !before.contains(&wire.to.node))
             .unwrap();
@@ -380,7 +380,7 @@ fn a_wire_s_resolution_is_undone_and_pasted_with_it() {
             conversion: at_render_size.clone(),
         })
         .unwrap();
-    let chosen = |editor: &TestEditor, wire: Wire<NodeId>| {
+    let chosen = |editor: &TestEditor, wire: Wire<AuthoredId>| {
         editor.document().wire_conversion(wire.to).cloned()
     };
     assert_eq!(chosen(&editor, wire), Some(at_render_size.clone()));

@@ -615,7 +615,7 @@ const READ_FIVE_TIMES: &str = "fn main(position: vec2f) -> vec4f { var sum = vec
 #[test]
 fn a_function_read_along_two_paths_is_decided_over_their_reads() {
     let mut graph = IrGraph::new();
-    let ui_node = NodeId::new(0, 1);
+    let ui_node = AuthoredId::new(0, 1);
     let heavy = graph.placing_for(Some(ui_node), |graph| {
         function_of_a_position(graph, HEAVY, COLOR)
     });
@@ -650,7 +650,7 @@ fn a_function_read_along_two_paths_is_decided_over_their_reads() {
 #[test]
 fn a_decision_is_recorded_only_where_it_is_applied() {
     let mut graph = IrGraph::new();
-    let inner = NodeId::new(0, 1);
+    let inner = AuthoredId::new(0, 1);
     let heavy = graph.placing_for(Some(inner), |graph| {
         function_of_a_position(graph, HEAVY, COLOR)
     });
@@ -791,7 +791,7 @@ fn curve(graph: &mut HirGraph, wgsl: &str) -> OutputPin<TypedAtConstruction> {
 #[test]
 fn a_decision_is_recorded_under_its_ui_node() {
     let mut graph = IrGraph::new();
-    let ui_node = NodeId::new(0, 1);
+    let ui_node = AuthoredId::new(0, 1);
     let heavy = graph.placing_for(Some(ui_node), |graph| {
         function_of_a_position(graph, HEAVY, COLOR)
     });

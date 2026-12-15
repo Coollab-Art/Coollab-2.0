@@ -18,7 +18,7 @@ use crate::pin::{
     baked_data_type,
 };
 use crate::{Callee, CompileDebugOptions, Compiled};
-use runtime::NodeId;
+use runtime::AuthoredId;
 use runtime::operations::prelude::{
     DataType, DtyImageStorage, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
@@ -163,7 +163,7 @@ pub(crate) async fn compile_expanded(mut graph: IrGraph, task: &TaskContext) -> 
     verify_value_functions_stay_in_their_unit(&graph)?;
     warnings.extend(insert_conversions(&mut graph)?);
     let mut bake_decisions = std::mem::take(&mut graph.bake_decisions);
-    let placed: Vec<(Callee, Option<NodeId>)> = (graph.nodes.iter())
+    let placed: Vec<(Callee, Option<AuthoredId>)> = (graph.nodes.iter())
         .flat_map(|node| {
             let placed_by = node.placed_by();
             (node.callees().into_iter()).map(move |callee| (callee, placed_by))

@@ -11,7 +11,7 @@ use runtime::operations::CallRate;
 use runtime::operations::prelude::WhileHidden;
 use runtime::operations::wgpu;
 use runtime::{EntryDeclaration, SceneId, ValueKey};
-use runtime::{NodeId, UiNodePath};
+use runtime::{AuthoredId, UiNodePath};
 use slots::SlotPath;
 use slots::prelude::{
     ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, Value,
@@ -281,9 +281,9 @@ fn test_read(id: &str, data_type: DataType) -> HirStoredReadDyn {
 
 /// What a test names the stored value `id` by.
 fn test_key(id: &str) -> ValueKey {
-    ValueKey::UnwiredNodeInput {
+    ValueKey::AuthoredValue {
         scene: SceneId::from_raw(0),
-        node: NodeId::new(0, 0),
+        of: AuthoredId::new(0, 0),
         slot: SlotPath::of_slot(SlotId::new(id).unwrap()),
     }
 }
@@ -2064,7 +2064,7 @@ fn two_calls_placed_by_one_node_are_refused() {
             UpdateRate::EveryFrame,
         )
         .unwrap();
-        call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 1)));
+        call.call_site = Some(UiNodePath::of_ui_node(AuthoredId::new(0, 1)));
         call
     };
     let mut graph = HirGraph::new();
@@ -2090,12 +2090,12 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
         UpdateRate::EveryFrame,
     )
     .unwrap();
-    call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 7)));
+    call.call_site = Some(UiNodePath::of_ui_node(AuthoredId::new(0, 7)));
     let mut graph = HirGraph::new();
     let call = graph.add_node(call);
     graph.set_output(call.output_pin().unwrap());
     let error = compile_blocking(Box::new(graph)).unwrap_err();
-    assert_eq!(error.find::<NodeId>(), Some(&NodeId::new(0, 7)));
+    assert_eq!(error.find::<AuthoredId>(), Some(&AuthoredId::new(0, 7)));
 }
 
 /// What a callee compiled degraded is a warning of the compile calling it,
@@ -2118,7 +2118,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
         UpdateRate::EveryFrame,
     )
     .unwrap();
-    call.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 7)));
+    call.call_site = Some(UiNodePath::of_ui_node(AuthoredId::new(0, 7)));
     let mut graph = IrGraph::new();
     let call = graph.add_forwarding(call);
     graph.set_output(call.unwrap().output_pin().unwrap());
@@ -2126,7 +2126,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
     let [warning] = warnings.as_slice() else {
         panic!("expected one warning, got {warnings:?}");
     };
-    assert_eq!(warning.find::<NodeId>(), Some(&NodeId::new(0, 7)));
+    assert_eq!(warning.find::<AuthoredId>(), Some(&AuthoredId::new(0, 7)));
 }
 
 /// A body nested in a body compiles in a task of its own, started once the

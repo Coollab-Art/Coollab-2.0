@@ -45,7 +45,7 @@ use crate::wgsl_composer::{
 };
 use bake_plan::{BakePlan, BakeReach, Reading};
 use glam::DVec2;
-use runtime::NodeId;
+use runtime::AuthoredId;
 use runtime::gpu::texel_conversion::{converted_by_flags_wgsl, encoding_conversion_wgsl};
 use runtime::operations::prelude::{
     DataType, DtyImageSize, DtyNumber, FlagsFiltering, MipmapMode, Outside, SamplerAddressModes,
@@ -174,7 +174,7 @@ pub(crate) struct FunctionShader {
     /// The UiNode that placed the outermost call whose returned function it composes: what an
     /// IrNode drawing it serves (`IrGraph::placing_for`), the code it composes from other
     /// UiNodes counted there.
-    returned_by: Option<NodeId>,
+    returned_by: Option<AuthoredId>,
     /// The filter of the sampler clamping to its edge through which code reading the root, an
     /// ImageData, as a texture of its own samples it ([`Self::read_as_its_texture`]).
     root_edge_sampler: Option<SamplerFilter>,
@@ -767,7 +767,7 @@ impl FunctionShader {
     }
 
     /// [`Self::returned_by`].
-    pub(crate) fn returned_by(&self) -> Option<NodeId> {
+    pub(crate) fn returned_by(&self) -> Option<AuthoredId> {
         self.returned_by
     }
 
@@ -1301,7 +1301,7 @@ struct Calls<'a> {
     resolved: HashMap<CallKey, usize>,
     leaves: Vec<FunctionLeaf>,
     /// [`FunctionShader::returned_by`].
-    returned_by: Option<NodeId>,
+    returned_by: Option<AuthoredId>,
 }
 
 /// What reads a [`FunctionShader`], as

@@ -23,9 +23,9 @@ pub fn test() -> Result<Project> {
     let every = ui_node("every", UiNodeKind::Scene(PlacedScene::new(EVERY)));
     let flip_flop = ui_node("flip flop", UiNodeKind::Scene(PlacedScene::new(FLIP_FLOP)));
     let period = (
-        ValueKey::UnwiredNodeInput {
+        ValueKey::AuthoredValue {
             scene: ROOT,
-            node: every.id,
+            of: every.id,
             slot: SlotPath::of_slot(SlotId::new("period")?),
         },
         Value::Duration(DurationValue::from_seconds_f64(0.5)),

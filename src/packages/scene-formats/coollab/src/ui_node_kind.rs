@@ -11,7 +11,7 @@ use crate::{HeldRule, RuleId};
 use compiler::ir::ValueFunctionType;
 use compiler::particles::Dimension;
 use runtime::operations::prelude::DataType;
-use runtime::{NodeId, ValueKey};
+use runtime::{AuthoredId, ValueKey};
 use scene_format::{EntryMetadata, InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
@@ -903,10 +903,10 @@ impl OutputDeclaration {
 /// its Value UiNode `node` through, or the default of its Input UiNode
 /// `node` while shown on its own: its input [`VALUE_INPUT`], an unwired
 /// input like any other.
-pub fn own_ui_node_value_key(scene: SceneId, node: NodeId) -> ValueKey {
-    ValueKey::UnwiredNodeInput {
+pub fn own_ui_node_value_key(scene: SceneId, node: AuthoredId) -> ValueKey {
+    ValueKey::AuthoredValue {
         scene,
-        node,
+        of: node,
         slot: SlotPath::of_slot(value_input_id()),
     }
 }

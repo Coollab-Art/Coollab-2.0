@@ -12,7 +12,7 @@ use crate::document::output_ui_node_pin;
 use crate::document::test_support::input;
 use crate::document::test_support::input_ui_node_pin;
 use crate::document::{
-    NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
+    AuthoredId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
     own_value_input,
 };
 use crate::placeable::PlaceAt;
@@ -99,7 +99,7 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
 }
 
 /// The Input UiNode of the graph scene `scene`, which holds one.
-fn input_node(editor: &TestEditor, scene: SceneId) -> NodeId {
+fn input_node(editor: &TestEditor, scene: SceneId) -> AuthoredId {
     (editor.document().scene_graph(scene).unwrap().nodes())
         .find(|(_, node)| matches!(node.payload.kind(), UiNodeKind::Input(_)))
         .map(|(id, _)| id)
@@ -190,7 +190,7 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
 }
 
 /// `from`'s one pin, of a UiNode intrinsic to a scene, into `to`'s input `input`.
-fn wire_from_own(editor: &mut TestEditor, from: NodeId, to: NodeId, input: &str) {
+fn wire_from_own(editor: &mut TestEditor, from: AuthoredId, to: AuthoredId, input: &str) {
     editor
         .run_command(Connect {
             from: input_ui_node_pin(from),
@@ -204,7 +204,7 @@ fn wire_from_own(editor: &mut TestEditor, from: NodeId, to: NodeId, input: &str)
 }
 
 /// `from`'s output `output` into the one pin of the Output UiNode `to`.
-fn wire_into_output(editor: &mut TestEditor, from: NodeId, output: &str, to: NodeId) {
+fn wire_into_output(editor: &mut TestEditor, from: AuthoredId, output: &str, to: AuthoredId) {
     editor
         .run_command(Connect {
             from: OutPin {
@@ -219,7 +219,7 @@ fn wire_into_output(editor: &mut TestEditor, from: NodeId, output: &str, to: Nod
 
 /// Sets the value of the Value UiNode `node`, or the default of the Input
 /// `node`: on its input no wire feeds, as the Inspector does.
-fn set_number(editor: &mut TestEditor, node: NodeId, number: f64) {
+fn set_number(editor: &mut TestEditor, node: AuthoredId, number: f64) {
     editor
         .run_command(SetSlotValue {
             node,
@@ -230,7 +230,7 @@ fn set_number(editor: &mut TestEditor, node: NodeId, number: f64) {
 }
 
 /// The value of the Value UiNode `node`, or the default of the Input `node`.
-fn own_value(editor: &TestEditor, node: NodeId) -> Option<Value> {
+fn own_value(editor: &TestEditor, node: AuthoredId) -> Option<Value> {
     editor
         .document()
         .node(node)?
@@ -240,7 +240,7 @@ fn own_value(editor: &TestEditor, node: NodeId) -> Option<Value> {
 }
 
 /// The compile key of the scene `node` is in.
-fn compile_key_of(editor: &TestEditor, node: NodeId) -> u64 {
+fn compile_key_of(editor: &TestEditor, node: AuthoredId) -> u64 {
     let document = editor.document();
     let scene = document.scene_of(node).unwrap();
     document.compiled_scene_key(scene).unwrap()
@@ -248,7 +248,7 @@ fn compile_key_of(editor: &TestEditor, node: NodeId) -> u64 {
 
 /// The scene shown: a Number Value, doubled, into a Number Output, which the
 /// preview shows. The Value, and the Output.
-fn doubled_value(editor: &mut TestEditor) -> (NodeId, NodeId) {
+fn doubled_value(editor: &mut TestEditor) -> (AuthoredId, AuthoredId) {
     let scene = editor.shown_scene();
     let value = add_intrinsic(editor, scene, "value.number", Pos2::ZERO);
     set_number(editor, value, 1.5);
@@ -735,6 +735,6 @@ fn a_position_modifier_takes_the_family_of_what_it_deforms() {
     assert_eq!(family(&editor, rotated_image), Family::Images);
 }
 
-fn family(editor: &TestEditor, node: NodeId) -> Family {
+fn family(editor: &TestEditor, node: AuthoredId) -> Family {
     Family::of_node(&editor.document().node(node).unwrap().payload)
 }

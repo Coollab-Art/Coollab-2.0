@@ -11,7 +11,7 @@ use crate::coollab_tests::shipped_brick;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::{UiConnection, UiNode, UiNodeIndex};
 use coollab_formats::{PlacedScene, UiNodeKind};
-use runtime::NodeId;
+use runtime::AuthoredId;
 use scene_format::{SceneId, Scenes};
 
 const CHECKERBOARD: SceneId = SceneId::from_raw(10);
@@ -23,12 +23,12 @@ pub fn test() -> Result<Project> {
         shape: ParticleShape::Disk,
         nodes: vec![
             UiNode::new(
-                NodeId::new(0, 3),
+                AuthoredId::new(0, 3),
                 "checkerboard",
                 UiNodeKind::Scene(PlacedScene::new(CHECKERBOARD)),
             ),
             UiNode::new(
-                NodeId::new(0, 4),
+                AuthoredId::new(0, 4),
                 "sprites",
                 UiNodeKind::Scene(PlacedScene::new(SPRITES)),
             ),

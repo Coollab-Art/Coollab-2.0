@@ -64,7 +64,7 @@ use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Rep
 use crate::controllers::Controllers;
 use crate::debug_options::{self, DebugMenu};
 use crate::directories::Directories;
-use crate::document::{AssetId, Document, NodeId, NodeIdMinter, SceneId};
+use crate::document::{AssetId, Document, AuthoredId, AuthoredIdMinter, SceneId};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -178,7 +178,7 @@ pub struct EditorState {
     projects: Projects,
     /// What the UI asked for this frame, run once the frame is built.
     commands: CommandQueue,
-    node_ids: NodeIdMinter,
+    node_ids: AuthoredIdMinter,
     palette: Palette,
     image_export_dialog: ImageExportDialog,
     debug_menu: DebugMenu,
@@ -237,7 +237,7 @@ pub struct EditorState {
     compiling: Option<Compiling>,
     /// The UiNodes of the graph the preview's simulation was compiled from:
     /// where a render error or warning points.
-    simulated_node_ids: Vec<NodeId>,
+    simulated_node_ids: Vec<AuthoredId>,
     /// Whether each function the preview's simulation reads is read baked, and why: what a
     /// UiNode's Inspector says beside its bake switch, and the bakes viewer lists.
     preview_bake_decisions: BakeDecisions,
@@ -498,7 +498,7 @@ impl EditorState {
             history,
             projects,
             commands: CommandQueue::default(),
-            node_ids: NodeIdMinter::new()?,
+            node_ids: AuthoredIdMinter::new()?,
             palette: Palette::default(),
             image_export_dialog: ImageExportDialog::default(),
             debug_menu: DebugMenu::default(),

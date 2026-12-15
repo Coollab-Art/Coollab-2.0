@@ -19,7 +19,7 @@ use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{
     CLICK, SPHERE_FARTHER, SPRAY, SPRAY_POSITIONED, entry_id, rule_entry,
 };
-use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
+use crate::document::{AuthoredId, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
 use crate::placeable::DanglingWire;
 use crate::placeable::PlaceAt;
@@ -48,7 +48,7 @@ fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
     editor.shown_scene()
 }
 
-fn place(editor: &mut TestEditor, scene: SceneId, file: &str) -> NodeId {
+fn place(editor: &mut TestEditor, scene: SceneId, file: &str) -> AuthoredId {
     let node = editor.node(AddNode {
         placing: entry_id(file).into(),
         place_at: PlaceAt::Free {
@@ -61,7 +61,7 @@ fn place(editor: &mut TestEditor, scene: SceneId, file: &str) -> NodeId {
     node
 }
 
-fn place_population(editor: &mut TestEditor, scene: SceneId) -> NodeId {
+fn place_population(editor: &mut TestEditor, scene: SceneId) -> AuthoredId {
     let node = editor.node(AddNode {
         placing: Placing::Intrinsic("particles.from_table".to_owned()),
         place_at: PlaceAt::Free {
@@ -75,14 +75,14 @@ fn place_population(editor: &mut TestEditor, scene: SceneId) -> NodeId {
 }
 
 /// Whether `node`'s `drive_position` toggle is set off.
-fn drives_position(editor: &TestEditor, node: NodeId) -> bool {
+fn drives_position(editor: &TestEditor, node: AuthoredId) -> bool {
     let set = (editor.document().node(node).unwrap().payload)
         .slot_value(input_id("drive_position"))
         .cloned();
     set != Some(Value::Bool(BoolValue(false)))
 }
 
-fn enabled(editor: &TestEditor, node: NodeId) -> bool {
+fn enabled(editor: &TestEditor, node: AuthoredId) -> bool {
     editor.document().node(node).unwrap().payload.enabled()
 }
 
@@ -117,7 +117,7 @@ fn placing_an_init_rule_turns_the_spawners_toggles_off_in_its_undo_entry() {
     assert!(!drives_position(&editor, second));
     assert!(drives_position(&editor, sphere));
     let notice = last_notice(&editor);
-    let label = |node: NodeId| {
+    let label = |node: AuthoredId| {
         (editor
             .document()
             .node(node)
@@ -210,7 +210,7 @@ fn a_filter_names_only_sources_of_its_scene() {
         })
         .unwrap();
     editor.settle();
-    let sources = |editor: &TestEditor, node: NodeId| {
+    let sources = |editor: &TestEditor, node: AuthoredId| {
         (editor
             .document()
             .node(node)
@@ -236,7 +236,7 @@ fn a_filter_names_only_sources_of_its_scene() {
     assert_eq!(sources(&editor, sphere), [first, second]);
 
     let pasted_into = |editor: &mut TestEditor, scene: SceneId| {
-        let before: BTreeSet<NodeId> = editor.document().nodes().map(|(id, _)| id).collect();
+        let before: BTreeSet<AuthoredId> = editor.document().nodes().map(|(id, _)| id).collect();
         editor
             .run_command(Paste {
                 scene,
@@ -307,7 +307,7 @@ fn a_population_and_a_spawner_resolve_on_enabled() {
 
 /// A particle scene holding a spawner setting where its births start, and
 /// another placing it: the pack, the spawner in its scene, and its host.
-fn add_pack(editor: &mut TestEditor) -> (NodeId, NodeId, SceneId) {
+fn add_pack(editor: &mut TestEditor) -> (AuthoredId, AuthoredId, SceneId) {
     let packed = add_particle_scene(editor);
     let click = place(editor, packed, "click.clbbrick");
     let host = add_particle_scene(editor);
@@ -751,7 +751,7 @@ fn a_rule_completing_a_wire_turns_off_what_conflicts() {
 
 /// A new table in `particles`, its column `at` a Vector2 playing the
 /// particles' position, wired into a population: answers the population.
-fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneId) -> NodeId {
+fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneId) -> AuthoredId {
     let CommandOutput::Json(answer) = editor
         .run_command(table::New {
             place_at: Some(PlaceAt::Free {

@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::NodeId;
+use crate::document::AuthoredId;
 use crate::node_graph::shown_nodes;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -22,7 +22,7 @@ pub struct Focus {
 pub enum FocusTarget {
     All,
     Selection,
-    Nodes(Vec<NodeId>),
+    Nodes(Vec<AuthoredId>),
 }
 
 impl Default for Focus {
@@ -34,7 +34,7 @@ impl Default for Focus {
 }
 
 impl Focus {
-    fn nodes(&self, ctx: &CommandContext) -> Vec<NodeId> {
+    fn nodes(&self, ctx: &CommandContext) -> Vec<AuthoredId> {
         match &self.target {
             FocusTarget::All => ctx
                 .node_graph

@@ -159,8 +159,8 @@ fn a_pipeline_whose_target_is_resolved_at_runtime_is_linked_again_only_when_its_
 }
 
 /// The UiNode placing the reader `clamping_conversion` warns of.
-fn reader() -> NodeId {
-    NodeId::new(0, 1)
+fn reader() -> AuthoredId {
+    AuthoredId::new(0, 1)
 }
 
 /// Who `clamping_conversion` warns.
@@ -239,7 +239,7 @@ fn a_clamp_known_only_at_runtime_warns_at_runtime() {
         };
         let warnings = warnings_with(srgb_f16_overshoot());
         assert_eq!(warnings.len(), 1);
-        assert_eq!(warnings[0].find::<NodeId>(), Some(&reader()));
+        assert_eq!(warnings[0].find::<AuthoredId>(), Some(&reader()));
         assert!(warnings_with(srgb_f16(ColorRange::InRange)).is_empty());
     }
 }

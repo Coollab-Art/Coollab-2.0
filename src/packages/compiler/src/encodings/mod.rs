@@ -348,7 +348,7 @@ mod tests {
     use crate::ir::{HirCall, HirConstant, HirParameterDyn, HirResizeImage, HirUninitializedImage};
     use crate::pin::IntoOutputPin;
     use crate::test_utils::{codegen_blocking, radiance_f16};
-    use runtime::NodeId;
+    use runtime::AuthoredId;
     use runtime::UiNodePath;
     use runtime::operations::prelude::Operand;
     use runtime::operations::prelude::{
@@ -529,8 +529,8 @@ mod tests {
     }
 
     /// The UiNode placing the call `converted_reading` builds.
-    fn reader() -> NodeId {
-        NodeId::new(0, 1)
+    fn reader() -> AuthoredId {
+        AuthoredId::new(0, 1)
     }
 
     /// A graph feeding an image in `arriving` to a call, placed by `reader()`,
@@ -617,7 +617,7 @@ mod tests {
         );
         assert_eq!(warnings.len(), 1);
         assert_eq!(
-            warnings[0].find::<NodeId>(),
+            warnings[0].find::<AuthoredId>(),
             Some(&reader()),
             "at its reader"
         );
@@ -858,7 +858,7 @@ mod tests {
 
     /// The conversions `graph` holds that warn of a clamp at runtime, by
     /// the UiNode placing their reader.
-    fn readers_warned_at_runtime(graph: &IrGraph) -> Vec<Option<NodeId>> {
+    fn readers_warned_at_runtime(graph: &IrGraph) -> Vec<Option<AuthoredId>> {
         graph
             .nodes
             .iter()
@@ -888,7 +888,7 @@ mod tests {
             in_8_bits.clone(),
         );
         assert_eq!(warnings.len(), 1);
-        assert_eq!(warnings[0].find::<NodeId>(), Some(&reader()));
+        assert_eq!(warnings[0].find::<AuthoredId>(), Some(&reader()));
         assert!(readers_warned_at_runtime(&graph).is_empty());
         let (_, in_range) = converted_reading_of(
             |graph| {

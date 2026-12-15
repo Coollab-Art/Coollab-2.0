@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{NodeId, PortableNodes};
+use crate::document::{AuthoredId, PortableNodes};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -15,14 +15,14 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Cut {
-    pub nodes: BTreeSet<NodeId>,
+    pub nodes: BTreeSet<AuthoredId>,
 }
 
 impl Command for Cut {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let text = PortableNodes::of(ctx.document, &self.nodes, project_folder(ctx))
             .to_clipboard_text()?;
-        let nodes: Vec<NodeId> = self.nodes.into_iter().collect();
+        let nodes: Vec<AuthoredId> = self.nodes.into_iter().collect();
         for edit in delete_edits(ctx.document, &nodes, &[], &[]) {
             ctx.apply(edit)?;
         }

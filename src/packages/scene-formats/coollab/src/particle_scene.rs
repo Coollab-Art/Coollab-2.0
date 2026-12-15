@@ -23,7 +23,7 @@ use crate::ui_graph::{
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::particles::{Dimension, ParticleRule, ParticleShape, ReflectedRule, RuleDeclaration};
-use runtime::NodeId;
+use runtime::AuthoredId;
 use scene_format::{InterfaceState, SceneFormat, SceneId, Scenes};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
@@ -154,9 +154,9 @@ pub struct ParticleScene {
     /// Read once: [`Self::hints`].
     hints: Vec<ParticleHint>,
     /// Read once: [`Self::overridden_columns`].
-    overridden_columns: Vec<ColumnOverride<NodeId>>,
+    overridden_columns: Vec<ColumnOverride<AuthoredId>>,
     /// Read once: [`Self::sources`].
-    sources: Vec<NodeId>,
+    sources: Vec<AuthoredId>,
 }
 
 impl ParticleScene {
@@ -248,13 +248,13 @@ impl ParticleScene {
 
     /// The columns of the Tables of its population and its Table spawners its rules write over
     /// (`ui_graph::overridden_columns`).
-    pub fn overridden_columns(&self) -> &[ColumnOverride<NodeId>] {
+    pub fn overridden_columns(&self) -> &[ColumnOverride<AuthoredId>] {
         &self.overridden_columns
     }
 
     /// The UiNodes a filter in it may name as its sources, enabled or not: its Tables of
     /// particles, its spawner rules and its packs holding any.
-    pub fn sources(&self) -> &[NodeId] {
+    pub fn sources(&self) -> &[AuthoredId] {
         &self.sources
     }
 

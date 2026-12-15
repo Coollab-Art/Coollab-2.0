@@ -5,7 +5,7 @@ use super::{add_intrinsic, click_label, is_shown, open_nodes_menu, place, undo};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{AddNode, Connect, PickImplementation, SetSlotValue};
 use crate::document::test_support::{entry_id, input, input_ui_node_pin};
-use crate::document::{NodeId, input_id, output_id};
+use crate::document::{AuthoredId, input_id, output_id};
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
 use coollab_scenes::Group;
@@ -20,7 +20,7 @@ fn normal() -> LibraryEntryId {
 }
 
 /// A Normal blend of two colours, each a Color Value UiNode: its id, and the two colours'.
-fn wired_normal(editor: &mut TestEditor) -> (NodeId, [NodeId; 2]) {
+fn wired_normal(editor: &mut TestEditor) -> (AuthoredId, [AuthoredId; 2]) {
     let scene = editor.add_blank_graph_scene();
     let blend = editor.node(AddNode {
         placing: normal().into(),
@@ -44,7 +44,7 @@ fn wired_normal(editor: &mut TestEditor) -> (NodeId, [NodeId; 2]) {
     (blend, colours)
 }
 
-fn name(editor: &TestEditor, node: NodeId) -> String {
+fn name(editor: &TestEditor, node: AuthoredId) -> String {
     let document = editor.document();
     document
         .node(node)
@@ -53,7 +53,7 @@ fn name(editor: &TestEditor, node: NodeId) -> String {
         .name(document.entries())
 }
 
-fn pick(editor: &mut TestEditor, node: NodeId, path: &str) {
+fn pick(editor: &mut TestEditor, node: AuthoredId, path: &str) {
     editor
         .run_command(PickImplementation {
             node,
@@ -63,7 +63,7 @@ fn pick(editor: &mut TestEditor, node: NodeId, path: &str) {
 }
 
 /// The wires into `node`, each as the UiNode it comes from and the input it goes into.
-fn wired_into(editor: &TestEditor, node: NodeId) -> Vec<(NodeId, InputId)> {
+fn wired_into(editor: &TestEditor, node: AuthoredId) -> Vec<(AuthoredId, InputId)> {
     let wired = (editor.document().wires_of(node).into_iter())
         .filter(|wire| wire.to.node == node)
         .map(|wire| (wire.from.node, wire.to.input))
@@ -177,7 +177,7 @@ fn the_menu_lists_a_group_once_and_a_search_each_of_its_implementations() {
     assert!(is_shown(&editor, "Blend (Screen)"));
 }
 
-fn sorted(mut wired: Vec<(NodeId, InputId)>) -> Vec<(NodeId, InputId)> {
+fn sorted(mut wired: Vec<(AuthoredId, InputId)>) -> Vec<(AuthoredId, InputId)> {
     wired.sort();
     wired
 }

@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{NodeId, PortableNode, input_id};
+use crate::document::{AuthoredId, PortableNode, input_id};
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::Owner;
 use egui::Vec2;
@@ -18,7 +18,7 @@ use utils::{OptionExt, Result};
 #[derive(Deserialize, JsonSchema, Clone, Hash)]
 #[serde(deny_unknown_fields)]
 pub struct ExpandIntoNode {
-    pub node: NodeId,
+    pub node: AuthoredId,
 }
 
 /// Where an expanded UiNode lands, from the UiNode it feeds: on its left, where what feeds a

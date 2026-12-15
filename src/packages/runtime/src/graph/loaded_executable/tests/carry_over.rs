@@ -2,7 +2,7 @@
 //! call it still makes (`SimulationState::carry_over`).
 
 use super::*;
-use crate::NodeId;
+use crate::AuthoredId;
 use crate::UiNodePath;
 
 const STATE: StateId = StateId(7);
@@ -31,7 +31,7 @@ pub(super) fn placing(call_sites: &[u64], unrelated_ops_before: usize) -> Arc<Ex
         .map(|_| flat_color(color, size))
         .collect();
     for node in call_sites {
-        operations.push(call(scene, vec![], Some(NodeId::new(0, *node))));
+        operations.push(call(scene, vec![], Some(AuthoredId::new(0, *node))));
     }
     let placements = (unrelated_ops_before..operations.len())
         .map(output_of)
@@ -48,7 +48,7 @@ pub(super) fn placing(call_sites: &[u64], unrelated_ops_before: usize) -> Arc<Ex
     Arc::new(functions.finish(entry).unwrap())
 }
 
-fn call(function: DataFunctionId, arguments: Vec<Operand>, call_site: Option<NodeId>) -> Operation {
+fn call(function: DataFunctionId, arguments: Vec<Operand>, call_site: Option<AuthoredId>) -> Operation {
     Operation::Call(OpCall {
         function,
         arguments: arguments
@@ -67,7 +67,7 @@ pub(super) fn path_of_call_site(executable: &Executable, node: u64) -> CallPath 
         .code.operations
         .iter()
         .position(|operation| {
-            matches!(operation, Operation::Call(OpCall { call_site: Some(call_site), .. }) if *call_site == UiNodePath::of_ui_node(NodeId::new(0, node)))
+            matches!(operation, Operation::Call(OpCall { call_site: Some(call_site), .. }) if *call_site == UiNodePath::of_ui_node(AuthoredId::new(0, node)))
         })
         .unwrap();
     CallPath::entry().child(entry, OpIndex(op), CallIndex::Fixed(0))
@@ -212,7 +212,7 @@ pub(super) fn switching(colors: [Value; 2], unrelated_ops_before: usize) -> Arc<
     let roles = forwarding_render_size(Operand::Parameter(0), scenes.len());
     let mut switcher = switcher(&mut functions, &mut pool, scenes, roles);
     if let Operation::Switcher(switcher) = &mut switcher {
-        switcher.call_site = Some(UiNodePath::of_ui_node(NodeId::new(0, 9)));
+        switcher.call_site = Some(UiNodePath::of_ui_node(AuthoredId::new(0, 9)));
     }
     operations.push(switcher);
     Arc::new(
@@ -388,7 +388,7 @@ fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Exe
     let mut operations: Vec<Operation> = (0..unrelated_ops_before)
         .map(|_| flat_color(red, size))
         .collect();
-    operations.push(call(scene, vec![], Some(NodeId::new(0, 1))));
+    operations.push(call(scene, vec![], Some(AuthoredId::new(0, 1))));
     Arc::new(
         functions
             .finish(DataFunctionCode {

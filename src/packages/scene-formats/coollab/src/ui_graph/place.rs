@@ -23,7 +23,7 @@ use compiler::pin::{
 };
 use compiler::{BoundFunction, BoundSlots, OutputsAs};
 use runtime::operations::prelude::{DataType, DtyImageSize};
-use runtime::{EntryDeclaration, NodeId, UiNodePath};
+use runtime::{EntryDeclaration, AuthoredId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
     Arriving, Binding, BoundTypes, Dimension, Form, GridShape, InheritedRole, InputSlot,
@@ -43,7 +43,7 @@ pub(super) struct SceneLowering<'a> {
     kind: AuthoredSceneKind,
     /// The pack UiNodes inlining it into the scene compiled, the outermost first, which enclose
     /// each of its UiNodes ([`UiNodePath::enclosing`]); none for the scene compiled itself.
-    enclosing: Vec<NodeId>,
+    enclosing: Vec<AuthoredId>,
     inputs: InputsFrom,
     producers: HashMap<UiNodeIndex, Placed>,
     /// The UiNode previewed, placed even where it feeds only inputs calling a scene on each row,
@@ -67,7 +67,7 @@ pub(crate) struct GraphIndex<'a> {
     into: HashMap<UiNodeIndex, Vec<&'a UiConnection>>,
     out_of: HashMap<UiNodeIndex, Vec<&'a UiConnection>>,
     /// The UiNodes each UiNode owns ([`UiNode::owner`]), with the input each feeds.
-    owned_by: HashMap<NodeId, Vec<(UiNodeIndex, &'a SlotId)>>,
+    owned_by: HashMap<AuthoredId, Vec<(UiNodeIndex, &'a SlotId)>>,
 }
 
 impl<'a> GraphIndex<'a> {
@@ -133,7 +133,7 @@ impl<'a> SceneLowering<'a> {
         ui_graph: &'a UiGraph,
         scenes: &'a Scenes,
         kind: AuthoredSceneKind,
-        enclosing: Vec<NodeId>,
+        enclosing: Vec<AuthoredId>,
         inputs: InputsFrom,
     ) -> Self {
         Self {

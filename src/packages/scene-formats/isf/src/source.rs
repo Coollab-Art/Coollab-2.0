@@ -242,7 +242,7 @@ mod tests {
     };
     use runtime::operations::Executable;
     use runtime::operations::prelude::{DataType, Operation};
-    use runtime::{NodeId, ValueKey};
+    use runtime::{AuthoredId, ValueKey};
     use scene_format::{Scene, SceneHashes, SceneId};
     use shader_utils::NAGA_STACK_SIZE;
     use slots::{
@@ -319,9 +319,9 @@ void main() { gl_FragColor = vec4(1.0); }"#
             }
             // Each input nothing is wired into reads its value from the store.
             plug_unwired_value_inputs_with_stored_reads(&mut graph, &mut placed, |pin| {
-                let key = ValueKey::UnwiredNodeInput {
+                let key = ValueKey::AuthoredValue {
                     scene: SceneId::from_raw(1),
-                    node: NodeId::new(0, 1),
+                    of: AuthoredId::new(0, 1),
                     slot: SlotPath::of_slot(SlotId::new(pin)?),
                 };
                 Ok((key, None))
@@ -616,7 +616,7 @@ void main() { gl_FragColor = vec4(isf_FragNormCoord, offset, 1.0); }"#;
         let (executable, _) = compile(&offset_isf()).unwrap();
         let reads = executable.stored_reads().unwrap();
         assert!(reads.iter().any(|read| matches!(&read.key,
-            ValueKey::UnwiredNodeInput { slot, .. } if *slot == SlotPath::of_slot(SlotId::new("offset").unwrap()))));
+            ValueKey::AuthoredValue { slot, .. } if *slot == SlotPath::of_slot(SlotId::new("offset").unwrap()))));
     }
 
     /// A generator with a vertex shader of its own: its vertex stage scales the quad by `scale`,

@@ -1,4 +1,4 @@
-How we name a node stably enough that things keyed on it survive a recompile and a save/load round-trip. `NodeId` is that identity (`196-Node and Wire Identity.md`): defined in `runtime`, minted only by the editor, and what a placed scene's states are kept under (`229-State Across Recompiles.md`), what the op profiler counts a UiNode's work against, what an error attaches to point at its UiNode, and with its graph scene and slot what keys the value of an input left unwired (`runtime::ValueKey::UnwiredNodeInput`). Labels are display only.
+How we name a node stably enough that things keyed on it survive a recompile and a save/load round-trip. `NodeId` is that identity (`196-Node and Wire Identity.md`): defined in `runtime`, minted only by the editor, and what a placed scene's states are kept under (`229-State Across Recompiles.md`), what the op profiler counts a UiNode's work against, what an error attaches to point at its UiNode, and with its graph scene and slot what keys the value of an input left unwired (`runtime::ValueKey::AuthoredValue`). Labels are display only.
 
 
 ## Pin identity

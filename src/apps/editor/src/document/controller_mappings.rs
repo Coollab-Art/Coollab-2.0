@@ -3,7 +3,7 @@
 //! control driving several values. Saved, undone and synced with the rest of
 //! the document. See `355-Controller Mappings.md`.
 
-use super::{Document, NodeId, UiNode};
+use super::{Document, AuthoredId, UiNode};
 use crate::random::random_u64;
 use control::{ControlChangeId, MappableKind, Mapping, Reading};
 use schemars::JsonSchema;
@@ -33,7 +33,7 @@ pub enum ValueAddress {
     /// The value the input `slot` of the UiNode `node` takes while nothing is wired into it, which
     /// every placement of the UiNode's scene shares. `own_value` for a Value UiNode's value or an
     /// Input UiNode's default.
-    NodeInput { node: NodeId, slot: SlotId },
+    NodeInput { node: AuthoredId, slot: SlotId },
     /// A value of the preview's playback.
     Preview(PreviewValue),
     /// An Event of the preview's playback.
@@ -93,7 +93,7 @@ impl Document {
     /// The mappings onto an input of a UiNode `targets` accepts.
     pub(super) fn controller_mappings_targeting(
         &self,
-        mut targets: impl FnMut(NodeId) -> bool,
+        mut targets: impl FnMut(AuthoredId) -> bool,
     ) -> Vec<MappingId> {
         (self.controller_mappings())
             .filter(|(_, mapping)| match &mapping.target {

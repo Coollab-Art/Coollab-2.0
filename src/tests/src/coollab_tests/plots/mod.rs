@@ -13,7 +13,7 @@ use crate::test_definition::Authored;
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{DrawnBy, PlacedScene, UiNodeKind};
-use runtime::{AuthoredTables, NodeId, TableId, ValueKey};
+use runtime::{AuthoredTables, AuthoredId, TableId, ValueKey};
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, Value};
 use slots::{NamedTable, SlotId, SlotPath, TableRows, ValueType};
@@ -90,7 +90,7 @@ fn shipped_drawn(
     values: Vec<(&str, Value)>,
 ) -> Result<Project> {
     let node = UiNode::new(
-        NodeId::new(0, utils::stable_hash(name)),
+        AuthoredId::new(0, utils::stable_hash(name)),
         name,
         UiNodeKind::Scene(PlacedScene::new(SHOWN)),
     );
@@ -105,16 +105,16 @@ fn shipped_drawn(
     }
     let values = (values.into_iter())
         .map(|(input, value)| -> Result<(ValueKey, Value)> {
-            let key = ValueKey::UnwiredNodeInput {
+            let key = ValueKey::AuthoredValue {
                 scene: ROOT,
-                node: node.id,
+                of: node.id,
                 slot: at(input)?,
             };
             Ok((key, value))
         })
         .collect::<Result<_>>()?;
     let drawing = UiNode::new(
-        NodeId::new(0, utils::stable_hash(drawn_by.built_in().id)),
+        AuthoredId::new(0, utils::stable_hash(drawn_by.built_in().id)),
         drawn_by.built_in().id,
         UiNodeKind::Scene(PlacedScene::new(DRAWING)),
     );

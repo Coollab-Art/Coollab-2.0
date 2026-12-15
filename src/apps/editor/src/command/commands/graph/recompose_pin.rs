@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NodeId};
+use crate::document::{Edit, AuthoredId};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{Side, SlotPath};
@@ -14,7 +14,7 @@ use utils::{OptionExt, Result};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecomposePin {
-    pub node: NodeId,
+    pub node: AuthoredId,
     pub side: Side,
     /// The pin: an input or output id, `transform`, or a member of one,
     /// `transform.position`.

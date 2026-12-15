@@ -12,7 +12,7 @@
 use super::driven_simulation::{DrivenSimulation, bind_texture, role_values};
 use super::graph::{CompiledFor, CompiledSimulation, GraphCompile, ShownPart};
 use super::{EditorState, PlotView};
-use crate::document::{Document, NodeId, SceneId, TableAt, new_scene_id};
+use crate::document::{Document, AuthoredId, SceneId, TableAt, new_scene_id};
 use crate::preview::BoundTexture;
 use crate::preview_png::PNG_STORAGE;
 use compiler::CompileDebugOptions;
@@ -37,12 +37,12 @@ pub enum WidgetSubject {
     Table(TableAt),
     /// The spectrum the Audio Levels UiNode hears, smoothed by its floor, attack and release:
     /// Spectrum's level of each frequency, which its bands are drawn over.
-    Spectrum(NodeId),
+    Spectrum(AuthoredId),
 }
 
 impl WidgetSubject {
     /// The UiNode it shows something of; `None` for a scene's table, which no widget renders.
-    fn node(&self) -> Option<NodeId> {
+    fn node(&self) -> Option<AuthoredId> {
         match self {
             WidgetSubject::Table(TableAt::NodeInput { node, .. })
             | WidgetSubject::Spectrum(node) => Some(*node),
@@ -202,7 +202,7 @@ impl EditorState {
     fn refresh_widget_render(
         &mut self,
         of: &WidgetSubject,
-        (scene, node): (SceneId, NodeId),
+        (scene, node): (SceneId, AuthoredId),
         request: WidgetRequest,
     ) {
         let keyed_at = KeyedAt {
@@ -277,7 +277,7 @@ impl EditorState {
     fn compile_widget_render_if_changed(
         &mut self,
         of: &WidgetSubject,
-        shown: (SceneId, NodeId),
+        shown: (SceneId, AuthoredId),
         keyed_at: KeyedAt,
     ) {
         let debug_options = keyed_at.debug_options;
@@ -316,7 +316,7 @@ impl EditorState {
     fn widget_compile_key(
         &mut self,
         of: &WidgetSubject,
-        shown: (SceneId, NodeId),
+        shown: (SceneId, AuthoredId),
         drawn_by: DrawnBy,
         debug_options: CompileDebugOptions,
     ) -> Result<(u64, UiGraph)> {
@@ -366,7 +366,7 @@ const DRAWING: UiNodeIndex = UiNodeIndex(1);
 /// reads. An edit elsewhere in its scene, or that only its interface reads, recompiles nothing.
 fn table_compile_key(
     document: &Document,
-    (scene, node): (SceneId, NodeId),
+    (scene, node): (SceneId, AuthoredId),
     drawing: &Scene,
     debug_options: CompileDebugOptions,
 ) -> Result<(u64, UiGraph)> {
@@ -390,7 +390,7 @@ fn table_compile_key(
 /// bands is compiled, so editing them recompiles nothing.
 fn spectrum_compile_key(
     document: &Document,
-    (scene, node): (SceneId, NodeId),
+    (scene, node): (SceneId, AuthoredId),
     (spectrum, drawing): (&Scene, &Scene),
     debug_options: CompileDebugOptions,
 ) -> Result<(u64, UiGraph)> {
@@ -410,7 +410,7 @@ fn spectrum_compile_key(
 
 /// Adds to `ui_graph`, holding the UiNode `node` alone, a UiNode placing `drawing`, the output
 /// `output` of `node` wired into what it draws.
-fn add_drawing(ui_graph: &mut UiGraph, node: NodeId, output: &str, drawing: &Scene) -> Result<()> {
+fn add_drawing(ui_graph: &mut UiGraph, node: AuthoredId, output: &str, drawing: &Scene) -> Result<()> {
     ui_graph.nodes.push(UiNode::new(
         node.derived(drawing.name()),
         drawing.name(),

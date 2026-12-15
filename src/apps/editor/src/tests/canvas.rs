@@ -10,7 +10,7 @@ use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::ConnectToOutput;
 use crate::command::commands::preview::ShowOutput;
 use crate::command::{CommandCompletion, Refusal};
-use crate::document::NodeId;
+use crate::document::AuthoredId;
 use crate::document::output_ui_nodes;
 use crate::document::test_support::wire;
 use crate::test_harness::TestEditor;
@@ -175,7 +175,7 @@ fn an_output_node_is_not_wired_into_an_output() {
 }
 
 /// The UiNodes wired into the Output UiNode `output`.
-fn fed_from(editor: &TestEditor, output: NodeId) -> Vec<NodeId> {
+fn fed_from(editor: &TestEditor, output: AuthoredId) -> Vec<AuthoredId> {
     (wires(editor).into_iter())
         .filter(|wire| wire.to.node == output)
         .map(|wire| wire.from.node)
@@ -261,7 +261,7 @@ fn the_preview_does_not_follow_the_node_clicked() {
 
 /// Where `node`'s title is on screen. AccessKit reports a widget on the
 /// canvas's transformed layer in that layer's own space, which is graph space.
-fn title_on_screen(editor: &TestEditor, node: NodeId) -> Pos2 {
+fn title_on_screen(editor: &TestEditor, node: AuthoredId) -> Pos2 {
     let header = editor.node_graph().canvas.layout().nodes[&node].header;
     let title = editor
         .ui()

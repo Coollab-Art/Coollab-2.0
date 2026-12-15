@@ -5,7 +5,7 @@ use crate::command::commands::controllers::DriveValue;
 use crate::command::commands::preview;
 use crate::command::{CoalesceKey, Command};
 use crate::document::{
-    ControllerMapping, Document, NodeId, PreviewEvent, PreviewValue, ValueAddress, input_id,
+    ControllerMapping, Document, AuthoredId, PreviewEvent, PreviewValue, ValueAddress, input_id,
     mappable_value_type,
 };
 use crate::preview::{PLAYBACK_SPEED_DOMAIN, playback_speed_spec};
@@ -134,7 +134,7 @@ impl ValueAddress {
     }
 
     /// The UiNode it is an input of, if it is one.
-    pub fn node(&self) -> Option<NodeId> {
+    pub fn node(&self) -> Option<AuthoredId> {
         match self {
             ValueAddress::NodeInput { node, .. } => Some(*node),
             ValueAddress::Preview(_) | ValueAddress::PreviewEvent(_) => None,

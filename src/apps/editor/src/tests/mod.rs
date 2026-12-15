@@ -57,7 +57,7 @@ use crate::command::commands::graph::{AddNode, Connect};
 use crate::document::test_support::{
     entry_id, image_output, input, isf_entry, isf_entry_with_vertex_shader, location, rule_entry,
 };
-use crate::document::{NodeId, SceneId};
+use crate::document::{AuthoredId, SceneId};
 use crate::placeable::{PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
 use coollab_formats::{built_in_scenes, shipped_modules};
@@ -76,7 +76,7 @@ use utils::Error;
 
 /// Places a UiNode of the test library, top-left corner at `pos` in graph
 /// space, and previews it: the tests' scenes have no Output UiNode.
-fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> NodeId {
+fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> AuthoredId {
     let scene = editor.shown_scene();
     let node = editor.node(AddNode {
         placing: entry_id(name).into(),
@@ -99,7 +99,7 @@ fn built_in(id: &str) -> LibraryEntryId {
 }
 
 /// Renders `node` rather than its scene's output.
-fn render_node(editor: &mut TestEditor, node: NodeId) {
+fn render_node(editor: &mut TestEditor, node: AuthoredId) {
     editor.render_in_tests(Some(node));
     editor.settle();
 }
@@ -111,7 +111,7 @@ fn render_output(editor: &mut TestEditor) {
 }
 
 /// `from`'s image output into `to`'s input named `input_name`.
-fn connect(editor: &mut TestEditor, from: NodeId, to: NodeId, input_name: &str) {
+fn connect(editor: &mut TestEditor, from: AuthoredId, to: AuthoredId, input_name: &str) {
     editor
         .run_command(Connect {
             from: image_output(from),
@@ -122,7 +122,7 @@ fn connect(editor: &mut TestEditor, from: NodeId, to: NodeId, input_name: &str) 
 }
 
 /// A generator feeding a post-process, side by side.
-fn generator_into_post(editor: &mut TestEditor) -> (NodeId, NodeId) {
+fn generator_into_post(editor: &mut TestEditor) -> (AuthoredId, AuthoredId) {
     let generator = place(editor, "generator.fs", Pos2::new(-300.0, -50.0));
     let post = place(editor, "post.fs", Pos2::new(0.0, -50.0));
     connect(editor, generator, post, "input_image");
@@ -267,13 +267,13 @@ fn forget_library_files(
     editor.scene_library_mut().apply(changes);
 }
 
-fn rendered_ui_node(editor: &TestEditor) -> Option<NodeId> {
+fn rendered_ui_node(editor: &TestEditor) -> Option<AuthoredId> {
     editor.node_graph().rendered_ui_node(editor.document())
 }
 
 /// The UiNodes the canvas shows of the shown scene: not those another owns, the functions
 /// placed into its inputs.
-fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
+fn nodes(editor: &TestEditor) -> BTreeSet<AuthoredId> {
     (editor.shown_graph().nodes())
         .filter(|(_, node)| node.payload.owner().is_none())
         .map(|(id, _)| id)
@@ -281,22 +281,22 @@ fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
 }
 
 /// Every UiNode of the shown scene, those another owns included: what an undo must restore whole.
-fn all_nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
+fn all_nodes(editor: &TestEditor) -> BTreeSet<AuthoredId> {
     (editor.shown_graph().nodes()).map(|(id, _)| id).collect()
 }
 
-fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
+fn selection(editor: &TestEditor) -> BTreeSet<AuthoredId> {
     editor.node_graph().canvas.selection().nodes.clone()
 }
 
 /// The wires the canvas shows of every scene: not those of a UiNode another owns.
-fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
+fn wires(editor: &TestEditor) -> BTreeSet<Wire<AuthoredId>> {
     editor
         .document()
         .authored_scenes()
         .flat_map(|(_, _, scene)| {
             let graph = scene.graph();
-            let is_shown = move |node: NodeId| {
+            let is_shown = move |node: AuthoredId| {
                 (graph.node(node)).is_some_and(|ui_node| ui_node.payload.owner().is_none())
             };
             (graph.wires().iter().copied())
@@ -307,13 +307,13 @@ fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
 
 /// Every wire of every scene, those of a UiNode another owns included: what an undo must restore
 /// whole.
-fn all_wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
+fn all_wires(editor: &TestEditor) -> BTreeSet<Wire<AuthoredId>> {
     (editor.document().authored_scenes())
         .flat_map(|(_, _, scene)| scene.graph().wires().to_vec())
         .collect()
 }
 
-fn node_pos(editor: &TestEditor, node: NodeId) -> Pos2 {
+fn node_pos(editor: &TestEditor, node: AuthoredId) -> Pos2 {
     editor.document().node(node).unwrap().pos
 }
 
@@ -323,7 +323,7 @@ fn on_screen(editor: &TestEditor, graph_pos: Pos2) -> Pos2 {
 }
 
 /// A point on a wire, on screen, away from its `+` button.
-fn wire_on_screen(editor: &TestEditor, wire: Wire<NodeId>) -> Pos2 {
+fn wire_on_screen(editor: &TestEditor, wire: Wire<AuthoredId>) -> Pos2 {
     let layout = editor.node_graph().canvas.layout();
     let point = layout
         .wire(wire)
@@ -372,7 +372,7 @@ fn is_shown(editor: &TestEditor, label: &str) -> bool {
 
 /// Adds the UiNode intrinsic to a scene of the id `id` (`value.number`) to
 /// `scene`.
-fn add_intrinsic(editor: &mut TestEditor, scene: SceneId, id: &str, pos: Pos2) -> NodeId {
+fn add_intrinsic(editor: &mut TestEditor, scene: SceneId, id: &str, pos: Pos2) -> AuthoredId {
     editor.node(AddNode {
         placing: Placing::Intrinsic(id.to_owned()),
         place_at: PlaceAt::Free {

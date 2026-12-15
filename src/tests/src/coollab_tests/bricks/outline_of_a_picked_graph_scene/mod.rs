@@ -48,9 +48,9 @@ pub fn test() -> Result<Project> {
         input: shape,
     });
     let radius = (
-        ValueKey::UnwiredNodeInput {
+        ValueKey::AuthoredValue {
             scene: ROOT,
-            node: picked.id,
+            of: picked.id,
             slot: SlotPath::of_slot(SlotId::new("radius")?),
         },
         Value::Number(NumberValue(0.25)),

@@ -9,7 +9,7 @@
     reason = "read by the `JsonSchema` derive only; nothing constructs them"
 )]
 
-use crate::document::NodeId;
+use crate::document::AuthoredId;
 use schemars::JsonSchema;
 
 /// `egui::Pos2` and `egui::Vec2`, which serde writes as `{"x": .., "y": ..}`.
@@ -20,25 +20,25 @@ pub struct Xy {
     pub y: f32,
 }
 
-/// `egui_noodle::OutPin<NodeId>`.
+/// `egui_noodle::OutPin<AuthoredId>`.
 #[derive(JsonSchema)]
 #[schemars(rename = "OutPin")]
 pub struct OutPin {
-    pub node: NodeId,
+    pub node: AuthoredId,
     /// A stable hash of the output's name (`output_id`).
     pub output: u64,
 }
 
-/// `egui_noodle::InPin<NodeId>`.
+/// `egui_noodle::InPin<AuthoredId>`.
 #[derive(JsonSchema)]
 #[schemars(rename = "InPin")]
 pub struct InPin {
-    pub node: NodeId,
+    pub node: AuthoredId,
     /// A stable hash of the ISF input's `NAME` - see `document::input_id`.
     pub input: u64,
 }
 
-/// `egui_noodle::Wire<NodeId>`.
+/// `egui_noodle::Wire<AuthoredId>`.
 #[derive(JsonSchema)]
 #[schemars(rename = "Wire")]
 pub struct Wire {
@@ -46,11 +46,11 @@ pub struct Wire {
     pub to: InPin,
 }
 
-/// `egui_noodle::NodeMove<NodeId>`.
+/// `egui_noodle::NodeMove<AuthoredId>`.
 #[derive(JsonSchema)]
 #[schemars(rename = "NodeMove")]
 pub struct NodeMove {
-    pub id: NodeId,
+    pub id: AuthoredId,
     /// Graph space, the node's new top-left corner.
     pub to: Xy,
 }

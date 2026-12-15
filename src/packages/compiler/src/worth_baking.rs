@@ -6,7 +6,7 @@
 //! trades detail only where code reads a texture: `336-Bakes Worth Their Cost.md`.
 
 use crate::gpu_helpers::ImageFilter;
-use runtime::NodeId;
+use runtime::AuthoredId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -126,7 +126,7 @@ pub enum BakeLoss {
 pub struct RecordedBake {
     /// The UiNode whose output the function is - the outermost of the scene compiled - where a
     /// UiNode placed it.
-    pub ui_node: Option<NodeId>,
+    pub ui_node: Option<AuthoredId>,
     pub function_label: String,
     /// How many times it is read per point its outermost reader evaluates.
     pub evaluations_per_point: f64,
@@ -145,7 +145,7 @@ impl BakeDecisions {
     }
 
     /// Those of the function `ui_node` outputs, or of the functions inside the scene it places.
-    pub fn of_ui_node(&self, ui_node: NodeId) -> impl Iterator<Item = &RecordedBake> {
+    pub fn of_ui_node(&self, ui_node: AuthoredId) -> impl Iterator<Item = &RecordedBake> {
         (self.0.iter()).filter(move |bake| bake.ui_node == Some(ui_node))
     }
 
@@ -157,7 +157,7 @@ impl BakeDecisions {
 
     /// Adds `inside`'s, those of the scene the UiNode `placed_by` places, each then that UiNode's:
     /// the one its scene's functions are seen through. Placed by no UiNode, each keeps its own.
-    pub(crate) fn extend_placed_by(&mut self, inside: &BakeDecisions, placed_by: Option<NodeId>) {
+    pub(crate) fn extend_placed_by(&mut self, inside: &BakeDecisions, placed_by: Option<AuthoredId>) {
         for bake in &inside.0 {
             self.record(RecordedBake {
                 ui_node: placed_by.or(bake.ui_node),
@@ -355,7 +355,7 @@ mod tests {
     /// A scene's decisions are seen through the UiNode placing it; one recorded twice, once.
     #[test]
     fn decisions_inside_a_placed_scene_are_its_ui_node_s() {
-        let (inner, placing) = (NodeId::new(0, 1), NodeId::new(0, 2));
+        let (inner, placing) = (AuthoredId::new(0, 1), AuthoredId::new(0, 2));
         let mut inside = BakeDecisions::default();
         for _ in 0..2 {
             inside.record(RecordedBake {

@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::NodeId;
+use crate::document::AuthoredId;
 use egui_noodle::{Selection, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -20,10 +20,10 @@ use utils::Result;
 /// the scene's Output node.
 #[derive(Deserialize, JsonSchema)]
 pub struct Select {
-    pub nodes: BTreeSet<NodeId>,
+    pub nodes: BTreeSet<AuthoredId>,
     #[serde(default)]
     #[schemars(with = "BTreeSet<schema::Wire>")]
-    pub wires: BTreeSet<Wire<NodeId>>,
+    pub wires: BTreeSet<Wire<AuthoredId>>,
 }
 
 impl Command for Select {

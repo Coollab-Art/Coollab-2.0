@@ -41,7 +41,7 @@ use crate::pin::{
 use crate::role_input;
 use crate::{BakeDecision, BakeDecisions, Callee, CompileDebugOptions, RecordedBake};
 use runtime::operations::prelude::*;
-use runtime::{NodeId, UiNodePath};
+use runtime::{AuthoredId, UiNodePath};
 use slots::{AcceptedEncodings, InheritedRole, Role};
 use std::collections::HashMap;
 use utils::{OptionExt, Result};
@@ -278,7 +278,7 @@ macro_rules! with_node {
 impl IrNode {
     /// The UiNode that placed it, what its errors attach to: a call's site,
     /// none for any other IrNode.
-    pub(crate) fn placed_by(&self) -> Option<NodeId> {
+    pub(crate) fn placed_by(&self) -> Option<AuthoredId> {
         match self {
             IrNode::Call(call) => call.call_site.as_ref().map(UiNodePath::outermost),
             _ => None,
@@ -522,9 +522,9 @@ pub struct IrGraph {
     pub debugger: Option<std::sync::Arc<std::sync::Mutex<dyn IrGraphDebugger>>>,
     /// The UiNode each IrNode added inside [`Self::placing_for`] serves, which its ops' costs are
     /// attributed to (`OpOrigin::ui_node`).
-    pub(crate) placed_for: HashMap<NodeIndex, NodeId>,
+    pub(crate) placed_for: HashMap<NodeIndex, AuthoredId>,
     /// The UiNode the IrNodes added now serve, inside [`Self::placing_for`].
-    placing_for: Option<NodeId>,
+    placing_for: Option<AuthoredId>,
     /// What each composition expanding into it decided to read baked, and why.
     pub(crate) bake_decisions: BakeDecisions,
     /// The debug options its compositions read, taken once for its compile ([`CompileDebugOptions`]).
@@ -658,7 +658,7 @@ impl IrGraph {
     /// its own to say so (`OpOrigin::ui_node`). Inside another, the outer one's UiNode stands.
     pub(crate) fn placing_for<T>(
         &mut self,
-        site: Option<NodeId>,
+        site: Option<AuthoredId>,
         add: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let outer = self.placing_for;

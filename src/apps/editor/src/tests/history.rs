@@ -6,7 +6,7 @@ use super::{
 };
 use crate::command::commands;
 use crate::command::{Command, CommandOutput};
-use crate::document::NodeId;
+use crate::document::AuthoredId;
 use crate::document::test_support::{GENERATOR, entry_id, image_output, input, wire};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -14,7 +14,7 @@ use egui::{Key, Modifiers, Pos2};
 use egui_noodle::Wire;
 use std::collections::BTreeSet;
 
-fn add(editor: &mut TestEditor, name: &str) -> NodeId {
+fn add(editor: &mut TestEditor, name: &str) -> AuthoredId {
     place(editor, name, Pos2::ZERO)
 }
 
@@ -92,11 +92,11 @@ fn undoing_a_displacing_connect_restores_the_displaced_wire() {
 }
 
 /// The UiNodes of the shown scene and the wires of every scene.
-type GraphState = (BTreeSet<NodeId>, BTreeSet<Wire<NodeId>>);
+type GraphState = (BTreeSet<AuthoredId>, BTreeSet<Wire<AuthoredId>>);
 
 /// `A -> B -> C`, then `B` deleted out of it, which reconnects `A -> C`. Returns
 /// `B`, the reconnection, and the graph before the delete.
-fn delete_the_middle_of_a_chain(editor: &mut TestEditor) -> (NodeId, Wire<NodeId>, GraphState) {
+fn delete_the_middle_of_a_chain(editor: &mut TestEditor) -> (AuthoredId, Wire<AuthoredId>, GraphState) {
     let a = add(editor, "generator.fs");
     let b = add(editor, "float_then_image.fs");
     let c = add(editor, "post.fs");

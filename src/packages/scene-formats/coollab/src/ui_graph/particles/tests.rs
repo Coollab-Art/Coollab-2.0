@@ -13,7 +13,7 @@ use compiler::particles::{
 };
 use compiler::{CompileDebugOptions, SharedModuleResolver};
 use runtime::operations::prelude::{DataFunction, Operation};
-use runtime::{NodeId, UiNodePath, ValueKey};
+use runtime::{AuthoredId, UiNodePath, ValueKey};
 use scene_format::{FileOnDisk, Scene, SceneHashes, SceneId, Scenes};
 use shader_utils::NAGA_STACK_SIZE;
 use slots::prelude::{BoolValue, FrequencyValue, Value};
@@ -282,8 +282,8 @@ fn a_renderer_draws_the_particles_unwired_and_gives_its_image() {
     assert!(warnings.is_empty(), "{warnings:?}");
     let executable = compile(graph);
     let read_from_the_rule = (executable.stored_reads().unwrap().iter()).any(|read| {
-        matches!(&read.key, ValueKey::UnwiredNodeInput { node, slot, .. }
-                if *node == NodeId::new(0, 1) && slot.to_string() == "speed")
+        matches!(&read.key, ValueKey::AuthoredValue { of: node, slot, .. }
+                if *node == AuthoredId::new(0, 1) && slot.to_string() == "speed")
     });
     assert!(read_from_the_rule);
 }
@@ -352,8 +352,8 @@ fn two_filtered_renderers_draw_into_one_image() {
     let error = interface(&ui_graph).unwrap_err();
     assert_eq!(error.kind(), utils::ErrorKind::User);
     assert_eq!(
-        error.find_all::<NodeId>().last().copied(),
-        Some(&NodeId::new(0, 3))
+        error.find_all::<AuthoredId>().last().copied(),
+        Some(&AuthoredId::new(0, 3))
     );
 }
 
@@ -386,7 +386,7 @@ fn population() -> UiNodeKind {
 fn two_populations_are_refused() {
     let error = interface(&graph_of_words(vec![population(), population()])).unwrap_err();
     assert_eq!(error.kind(), utils::ErrorKind::User);
-    assert!(error.find::<NodeId>().is_some());
+    assert!(error.find::<AuthoredId>().is_some());
 }
 
 /// A population keeps its particles: a spawner beside it is the user's
@@ -400,8 +400,8 @@ fn a_spawner_beside_a_population_is_refused() {
     let error = interface(&ui_graph).unwrap_err();
     assert_eq!(error.kind(), utils::ErrorKind::User);
     // The outermost UiNode attached, which the editor locates the error at.
-    let located = error.find_all::<NodeId>().last().copied();
-    assert_eq!(located, Some(&NodeId::new(0, 3)));
+    let located = error.find_all::<AuthoredId>().last().copied();
+    assert_eq!(located, Some(&AuthoredId::new(0, 3)));
 }
 
 /// A disabled population is left out, kept with its wiring: its spawner
@@ -441,7 +441,7 @@ fn a_table_spawner_makes_a_pool_of_the_table_wired_into_it() {
     let [warning] = &warnings[..] else {
         panic!("{warnings:?}");
     };
-    assert_eq!(warning.find::<NodeId>(), Some(&ui_graph.nodes[1].id));
+    assert_eq!(warning.find::<AuthoredId>(), Some(&ui_graph.nodes[1].id));
     compile(graph);
 }
 
@@ -471,7 +471,7 @@ fn a_filter_reads_a_table_spawner_s_columns() {
     let error = scene_interface(parts(&ui_graph, &scenes, &rules, &packs)).unwrap_err();
     assert_eq!(error.kind(), utils::ErrorKind::User);
     assert_eq!(
-        error.find_all::<NodeId>().last().copied(),
+        error.find_all::<AuthoredId>().last().copied(),
         Some(&ui_graph.nodes[2].id)
     );
 }
@@ -482,7 +482,7 @@ fn a_filter_reads_a_table_spawner_s_columns() {
 fn a_table_spawner_beside_a_population_is_refused() {
     let error = interface(&graph_of_words(vec![population(), table_spawner()])).unwrap_err();
     assert_eq!(error.kind(), utils::ErrorKind::User);
-    assert!(error.find::<NodeId>().is_some());
+    assert!(error.find::<AuthoredId>().is_some());
 }
 
 fn table_spawner() -> UiNodeKind {
@@ -516,9 +516,9 @@ fn an_init_rule_overrides_the_population_s_column_and_says_so() {
     assert_eq!(
         overridden,
         [ColumnOverride {
-            ui_node: NodeId::new(0, 2),
+            ui_node: AuthoredId::new(0, 2),
             column: SlotId::new("at").unwrap(),
-            rule: NodeId::new(0, 3),
+            rule: AuthoredId::new(0, 3),
         }]
     );
 }
@@ -550,10 +550,10 @@ fn rules_with(id: RuleId, text: &str) -> ParticleRules {
     rules
 }
 
-/// The id the system knows the UiNode `NodeId::new(0, inner)` of a pack's scene by, inlined
-/// by the pack UiNode `NodeId::new(0, pack)`.
+/// The id the system knows the UiNode `AuthoredId::new(0, inner)` of a pack's scene by, inlined
+/// by the pack UiNode `AuthoredId::new(0, pack)`.
 fn packed(pack: u64, inner: u64) -> UiNodePath {
-    UiNodePath::inside(&[NodeId::new(0, pack)], NodeId::new(0, inner))
+    UiNodePath::inside(&[AuthoredId::new(0, pack)], AuthoredId::new(0, inner))
 }
 
 /// A particle scene placed twice in another inlines its rules twice, each placement under
@@ -632,8 +632,8 @@ fn a_pack_placing_its_host_is_refused() {
     let error = scene_interface(parts(&ui_graph, &scenes, &rules, &packs)).unwrap_err();
     assert_eq!(error.kind(), utils::ErrorKind::User);
     assert_eq!(
-        error.find_all::<NodeId>().last().copied(),
-        Some(&NodeId::new(0, 2))
+        error.find_all::<AuthoredId>().last().copied(),
+        Some(&AuthoredId::new(0, 2))
     );
 }
 
@@ -656,8 +656,8 @@ fn a_scene_that_does_not_load_is_an_error_on_its_ui_node() {
     let error =
         scene_interface(parts(&ui_graph, &scenes, &rules(), &ParticleScenes::new())).unwrap_err();
     assert_eq!(
-        error.find_all::<NodeId>().last().copied(),
-        Some(&NodeId::new(0, 2))
+        error.find_all::<AuthoredId>().last().copied(),
+        Some(&AuthoredId::new(0, 2))
     );
 }
 
@@ -764,7 +764,7 @@ fn a_pack_counts_as_one_source_and_filters_its_rules_and_renderers() {
         UiNodeKind::Rule(RuleCall { entry: PUSH }),
     ]);
     ui_graph.nodes[0].filter.condition = Some("age > 1.0".to_owned());
-    ui_graph.nodes[2].filter.sources = vec![NodeId::new(0, 1)];
+    ui_graph.nodes[2].filter.sources = vec![AuthoredId::new(0, 1)];
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     let filter_of = |id: &UiNodePath| {
         (system.rules())
@@ -778,7 +778,7 @@ fn a_pack_counts_as_one_source_and_filters_its_rules_and_renderers() {
     );
     assert_eq!(filter_of(&packed(1, 1)).condition, None, "a spawner");
     assert_eq!(
-        filter_of(&UiNodePath::of_ui_node(NodeId::new(0, 3))).sources,
+        filter_of(&UiNodePath::of_ui_node(AuthoredId::new(0, 3))).sources,
         [packed(1, 1)]
     );
     let (_, renderer) = system.renderers().next().unwrap();
@@ -815,15 +815,15 @@ fn a_conflict_names_a_pack_once() {
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     let conflicts =
         HirParticleSystem::conflicts(Dimension::Two, &system.declared_sources()).unwrap();
-    let between: Vec<Conflict<NodeId>> = (conflicts.iter())
+    let between: Vec<Conflict<AuthoredId>> = (conflicts.iter())
         .filter_map(|conflict| system.conflict_as_ui_nodes(conflict))
         .collect();
     let Some(Conflict::TwoSets { writers, .. }) = between.first() else {
         panic!("{between:?}");
     };
-    let named: Vec<NodeId> = writers.iter().map(|writer| *writer.id()).collect();
+    let named: Vec<AuthoredId> = writers.iter().map(|writer| *writer.id()).collect();
     assert_eq!(named.len(), 2, "{named:?}");
-    assert!(named.contains(&NodeId::new(0, 1)) && named.contains(&NodeId::new(0, 2)));
+    assert!(named.contains(&AuthoredId::new(0, 1)) && named.contains(&AuthoredId::new(0, 2)));
 }
 
 /// An Init rule in a pack holding a spawner joins the births of that spawner only, never
@@ -855,7 +855,7 @@ fn an_init_rule_in_a_pack_joins_only_its_pack_s_spawner() {
             .unwrap()
     };
     assert_eq!(joined_by(packed(1, 1)), [packed(1, 2)]);
-    assert!(joined_by(UiNodePath::of_ui_node(NodeId::new(0, 2))).is_empty());
+    assert!(joined_by(UiNodePath::of_ui_node(AuthoredId::new(0, 2))).is_empty());
 }
 
 /// An error its system locates on a member - a rule of the scene, a pack's - is located on
@@ -875,13 +875,13 @@ fn an_error_on_a_member_is_located_on_the_ui_node_placing_it() {
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     let located_at = |id: UiNodePath| {
         let error = system.located(user_error!("a rule's error").attach(id));
-        error.find_all::<NodeId>().last().copied().copied()
+        error.find_all::<AuthoredId>().last().copied().copied()
     };
     assert_eq!(
-        located_at(UiNodePath::of_ui_node(NodeId::new(0, 1))),
-        Some(NodeId::new(0, 1))
+        located_at(UiNodePath::of_ui_node(AuthoredId::new(0, 1))),
+        Some(AuthoredId::new(0, 1))
     );
-    assert_eq!(located_at(packed(2, 1)), Some(NodeId::new(0, 2)));
+    assert_eq!(located_at(packed(2, 1)), Some(AuthoredId::new(0, 2)));
 }
 
 /// Two placements of one pack bring its renderer twice, each a call of the one Sprites
@@ -938,7 +938,7 @@ fn two_placements_of_a_pack_place_the_scene_it_reads_twice() {
         // The calls of the renderer drawing the scene, its own, are none of its packs'.
         .filter(|site| !site.enclosing().is_empty())
         .collect();
-    let pack_site = |pack| UiNodePath::inside(&[NodeId::new(0, pack)], NodeId::new(0, 1));
+    let pack_site = |pack| UiNodePath::inside(&[AuthoredId::new(0, pack)], AuthoredId::new(0, 1));
     assert_eq!(sites, [pack_site(1), pack_site(2)]);
     compile(graph);
 }
@@ -957,7 +957,7 @@ fn a_spawner_holding_a_filter_is_an_internal_error() {
         panic!("one error: {:?}", system.errors);
     };
     assert_eq!(error.kind(), utils::ErrorKind::Internal);
-    assert_eq!(error.find::<NodeId>(), Some(&ui_graph.nodes[0].id));
+    assert_eq!(error.find::<AuthoredId>(), Some(&ui_graph.nodes[0].id));
 }
 
 /// A pack of rules only, holding no source, reaches every particle of its host, as its rules

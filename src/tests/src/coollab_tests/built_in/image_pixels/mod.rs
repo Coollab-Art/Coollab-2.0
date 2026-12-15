@@ -86,9 +86,9 @@ fn scenes() -> Result<Scenes> {
 
 /// What the value set on the pin `input` of `node`, left unwired, is kept under.
 fn pin_key(node: &UiNode, input: &str) -> Result<ValueKey> {
-    Ok(ValueKey::UnwiredNodeInput {
+    Ok(ValueKey::AuthoredValue {
         scene: ROOT,
-        node: node.id,
+        of: node.id,
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }

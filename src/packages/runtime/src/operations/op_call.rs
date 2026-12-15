@@ -654,7 +654,7 @@ impl OpTraits for OpCall {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::NodeId;
+    use crate::AuthoredId;
 
     /// Two placements of one scene compute one output, but the functions
     /// placing it by two different UiNodes are two functions: each keeps its
@@ -667,7 +667,7 @@ mod tests {
             Operation::Call(OpCall {
                 function: scene,
                 arguments: vec![],
-                call_site: Some(UiNodePath::of_ui_node(NodeId::new(0, node))),
+                call_site: Some(UiNodePath::of_ui_node(AuthoredId::new(0, node))),
                 rate: CallRate::EveryFrame,
             })
         };

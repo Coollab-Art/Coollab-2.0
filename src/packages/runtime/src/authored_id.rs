@@ -1,10 +1,10 @@
 use utils::{Error, OptionExt, Result};
 
-/// Identifies a UiNode for as long as its document exists, across saves and
-/// across peers: `site` is drawn at random once per session, `counter` counts
+/// Identifies what the user authored in a scene (a UiNode, a scene placement) for as long as
+/// its document exists, across saves and across peers: `site` is drawn at random once per session, `counter` counts
 /// up within it, so two sessions - or two people - can never make the same
-/// id. Never recycled. Made by the app (the editor's `NodeIdMinter`, or
-/// derived from another's, [`NodeId::derived`]), never by the runtime or the
+/// id. Never recycled. Made by the app (the editor's `AuthoredIdMinter`, or
+/// derived from another's, [`AuthoredId::derived`]), never by the runtime or the
 /// compiler, which only carry it. See
 /// `196-Node and Wire Identity.md` in `egui-noodle` for why identity is the
 /// application's. Serialized as its text (`Display`): a document stores a
@@ -13,12 +13,12 @@ use utils::{Error, OptionExt, Result};
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 #[serde(try_from = "String", into = "String")]
-pub struct NodeId {
+pub struct AuthoredId {
     site: u64,
     counter: u64,
 }
 
-impl NodeId {
+impl AuthoredId {
     /// The `counter`th id of the session `site`: for the app's minter, which
     /// draws `site` at random, and for tests.
     pub fn new(site: u64, counter: u64) -> Self {
@@ -44,13 +44,13 @@ impl NodeId {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct UiNodePath {
     /// The UiNodes placing the scenes leading to `own`'s, the outermost first.
-    enclosing: Vec<NodeId>,
-    own: NodeId,
+    enclosing: Vec<AuthoredId>,
+    own: AuthoredId,
 }
 
 impl UiNodePath {
     /// The path of `own`, a UiNode of the scene compiled.
-    pub fn of_ui_node(own: NodeId) -> Self {
+    pub fn of_ui_node(own: AuthoredId) -> Self {
         Self {
             enclosing: Vec::new(),
             own,
@@ -59,7 +59,7 @@ impl UiNodePath {
 
     /// The path of `own`, a UiNode of the scene the UiNodes `enclosing` place, the outermost
     /// first.
-    pub fn inside(enclosing: &[NodeId], own: NodeId) -> Self {
+    pub fn inside(enclosing: &[AuthoredId], own: AuthoredId) -> Self {
         Self {
             enclosing: enclosing.to_vec(),
             own,
@@ -68,23 +68,23 @@ impl UiNodePath {
 
     /// The UiNode of the scene compiled: `own`, or the outermost placing it. What its errors and
     /// costs are located on.
-    pub fn outermost(&self) -> NodeId {
+    pub fn outermost(&self) -> AuthoredId {
         self.enclosing.first().copied().unwrap_or(self.own)
     }
 
     /// The innermost UiNode: the one placing what it identifies.
-    pub fn own(&self) -> NodeId {
+    pub fn own(&self) -> AuthoredId {
         self.own
     }
 
     /// The UiNodes placing the scenes leading to [`Self::own`]'s, the outermost first.
-    pub fn enclosing(&self) -> &[NodeId] {
+    pub fn enclosing(&self) -> &[AuthoredId] {
         &self.enclosing
     }
 
     /// Its UiNodes, the outermost first, [`Self::own`] last: what encloses a UiNode of the scene
     /// `own` places.
-    pub fn ui_nodes(&self) -> Vec<NodeId> {
+    pub fn ui_nodes(&self) -> Vec<AuthoredId> {
         let mut ui_nodes = self.enclosing.clone();
         ui_nodes.push(self.own);
         ui_nodes
@@ -111,7 +111,7 @@ impl std::fmt::Display for UiNodePath {
 
 /// `error`, attached to `node`, the UiNode it concerns, if there is one: what
 /// a UI points at.
-pub fn attached_to_ui_node(error: Error, node: Option<NodeId>) -> Error {
+pub fn attached_to_ui_node(error: Error, node: Option<AuthoredId>) -> Error {
     match node {
         Some(node) => error.attach(node),
         None => error,
@@ -119,14 +119,14 @@ pub fn attached_to_ui_node(error: Error, node: Option<NodeId>) -> Error {
 }
 
 /// How a document keys its UiNodes: `site` in hex, then `counter`.
-impl std::fmt::Display for NodeId {
+impl std::fmt::Display for AuthoredId {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{:x}:{}", self.site, self.counter)
     }
 }
 
 /// The inverse of `Display`.
-impl std::str::FromStr for NodeId {
+impl std::str::FromStr for AuthoredId {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self> {
@@ -140,7 +140,7 @@ impl std::str::FromStr for NodeId {
     }
 }
 
-impl TryFrom<String> for NodeId {
+impl TryFrom<String> for AuthoredId {
     type Error = Error;
 
     fn try_from(text: String) -> Result<Self> {
@@ -148,15 +148,15 @@ impl TryFrom<String> for NodeId {
     }
 }
 
-impl From<NodeId> for String {
-    fn from(id: NodeId) -> String {
+impl From<AuthoredId> for String {
+    fn from(id: AuthoredId) -> String {
         id.to_string()
     }
 }
 
-impl schemars::JsonSchema for NodeId {
+impl schemars::JsonSchema for AuthoredId {
     fn schema_name() -> std::borrow::Cow<'static, str> {
-        "NodeId".into()
+        "AuthoredId".into()
     }
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
@@ -172,8 +172,8 @@ mod tests {
     /// reading, and write back the same.
     #[test]
     fn a_saved_id_reads_back_as_it_was_written() {
-        let id: NodeId = "1f:3".parse().unwrap();
-        assert_eq!(id, NodeId::new(0x1f, 3));
+        let id: AuthoredId = "1f:3".parse().unwrap();
+        assert_eq!(id, AuthoredId::new(0x1f, 3));
         assert_eq!(id.to_string(), "1f:3");
     }
 
@@ -181,16 +181,16 @@ mod tests {
     /// which a 64-bit `site` does not survive.
     #[test]
     fn an_id_serializes_as_its_text_and_back() {
-        let id = NodeId::new(u64::MAX, 3);
+        let id = AuthoredId::new(u64::MAX, 3);
         let json = serde_json::to_string(&id).unwrap();
         assert_eq!(json, format!("\"{id}\""));
-        assert_eq!(serde_json::from_str::<NodeId>(&json).unwrap(), id);
+        assert_eq!(serde_json::from_str::<AuthoredId>(&json).unwrap(), id);
     }
 
     #[test]
     fn text_that_is_no_id_is_an_error() {
         for text in ["", "1f", "zz:3", "1f:-3", "1f:3:4"] {
-            assert!(text.parse::<NodeId>().is_err(), "{text}");
+            assert!(text.parse::<AuthoredId>().is_err(), "{text}");
         }
     }
 }

@@ -19,7 +19,7 @@ use compiler::table::HirSortRows;
 use coollab_formats::{read_rule_source, shipped_modules};
 use glam::DVec2;
 use runtime::operations::prelude::{DataType, DtyColorImage};
-use runtime::{NodeId, UiNodePath};
+use runtime::{AuthoredId, UiNodePath};
 use slots::prelude::*;
 use slots::{Bundle, Member, SlotId, SlotType, Table, ValueType};
 use std::sync::Arc;
@@ -34,7 +34,7 @@ pub(crate) fn rule_instance(counter: u64, text: &str) -> crate::Result<ParticleR
 
 /// The path of the UiNode `counter` of the test's graph.
 pub(crate) fn ui_node_path(counter: u64) -> UiNodePath {
-    UiNodePath::of_ui_node(NodeId::new(0, counter))
+    UiNodePath::of_ui_node(AuthoredId::new(0, counter))
 }
 
 /// Each of `values` fed to the input of its slot of the rule the UiNode of its counter places;

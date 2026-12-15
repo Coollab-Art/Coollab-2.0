@@ -12,7 +12,7 @@ use compiler::particles::{
     drive_toggle, drive_toggle_id,
 };
 use compiler::pin::InputPinGroup;
-use runtime::NodeId;
+use runtime::AuthoredId;
 use runtime::operations::MAX_RATE_IN_HERTZ;
 use slots::prelude::{FrequencyValue, Value};
 use slots::{
@@ -108,8 +108,8 @@ fn conflict_within_a_pack(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
 /// The user's error `conflict` is, naming the UiNodes in it, each attached.
 /// The editor resolves conflicts as they arise (`resolve_particle_conflicts`),
 /// so what reaches here is what it cannot: what two sessions merged.
-fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
-    let label = |id: NodeId| {
+fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<AuthoredId>) -> Error {
+    let label = |id: AuthoredId| {
         (ui_graph.nodes.iter())
             .find(|node| node.id == id)
             .map_or_else(
@@ -146,7 +146,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
             writers,
             ..
         } => {
-            let ids: Vec<NodeId> = writers.iter().map(|writer| *writer.id()).collect();
+            let ids: Vec<AuthoredId> = writers.iter().map(|writer| *writer.id()).collect();
             let names: Vec<String> = ids.iter().map(|id| label(*id)).collect();
             let attribute = match attribute {
                 AttributeKey::Role(role) => role.label().to_owned(),

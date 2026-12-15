@@ -6,7 +6,7 @@
 //! at assets of the project, so nothing it reads stays where it came from. See
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
-use super::{AssetId, Dependencies, Edit, NodeId, NodeIdMinter, ProjectedPlug, SceneId, UiNode};
+use super::{AssetId, Dependencies, Edit, AuthoredId, AuthoredIdMinter, ProjectedPlug, SceneId, UiNode};
 use compiler::ModulePath;
 use coollab_formats::{AuthoredSceneKind, GraphTemplate, ParticleSceneSettings, UiNodeKind};
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary, VersionsBefore};
@@ -87,7 +87,7 @@ pub fn graph_scene_edits(
     id: SceneId,
     name: String,
     template: GraphTemplate,
-    node_ids: &mut NodeIdMinter,
+    node_ids: &mut AuthoredIdMinter,
 ) -> Vec<Edit> {
     const COLUMN_X: f32 = 300.0;
     const ROW_HEIGHT: f32 = 120.0;
@@ -122,21 +122,21 @@ pub struct GraphSource {
     pub(super) order: f64,
     /// The user's trade of the whole scene's image for speed (`UiGraph::resolution_scale`).
     pub(super) resolution_scale: ResolutionScale,
-    pub(super) graph: Graph<UiNode, NodeId>,
+    pub(super) graph: Graph<UiNode, AuthoredId>,
     /// Every wire the document holds in the scene, those the graph hides
     /// included - into an input its UiNode no longer declares - so they come
     /// back with their input.
-    pub(super) stored_wires: BTreeSet<Wire<NodeId>>,
+    pub(super) stored_wires: BTreeSet<Wire<AuthoredId>>,
     /// The conversion the user chose on each wire the document holds that
     /// has one, by its input.
-    pub(super) conversions: BTreeMap<InPin<NodeId>, Conversion>,
+    pub(super) conversions: BTreeMap<InPin<AuthoredId>, Conversion>,
     /// What each wire shown takes to plug, by its input: derived with the
     /// UiNodes' placements.
-    pub(super) plugs: BTreeMap<InPin<NodeId>, ProjectedPlug>,
+    pub(super) plugs: BTreeMap<InPin<AuthoredId>, ProjectedPlug>,
     /// The UiNodes each UiNode owns (`ui_graph::UiNode::owner`), derived with the graph.
-    pub(super) owned_by: BTreeMap<NodeId, Vec<NodeId>>,
+    pub(super) owned_by: BTreeMap<AuthoredId, Vec<AuthoredId>>,
     /// The UiNode wired into each input, by [`Self::stored_wires`], derived with them.
-    pub(super) wired_into: BTreeMap<InPin<NodeId>, NodeId>,
+    pub(super) wired_into: BTreeMap<InPin<AuthoredId>, AuthoredId>,
 }
 
 /// A copy, as it travels: what an edit adds, what the clipboard
@@ -351,7 +351,7 @@ impl GraphSource {
     }
 
     /// Read-only. Every change goes through an [`super::Edit`].
-    pub fn graph(&self) -> &Graph<UiNode, NodeId> {
+    pub fn graph(&self) -> &Graph<UiNode, AuthoredId> {
         &self.graph
     }
 
@@ -361,7 +361,7 @@ impl GraphSource {
 
     /// The conversion the user chose on the wire into `to`; `None` while
     /// every part is at its default.
-    pub fn conversion(&self, to: InPin<NodeId>) -> Option<&Conversion> {
+    pub fn conversion(&self, to: InPin<AuthoredId>) -> Option<&Conversion> {
         self.conversions.get(&to)
     }
 }

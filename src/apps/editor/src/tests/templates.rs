@@ -12,7 +12,7 @@ use crate::command::commands::scene::{self, NewScene};
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::output_ui_node_pin;
 use crate::document::test_support::input_ui_node_pin;
-use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
+use crate::document::{AuthoredId, SceneId, UiNodeKind, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_formats::{DEFAULT_FUNCTION_INPUT, GraphTemplate};
@@ -29,13 +29,13 @@ fn add_scene(editor: &mut TestEditor, template: GraphTemplate) -> SceneId {
 }
 
 /// The UiNodes of `scene` playing a part, with the part each plays.
-fn played_parts(editor: &TestEditor, scene: SceneId) -> Vec<(NodeId, ArchetypePart)> {
+fn played_parts(editor: &TestEditor, scene: SceneId) -> Vec<(AuthoredId, ArchetypePart)> {
     (editor.document().scene_graph(scene).unwrap().nodes())
         .filter_map(|(id, node)| Some((id, node.payload.kind().archetype_part()?)))
         .collect()
 }
 
-fn playing(editor: &TestEditor, scene: SceneId, part: ArchetypePart) -> NodeId {
+fn playing(editor: &TestEditor, scene: SceneId, part: ArchetypePart) -> AuthoredId {
     (played_parts(editor, scene).into_iter())
         .find(|(_, played)| *played == part)
         .map(|(node, _)| node)
@@ -171,7 +171,7 @@ fn converting_an_input_playing_a_part_is_unavailable() {
 
 /// The scene each input of `owner` places while nothing is wired into it, by input: the UiNodes it
 /// owns.
-fn owned_scenes(editor: &TestEditor, owner: NodeId) -> BTreeMap<String, SceneId> {
+fn owned_scenes(editor: &TestEditor, owner: AuthoredId) -> BTreeMap<String, SceneId> {
     let graph = editor.document().graph_of(owner).unwrap();
     (graph.nodes())
         .filter_map(|(_, node)| {

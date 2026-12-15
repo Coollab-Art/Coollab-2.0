@@ -15,7 +15,7 @@ use coollab_formats::{
     ParticleScenes, PlacedScene, TableUse, UiNodeKind, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::{NodeId, ValueKey};
+use runtime::{AuthoredId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, PercentageValue, Value};
 use slots::{SlotId, SlotPath, SlotType};
@@ -75,7 +75,7 @@ impl TableParticles {
             values,
         } = self;
         let ui_node =
-            |counter, label: &str, kind| UiNode::new(NodeId::new(0, counter), label, kind);
+            |counter, label: &str, kind| UiNode::new(AuthoredId::new(0, counter), label, kind);
         let particles = UiGraph::new(
             PARTICLES,
             [
@@ -206,11 +206,11 @@ impl SoftDisk {
     /// Placed in the particle scene `scene` by UiNodes of the counters `counters`, softened by
     /// `hardness`.
     pub(super) fn new(scene: SceneId, counters: [u64; 2], hardness: f64) -> Result<Self> {
-        let [disk, soft_shape] = counters.map(|counter| NodeId::new(0, counter));
+        let [disk, soft_shape] = counters.map(|counter| AuthoredId::new(0, counter));
         let pin_key = |node, input: &str| -> Result<ValueKey> {
-            Ok(ValueKey::UnwiredNodeInput {
+            Ok(ValueKey::AuthoredValue {
                 scene,
-                node,
+                of: node,
                 slot: SlotPath::of_slot(SlotId::new(input)?),
             })
         };

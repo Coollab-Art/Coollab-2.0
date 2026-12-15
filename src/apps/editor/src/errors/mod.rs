@@ -23,7 +23,7 @@ mod window;
 pub use widget::{highlight_nodes, show_error_body, show_location_link, take_highlighted_nodes};
 pub use window::{show_errors_menu, show_errors_window};
 
-use crate::document::{AssetId, Document, MappingId, NodeId};
+use crate::document::{AssetId, Document, MappingId, AuthoredId};
 use crate::node_graph::shown_nodes;
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_scenes::EntryLocation;
@@ -38,11 +38,11 @@ pub enum Location {
     /// Those using what is wrong: the image file missing. The UiNodes themselves, a hidden one
     /// included, which whoever shows them shows as its outermost owner
     /// ([`shown_nodes`]).
-    Nodes(Vec<NodeId>),
+    Nodes(Vec<AuthoredId>),
     ExportDialog,
     /// The few UiNodes that cost the preview the most, the costliest first: its links turn the
     /// performance badges on and show them, or halve the costliest's resolution.
-    CostliestNodes(Vec<NodeId>),
+    CostliestNodes(Vec<AuthoredId>),
     /// The preview a GPU crash paused: its link resumes it.
     PausedPreview,
 }
@@ -81,16 +81,16 @@ pub enum StatusKey {
     /// Two entries of one package share an id, which identifies neither.
     LibraryIds,
     /// A value set on one of the UiNode's inputs no longer fits it.
-    SlotValue(NodeId),
+    SlotValue(AuthoredId),
     /// The UiNode has no pins: its scene or its rule does not load, its rule does not compile in
     /// its particle scene's dimension, a pack's Inputs collide (`InterfaceState::Failed`).
-    Interface(NodeId),
+    Interface(AuthoredId),
     /// The defaults of the UiNode's inputs cannot be placed: one places the UiNode's own scene,
     /// or sets an input its function has not (`ui_graph::plan_owned_nodes`).
-    DefaultFunctions(NodeId),
+    DefaultFunctions(AuthoredId),
     /// The UiNode's scene loaded or compiled degraded: an ISF of an unsupported
     /// version read as V2, a pass reading a buffer no pass wrote yet.
-    SceneWarning(NodeId),
+    SceneWarning(AuthoredId),
     /// What the rules of the particle scene shown leave to defaults that
     /// may hide a mistake.
     ParticleHint(ParticleHint),
@@ -118,7 +118,7 @@ pub struct Report {
 
 impl Report {
     /// The UiNodes it points at; none for a report that points at no UiNode.
-    pub fn nodes(&self) -> &[NodeId] {
+    pub fn nodes(&self) -> &[AuthoredId] {
         match &self.location {
             Some(Location::Nodes(nodes)) => nodes,
             // Slow is no fault of the UiNode's: no badge on it.
@@ -336,7 +336,7 @@ impl Errors {
 
     /// The UiNodes of `document` an active status points at, as the canvas shows them
     /// ([`shown_nodes`]), with what is wrong there.
-    pub fn node_errors(&self, document: &Document) -> BTreeMap<NodeId, String> {
+    pub fn node_errors(&self, document: &Document) -> BTreeMap<AuthoredId, String> {
         self.statuses
             .iter()
             .flat_map(|(_, report)| {
@@ -511,7 +511,7 @@ mod tests {
     #[test]
     fn node_errors_come_from_active_statuses_only() {
         let mut errors = Errors::default();
-        let node = crate::document::NodeIdMinter::new().unwrap().mint();
+        let node = crate::document::AuthoredIdMinter::new().unwrap().mint();
         errors.report(user_error!("once"), Some(Location::Nodes(vec![node])));
         let document = Document::new();
         assert!(errors.node_errors(&document).is_empty());

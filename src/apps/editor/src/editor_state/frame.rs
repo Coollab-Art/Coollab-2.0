@@ -18,7 +18,7 @@ use crate::controllers_window::{show_controllers_window, show_view_menu, show_vi
 use crate::debug_options::{
     self, FAULT_AUDIO_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
 };
-use crate::document::NodeId;
+use crate::document::AuthoredId;
 use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
 use crate::frame_times::{
@@ -272,7 +272,7 @@ impl EditorState {
             .simulation()
             .map(Simulation::warnings)
             .unwrap_or_default();
-        let located: Vec<NodeId> = (warnings.iter())
+        let located: Vec<AuthoredId> = (warnings.iter())
             .filter_map(|warning| node_of(warning, &self.simulated_node_ids))
             .collect();
         let warning = Error::merged("the preview renders with warnings", warnings);

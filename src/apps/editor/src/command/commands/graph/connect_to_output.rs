@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{NodeId, WirePlug, output_id, output_ui_node_pin, output_ui_nodes};
+use crate::document::{AuthoredId, WirePlug, output_id, output_ui_node_pin, output_ui_nodes};
 use egui_noodle::{OutPin, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -18,7 +18,7 @@ use utils::{Error, OptionExt, Result, user_error};
 pub struct ConnectToOutput {
     /// The node to wire. Left out, the one node selected.
     #[serde(default)]
-    pub node: Option<NodeId>,
+    pub node: Option<AuthoredId>,
 }
 
 impl Command for ConnectToOutput {
@@ -59,8 +59,8 @@ impl StaticRisk for ConnectToOutput {
 /// selected; why it cannot run when there is none.
 fn wire_to_output(
     ctx: &CommandContext,
-    node: Option<NodeId>,
-) -> std::result::Result<Wire<NodeId>, Availability> {
+    node: Option<AuthoredId>,
+) -> std::result::Result<Wire<AuthoredId>, Availability> {
     let (node, kind) = available_node(ctx, node)?;
     if kind.as_output().is_some() {
         return Err(Availability::nothing_to_do(
@@ -92,7 +92,7 @@ fn wire_to_output(
     // the order the scene lists them.
     let picked = ctx.node_graph.picked_output_of(scene);
     outputs.sort_by_key(|output| Some(&output.id) != picked);
-    let candidates: Vec<Wire<NodeId>> = (outputs.iter())
+    let candidates: Vec<Wire<AuthoredId>> = (outputs.iter())
         .flat_map(|output| {
             interface.main_outputs().into_iter().map(|from| Wire {
                 from: OutPin {

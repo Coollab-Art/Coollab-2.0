@@ -19,7 +19,7 @@ use coollab_formats::{
     PlacedScene, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::NodeId;
+use runtime::AuthoredId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{SlotId, SlotType};
 use std::path::Path;
@@ -103,5 +103,5 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, counter), label, kind)
+    UiNode::new(AuthoredId::new(0, counter), label, kind)
 }

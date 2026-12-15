@@ -10,7 +10,7 @@ use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command_button::command_button_with;
 use crate::controller_widgets::{MappingContext, learn_mode_cell, show_mappings};
 use crate::document::{
-    Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, ValueAddress, input_id,
+    Document, EntryInProject, AuthoredId, Origin, SceneId, UiNode, UiNodeKind, ValueAddress, input_id,
     is_mappable,
 };
 use crate::editor_state::WidgetRenders;
@@ -36,7 +36,7 @@ use std::sync::Arc;
 pub(super) fn show_node(
     ui: &mut Ui,
     context: &InspectorContext,
-    id: NodeId,
+    id: AuthoredId,
     widget_renders: &mut WidgetRenders,
     errors: &mut Errors,
     commands: &mut CommandQueue,
@@ -215,7 +215,7 @@ impl<'a> InspectorContext<'a> {
 fn show_inputs(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, &UiNode),
+    (id, node): (AuthoredId, &UiNode),
     wired: &BTreeSet<InputId>,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
@@ -231,7 +231,7 @@ fn show_inputs(
 fn implementation_dropdown(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, &UiNode),
+    (id, node): (AuthoredId, &UiNode),
     call: &PlacedScene,
     commands: &mut CommandQueue,
 ) {
@@ -259,7 +259,7 @@ fn implementation_dropdown(
 fn placed_as_editor(
     ui: &mut Ui,
     document: &Document,
-    id: NodeId,
+    id: AuthoredId,
     call: &PlacedScene,
     commands: &mut CommandQueue,
 ) {
@@ -313,7 +313,7 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
 fn value_grid(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, &UiNode),
+    (id, node): (AuthoredId, &UiNode),
     wired: &BTreeSet<InputId>,
     hidden: &BTreeSet<SlotId>,
     commands: &mut CommandQueue,
@@ -429,7 +429,7 @@ fn value_grid(
 
 /// The button issuing `preview.trigger_event` on the input `slot` of `id`,
 /// greyed while the command can't run.
-fn trigger_button(ui: &mut Ui, id: NodeId, slot: &SlotId, commands: &mut CommandQueue) {
+fn trigger_button(ui: &mut Ui, id: AuthoredId, slot: &SlotId, commands: &mut CommandQueue) {
     let trigger = preview::TriggerEvent {
         node: id,
         slot: slot.clone(),
@@ -442,7 +442,7 @@ fn trigger_button(ui: &mut Ui, id: NodeId, slot: &SlotId, commands: &mut Command
 /// Each column of the Table into the population or the Table spawner `id` a
 /// rule writes over, and that rule: a column is where its attribute starts,
 /// never silently replaced.
-fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
+fn overridden_columns(ui: &mut Ui, document: &Document, id: AuthoredId) {
     let Some(scene) = document.scene_of(id) else {
         return;
     };
@@ -466,7 +466,7 @@ fn overridden_columns(ui: &mut Ui, document: &Document, id: NodeId) {
 fn filter_editor(
     ui: &mut Ui,
     document: &Document,
-    id: NodeId,
+    id: AuthoredId,
     node: &UiNode,
     commands: &mut CommandQueue,
 ) {
@@ -474,7 +474,7 @@ fn filter_editor(
         return;
     };
     let filter = node.filter();
-    let set_filter = |sources: Vec<NodeId>, condition: Option<String>| graph::SetFilter {
+    let set_filter = |sources: Vec<AuthoredId>, condition: Option<String>| graph::SetFilter {
         node: id,
         sources,
         condition,
@@ -544,7 +544,7 @@ fn hertz(rate_hz: f64) -> String {
 /// `graph.set_expression`.
 fn expression_editor(
     ui: &mut Ui,
-    id: NodeId,
+    id: AuthoredId,
     expression: &ExpressionDeclaration,
     commands: &mut CommandQueue,
 ) {
@@ -584,7 +584,7 @@ fn expression_editor(
 /// The label of an Input, Output or Value UiNode, renamed with
 /// `graph.set_label` once the field loses the keyboard: each keystroke
 /// would rename the scene's input, and recompile.
-fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueue) {
+fn label_editor(ui: &mut Ui, id: AuthoredId, label: &str, commands: &mut CommandQueue) {
     let (_, committed) = ui
         .horizontal(|ui| {
             ui.label("Label");
@@ -612,7 +612,7 @@ const ARGUMENT_HINT: &str = "An argument of the function a wire passes this node
 fn show_picks(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, &UiNode),
+    (id, node): (AuthoredId, &UiNode),
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> usize {
@@ -662,7 +662,7 @@ const MAX_NESTED_DEPTH: usize = 8;
 fn nested_inspector(
     ui: &mut Ui,
     context: &InspectorContext,
-    (owner, slot): (NodeId, &SlotId),
+    (owner, slot): (AuthoredId, &SlotId),
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) {
@@ -695,7 +695,7 @@ fn nested_inspector(
 pub(super) fn owned_inspector(
     ui: &mut Ui,
     context: &InspectorContext,
-    owned: NodeId,
+    owned: AuthoredId,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
     above: impl FnOnce(&mut Ui, &mut CommandQueue),
@@ -733,7 +733,7 @@ pub(super) fn owned_inspector(
 fn collapse_row(
     ui: &mut Ui,
     document: &Document,
-    (id, slot): (NodeId, &SlotId),
+    (id, slot): (AuthoredId, &SlotId),
     label: &str,
     commands: &mut CommandQueue,
 ) {
@@ -786,7 +786,7 @@ fn pick_dropdown(
     ui: &mut Ui,
     document: &Document,
     library: &SceneLibrary,
-    id: NodeId,
+    id: AuthoredId,
     pick: Pick,
     fitting: impl FnOnce() -> FittingScenes,
 ) -> Option<SceneToRun> {

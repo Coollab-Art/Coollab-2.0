@@ -239,7 +239,7 @@ fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
     UiNode {
         input_default: None,
         instance_label: instance_label.into(),
-        id: NodeId::new(0, utils::stable_hash(instance_label)),
+        id: AuthoredId::new(0, utils::stable_hash(instance_label)),
         kind,
         update_rate: UpdateRate::EveryFrame,
         split_inputs: BTreeSet::new(),
@@ -359,13 +359,13 @@ fn two_placements_of_the_same_scene_compile() {
 }
 
 /// The UiNodes whose unwired inputs `executable` reads, by input.
-fn unwired_inputs_read(executable: &Executable) -> Vec<(NodeId, String)> {
+fn unwired_inputs_read(executable: &Executable) -> Vec<(AuthoredId, String)> {
     executable
         .stored_reads()
         .unwrap()
         .into_iter()
         .filter_map(|read| match &read.key {
-            ValueKey::UnwiredNodeInput { scene, node, slot } => {
+            ValueKey::AuthoredValue { scene, of: node, slot } => {
                 assert_eq!(*scene, GRAPH_ID);
                 Some((*node, slot.to_string()))
             }
@@ -381,7 +381,7 @@ fn unwired_inputs_read(executable: &Executable) -> Vec<(NodeId, String)> {
 fn two_placements_sharing_a_label_keep_separate_unwired_values() {
     let first = ui_node(GENERATOR_ID, "same");
     let mut second = ui_node(GENERATOR_ID, "same");
-    second.id = NodeId::new(1, 1);
+    second.id = AuthoredId::new(1, 1);
     let previewed = Previewed {
         graph: UiGraph::new(
             GRAPH_ID,
@@ -523,7 +523,7 @@ fn a_scene_that_does_not_compile_points_at_its_node() {
         shown: UiNodeIndex(0),
     };
     let error = compile_against(&previewed, &scenes()).unwrap_err();
-    assert_eq!(error.find::<NodeId>(), Some(&previewed.graph.nodes[1].id));
+    assert_eq!(error.find::<AuthoredId>(), Some(&previewed.graph.nodes[1].id));
 }
 
 /// A scene that compiles degraded warns on the UiNode placing it.
@@ -541,7 +541,7 @@ fn a_scene_s_warning_points_at_its_node() {
     let [warning] = warnings.as_slice() else {
         panic!("expected one warning, got {warnings:?}");
     };
-    assert_eq!(warning.find::<NodeId>(), Some(&previewed.graph.nodes[0].id));
+    assert_eq!(warning.find::<AuthoredId>(), Some(&previewed.graph.nodes[0].id));
 }
 
 #[test]

@@ -66,7 +66,7 @@ pub(super) use wires::{
 };
 
 use super::{
-    AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, NodeId, Origin,
+    AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, AuthoredId, Origin,
     Person, PinAddress, PortableScene, SceneId,
 };
 use compiler::particles::Dimension;
@@ -169,11 +169,11 @@ pub(super) struct StoredGraph {
     pub order: f64,
     /// The user's trade of the whole scene's image for speed (`UiGraph::resolution_scale`).
     pub resolution_scale: ResolutionScale,
-    pub nodes: BTreeMap<NodeId, serde_json::Value>,
+    pub nodes: BTreeMap<AuthoredId, serde_json::Value>,
     /// Those whose UiNodes are gone included, for the caller to leave out.
-    pub wires: BTreeSet<Wire<NodeId>>,
+    pub wires: BTreeSet<Wire<AuthoredId>>,
     /// The conversion chosen on each wire that has one, by its input.
-    pub conversions: BTreeMap<InPin<NodeId>, Conversion>,
+    pub conversions: BTreeMap<InPin<AuthoredId>, Conversion>,
 }
 
 /// A scene's fields, as the Loro map holds them: what its creation writes,
@@ -716,7 +716,7 @@ mod tests {
             AuthoredSceneSpec::Graph,
         )
         .unwrap();
-        let node_id = "1:1".parse::<NodeId>().unwrap();
+        let node_id = "1:1".parse::<AuthoredId>().unwrap();
         let kind = UiNodeKind::Scene(PlacedScene::new(SceneId::from_raw(2)));
         insert_node(&doc, id, node_id, &kind, Pos2::ZERO).unwrap();
         scene(&doc, id).unwrap().delete(RESOLUTION_SCALE).unwrap();

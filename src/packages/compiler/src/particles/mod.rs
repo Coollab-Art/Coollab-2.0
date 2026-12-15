@@ -32,7 +32,7 @@ mod taint;
 mod tests;
 
 #[cfg(test)]
-use runtime::{NodeId, UiNodePath};
+use runtime::{AuthoredId, UiNodePath};
 
 pub use derived::{Derived, SizePart};
 pub use filter::{ParticleFilter, is_filtered};
@@ -313,10 +313,10 @@ fn constant_count(graph: &mut HirGraph, value: i64) -> OutputPin<DtyCount> {
     graph.add_node(count)
 }
 
-/// The path of the UiNode `NodeId::new(site, counter)` of the scene compiled.
+/// The path of the UiNode `AuthoredId::new(site, counter)` of the scene compiled.
 #[cfg(test)]
 pub(crate) fn ui_node_path(site: u64, counter: u64) -> UiNodePath {
-    UiNodePath::of_ui_node(NodeId::new(site, counter))
+    UiNodePath::of_ui_node(AuthoredId::new(site, counter))
 }
 
 /// A Length input `radius`, as a Brick declares it: the radius of a neighbour rule reading its

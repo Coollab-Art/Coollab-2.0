@@ -7,7 +7,7 @@
 //! (`257-Authored Tables in the Document.md`).
 
 use crate::prelude::*;
-use crate::{NodeId, SceneId};
+use crate::{AuthoredId, SceneId};
 use slots::SlotPath;
 use std::collections::BTreeMap;
 
@@ -20,8 +20,8 @@ utils::hex_id!(
 impl TableId {
     /// The table the UiNode `node` of the authored scene `scene` holds of
     /// its input `slot` while nothing is wired into it, as
-    /// `ValueKey::UnwiredNodeInput` keys its value.
-    pub fn of_unwired_input(scene: SceneId, node: NodeId, slot: &SlotPath) -> Self {
+    /// `ValueKey::AuthoredValue` keys its value.
+    pub fn of_unwired_input(scene: SceneId, node: AuthoredId, slot: &SlotPath) -> Self {
         Self::from_raw(utils::stable_hash(&format!("{scene} {node} {slot}")))
     }
 }

@@ -12,7 +12,7 @@ use compiler::particles::{
     HirParticleSystem, Mode, ParticleRuleInstance, ParticleSources, SpawnSource, Writer,
     drive_toggle_id,
 };
-use runtime::{NodeId, UiNodePath};
+use runtime::{AuthoredId, UiNodePath};
 use slots::prelude::{BoolValue, Value};
 use slots::{ElementRole, SimulationRole};
 use std::collections::BTreeSet;
@@ -22,9 +22,9 @@ use utils::{Error, user_error};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TurnOff {
     /// The rule UiNode's `drive_<role>` toggle.
-    Drive { node: NodeId, role: ElementRole },
+    Drive { node: AuthoredId, role: ElementRole },
     /// The rule, population or Table spawner UiNode, kept with its wiring.
-    Disable(NodeId),
+    Disable(AuthoredId),
 }
 
 /// What resolves the conflicts of the particle scene `ui_graph`, in order,
@@ -39,7 +39,7 @@ pub enum TurnOff {
 /// the session that minted it first, but the same answer every time.
 pub fn resolve_particle_conflicts(
     parts: ParticleSceneParts,
-    winners: &BTreeSet<NodeId>,
+    winners: &BTreeSet<AuthoredId>,
 ) -> Vec<TurnOff> {
     let mut graph = parts.ui_graph.clone();
     let mut turned_off = Vec::new();
@@ -82,13 +82,13 @@ pub fn turn_off_in(graph: &mut UiGraph, turn_off: &TurnOff) {
 /// None while its system does not plan, which its compile reports. A Table
 /// or a rule inside a pack is reported as the pack; an override within one
 /// pack is left to the pack's own scene.
-pub fn overridden_columns(parts: ParticleSceneParts) -> Vec<ColumnOverride<NodeId>> {
+pub fn overridden_columns(parts: ParticleSceneParts) -> Vec<ColumnOverride<AuthoredId>> {
     ParticleSystemUiNodes::of(parts).overridden_columns()
 }
 
 impl ParticleSystemUiNodes<'_> {
     /// [`overridden_columns`], of its scene.
-    pub(crate) fn overridden_columns(&self) -> Vec<ColumnOverride<NodeId>> {
+    pub(crate) fn overridden_columns(&self) -> Vec<ColumnOverride<AuthoredId>> {
         let sources = self.declared_sources();
         (HirParticleSystem::overridden_columns(self.parts.settings.dimension, &sources)
             .unwrap_or_default())
@@ -197,7 +197,7 @@ fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
 
 /// The conflicts of `parts`' system between its UiNodes, a pack's rules
 /// read as the pack: one within a pack is its own scene's to resolve.
-fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict<NodeId>> {
+fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict<AuthoredId>> {
     let system_nodes = ParticleSystemUiNodes::of(parts);
     (HirParticleSystem::conflicts(parts.settings.dimension, &system_nodes.declared_sources())
         .unwrap_or_default())
@@ -208,7 +208,7 @@ fn conflicts_of(parts: ParticleSceneParts) -> Vec<Conflict<NodeId>> {
 
 /// What turning off resolves `conflict`, `winners` winning; `None` when
 /// nothing can.
-fn loser(conflict: &Conflict<NodeId>, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
+fn loser(conflict: &Conflict<AuthoredId>, winners: &BTreeSet<AuthoredId>) -> Option<TurnOff> {
     match conflict {
         Conflict::TwoPopulations(populations) => {
             let kept = kept(populations, winners)?;
@@ -235,7 +235,7 @@ fn loser(conflict: &Conflict<NodeId>, winners: &BTreeSet<NodeId>) -> Option<Turn
             let role = attribute.driven_by()?;
             // Rules only: a population's column is a starting value, no Set. Each named once
             // (`conflict_as_ui_nodes`).
-            let rules: Vec<NodeId> = (writers.iter())
+            let rules: Vec<AuthoredId> = (writers.iter())
                 .filter_map(|writer| match writer {
                     Writer::Rule(id, _) => Some(*id),
                     Writer::Column(..) => None,
@@ -251,7 +251,7 @@ fn loser(conflict: &Conflict<NodeId>, winners: &BTreeSet<NodeId>) -> Option<Turn
 
 /// Which of `candidates` wins: the highest id among the winners, or among
 /// them all when none is.
-fn kept(candidates: &[NodeId], winners: &BTreeSet<NodeId>) -> Option<NodeId> {
+fn kept(candidates: &[AuthoredId], winners: &BTreeSet<AuthoredId>) -> Option<AuthoredId> {
     let winning = candidates.iter().filter(|id| winners.contains(id)).max();
     winning.or_else(|| candidates.iter().max()).copied()
 }
@@ -364,8 +364,8 @@ fn init() -> f32 { return 3.4028235e38; }
         UiGraph::of_kinds(SceneId::from_raw(10), kinds)
     }
 
-    fn id(counter: u64) -> NodeId {
-        NodeId::new(0, counter)
+    fn id(counter: u64) -> AuthoredId {
+        AuthoredId::new(0, counter)
     }
 
     fn resolve(ui_graph: &UiGraph, winners: &[u64]) -> Vec<TurnOff> {

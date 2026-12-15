@@ -16,14 +16,14 @@ pub use set_band_span::SetBandSpan;
 
 use super::graph::{available_node, edit_kind};
 use crate::command::{Availability, CommandContext};
-use crate::document::{NodeId, UiNodeKind};
+use crate::document::{AuthoredId, UiNodeKind};
 use coollab_formats::{AudioBand, AudioBands, BandId};
 use utils::{Result, internal_error};
 
 /// The bands of the Audio Levels UiNode `node`; unavailable for a UiNode gone or of another kind.
 fn available_bands<'a>(
     ctx: &'a CommandContext,
-    node: NodeId,
+    node: AuthoredId,
 ) -> std::result::Result<&'a AudioBands, Availability> {
     let (id, kind) = available_node(ctx, Some(node))?;
     let UiNodeKind::AudioLevels(bands) = kind else {
@@ -35,7 +35,7 @@ fn available_bands<'a>(
 }
 
 /// Available while `node` is an Audio Levels UiNode.
-fn require_audio_levels(ctx: &CommandContext, node: NodeId) -> Availability {
+fn require_audio_levels(ctx: &CommandContext, node: AuthoredId) -> Availability {
     available_bands(ctx, node)
         .err()
         .unwrap_or(Availability::Available)
@@ -44,7 +44,7 @@ fn require_audio_levels(ctx: &CommandContext, node: NodeId) -> Availability {
 /// The band `band` of the Audio Levels UiNode `node`; unavailable for a band it does not hold.
 fn available_band<'a>(
     ctx: &'a CommandContext,
-    node: NodeId,
+    node: AuthoredId,
     band: BandId,
 ) -> std::result::Result<&'a AudioBand, Availability> {
     (available_bands(ctx, node)?.band(band))
@@ -52,7 +52,7 @@ fn available_band<'a>(
 }
 
 /// Available while `node` is an Audio Levels UiNode holding the band `band`.
-fn require_band(ctx: &CommandContext, node: NodeId, band: BandId) -> Availability {
+fn require_band(ctx: &CommandContext, node: AuthoredId, band: BandId) -> Availability {
     available_band(ctx, node, band)
         .err()
         .unwrap_or(Availability::Available)
@@ -61,7 +61,7 @@ fn require_band(ctx: &CommandContext, node: NodeId, band: BandId) -> Availabilit
 /// Sets the bands of the Audio Levels UiNode `node` to what `edit` makes of them.
 fn edit_bands(
     ctx: &mut CommandContext,
-    node: NodeId,
+    node: AuthoredId,
     what: &str,
     edit: impl FnOnce(&AudioBands) -> Result<AudioBands>,
 ) -> Result<()> {

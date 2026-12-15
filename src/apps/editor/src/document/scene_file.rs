@@ -6,7 +6,7 @@
 //! UiNode fresh ids, so the same ones can be added twice.
 
 use super::{
-    Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, PinAddress,
+    Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, AuthoredId, Origin, PinAddress,
     PortableScene, QualityTrade, SceneId, UiNodeKind,
 };
 use compiler::particles::ParticleFilter;
@@ -59,7 +59,7 @@ pub struct PortableNodes {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortableWire {
-    pub wire: Wire<NodeId>,
+    pub wire: Wire<AuthoredId>,
     pub conversion: Option<Conversion>,
 }
 
@@ -87,7 +87,7 @@ pub struct PortableAsset {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortableNode {
-    pub id: NodeId,
+    pub id: AuthoredId,
     pub kind: UiNodeKind,
     pub pos: Pos2,
     #[serde(rename = "pin_values")]
@@ -97,7 +97,7 @@ pub struct PortableNode {
     pub tables: BTreeMap<SlotPath, AuthoredTable>,
     pub enabled: bool,
     /// Its sources by the ids of the UiNodes beside it, which a paste maps to their copies.
-    pub filter: ParticleFilter<NodeId>,
+    pub filter: ParticleFilter<AuthoredId>,
     /// What placed it beside the others (`ui_graph::UiNode::owner`): the input it feeds, or the
     /// wire it is routed through, which a paste maps to its copy's.
     pub owner: Option<Owner>,
@@ -118,7 +118,7 @@ impl SceneFile {
                 "exporting scene {scene}, which is not an authored scene"
             ));
         };
-        let nodes: BTreeSet<NodeId> = graph.graph.nodes().map(|(id, _)| id).collect();
+        let nodes: BTreeSet<AuthoredId> = graph.graph.nodes().map(|(id, _)| id).collect();
         Ok(Self {
             name: projected.name.clone(),
             spec,
@@ -132,7 +132,7 @@ impl SceneFile {
 impl PortableNodes {
     /// The UiNodes `nodes` of `document` - those still in it - and those they own, with the wires
     /// between them, hidden ones included. The files they use are in the project at `folder`.
-    pub fn of(document: &Document, nodes: &BTreeSet<NodeId>, folder: Option<&Path>) -> Self {
+    pub fn of(document: &Document, nodes: &BTreeSet<AuthoredId>, folder: Option<&Path>) -> Self {
         let mut nodes = nodes.clone();
         for node in nodes.clone() {
             nodes.extend(document.owned_descendants(node));

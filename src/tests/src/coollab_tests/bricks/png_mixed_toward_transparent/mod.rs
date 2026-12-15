@@ -38,9 +38,9 @@ pub fn test() -> Result<Project> {
             Value::Color(ColorValue::TRANSPARENT),
         ),
         (
-            ValueKey::UnwiredNodeInput {
+            ValueKey::AuthoredValue {
                 scene: ROOT,
-                node: mix.id,
+                of: mix.id,
                 slot: SlotPath::of_slot(SlotId::new("t")?),
             },
             Value::Percentage(PercentageValue(0.25)),

@@ -19,7 +19,7 @@ use coollab_formats::{
     RuleCall, RuleId, UiNodeKind,
 };
 use glam::DVec2;
-use runtime::{NodeId, ValueKey};
+use runtime::{AuthoredId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
@@ -33,7 +33,7 @@ const INIT_COLOR: RuleId = RuleId::from_raw(3);
 const GRAVITY: RuleId = RuleId::from_raw(4);
 
 pub fn test() -> Result<Project> {
-    let (left, right) = (NodeId::new(0, 1), NodeId::new(0, 2));
+    let (left, right) = (AuthoredId::new(0, 1), AuthoredId::new(0, 2));
     let colour_of = |counter, label, source| UiNode {
         filter: ParticleFilter {
             sources: vec![source],
@@ -56,11 +56,11 @@ pub fn test() -> Result<Project> {
         (pin_key(left, "origin")?, vector(-0.6, -0.8)),
         (pin_key(right, "origin")?, vector(0.6, -0.8)),
         (
-            pin_key(NodeId::new(0, 3), "color")?,
+            pin_key(AuthoredId::new(0, 3), "color")?,
             Value::Color(ColorValue::new(1.0, 0.1, 0.1, 1.0)),
         ),
         (
-            pin_key(NodeId::new(0, 4), "color")?,
+            pin_key(AuthoredId::new(0, 4), "color")?,
             Value::Color(ColorValue::new(0.1, 0.9, 1.0, 1.0)),
         ),
     ];
@@ -150,10 +150,10 @@ fn beside_the_test(file: &str) -> PathBuf {
 
 /// What the value set on the pin `input` of the UiNode `node` of the particle scene, left
 /// unwired, is kept under.
-fn pin_key(node: NodeId, input: &str) -> Result<ValueKey> {
-    Ok(ValueKey::UnwiredNodeInput {
+fn pin_key(node: AuthoredId, input: &str) -> Result<ValueKey> {
+    Ok(ValueKey::AuthoredValue {
         scene: PARTICLES,
-        node,
+        of: node,
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }
@@ -167,5 +167,5 @@ fn rule(entry: RuleId) -> UiNodeKind {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, counter), label, kind)
+    UiNode::new(AuthoredId::new(0, counter), label, kind)
 }

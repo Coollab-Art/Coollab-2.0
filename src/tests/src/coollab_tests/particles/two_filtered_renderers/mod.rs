@@ -20,7 +20,7 @@ use coollab_formats::{
     RuleCall, RuleId, UiNodeKind,
 };
 use glam::DVec2;
-use runtime::{NodeId, ValueKey};
+use runtime::{AuthoredId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{NumberValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
@@ -147,13 +147,13 @@ fn beside_the_test(file: &str) -> PathBuf {
 /// What the value set on the pin `input` of the UiNode `counter` of the particle scene, left
 /// unwired, is kept under.
 fn pin_key(counter: u64, input: &str) -> Result<ValueKey> {
-    Ok(ValueKey::UnwiredNodeInput {
+    Ok(ValueKey::AuthoredValue {
         scene: PARTICLES,
-        node: NodeId::new(0, counter),
+        of: AuthoredId::new(0, counter),
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(NodeId::new(0, counter), label, kind)
+    UiNode::new(AuthoredId::new(0, counter), label, kind)
 }

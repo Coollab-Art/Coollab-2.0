@@ -9,7 +9,7 @@ mod fitting;
 pub use fitting::{FittingScene, implementations};
 
 use crate::command::commands::{Placing, SceneToRun};
-use crate::document::{Document, NodeId, Placements, SceneId};
+use crate::document::{Document, AuthoredId, Placements, SceneId};
 use coollab_formats::{
     AuthoredSceneKind, EntryToPlace, PlacementTarget, UiNodeKind, intrinsic_ui_node_entries,
 };
@@ -95,7 +95,7 @@ pub enum PlaceAt {
     /// In the middle of `wire`, the UiNodes on either side sliding apart.
     IntoWire {
         #[schemars(with = "crate::command::schema::Wire")]
-        wire: Wire<NodeId>,
+        wire: Wire<AuthoredId>,
         /// Graph space: the `+` clicked on the wire.
         #[schemars(with = "crate::command::schema::Xy")]
         center: Pos2,
@@ -145,7 +145,7 @@ pub enum WireToFit {
     /// Dropped in empty space: the entry lands on its loose end.
     Dangling(DanglingWire),
     /// The entry goes between its two ends, centred on the `+` clicked.
-    Between(#[schemars(with = "crate::command::schema::Wire")] Wire<NodeId>),
+    Between(#[schemars(with = "crate::command::schema::Wire")] Wire<AuthoredId>),
 }
 
 /// A wire dropped in empty space, waiting for a UiNode to land on its loose end.
@@ -155,14 +155,14 @@ pub enum WireToFit {
 pub enum DanglingWire {
     /// Dragged from an output pin: it feeds one of the new UiNode's main
     /// inputs.
-    FromOutput(#[schemars(with = "crate::command::schema::OutPin")] OutPin<NodeId>),
+    FromOutput(#[schemars(with = "crate::command::schema::OutPin")] OutPin<AuthoredId>),
     /// Dragged from an input pin: the new UiNode's main output feeds it.
-    ToInput(#[schemars(with = "crate::command::schema::InPin")] InPin<NodeId>),
+    ToInput(#[schemars(with = "crate::command::schema::InPin")] InPin<AuthoredId>),
 }
 
 impl DanglingWire {
     /// The UiNode it hangs from.
-    pub fn node(&self) -> NodeId {
+    pub fn node(&self) -> AuthoredId {
         match self {
             DanglingWire::FromOutput(pin) => pin.node,
             DanglingWire::ToInput(pin) => pin.node,
@@ -256,7 +256,7 @@ fn inputs_accepting(
     document: &Document,
     interface: &Interface,
     placed_in: Option<Dimension>,
-    from: OutPin<NodeId>,
+    from: OutPin<AuthoredId>,
 ) -> Result<(Vec<SlotId>, Taken)> {
     let mut first_refusal = None;
     let mut accepting = Vec::new();
@@ -294,8 +294,8 @@ fn output_plugging(
     document: &Document,
     interface: &Interface,
     placed_in: Option<Dimension>,
-    fed: Option<(&SlotId, OutPin<NodeId>)>,
-    to: InPin<NodeId>,
+    fed: Option<(&SlotId, OutPin<AuthoredId>)>,
+    to: InPin<AuthoredId>,
 ) -> Result<SlotId> {
     let fed = fed.and_then(|(input, from)| Some((input, document.output_arriving(from)?)));
     let binding = interface.binding(placed_in, |slot| match fed.as_ref() {

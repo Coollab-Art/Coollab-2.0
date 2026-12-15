@@ -5,7 +5,7 @@
 //! Tables of a population or a Table spawner its rules override, and the
 //! hints about what their rules leave to defaults.
 
-use super::{Document, Edit, EntryInProject, NodeId, Origin, SceneId, input_id};
+use super::{Document, Edit, EntryInProject, AuthoredId, Origin, SceneId, input_id};
 use compiler::particles::{ParticleFilter, RuleDeclaration, drive_toggle_id};
 use coollab_formats::ui_graph::{
     self, ColumnOverride, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff, UiGraph,
@@ -29,7 +29,7 @@ use utils::Result;
 /// way of making a change can skip it.
 #[derive(Default)]
 pub struct ParticleChanges {
-    winners: BTreeSet<NodeId>,
+    winners: BTreeSet<AuthoredId>,
     scenes: BTreeSet<SceneId>,
     /// An edit of what a particle scene may place - a table's columns, a
     /// copy replaced, a scene removed - which reaches its particle scenes
@@ -63,8 +63,8 @@ const IMAGINED_RULE: RuleId = RuleId::from_raw(u64::MAX);
 
 /// The id of a UiNode no document holds: one a check or a menu imagines
 /// placed.
-pub fn imagined_node() -> NodeId {
-    NodeId::new(u64::MAX, u64::MAX)
+pub fn imagined_node() -> AuthoredId {
+    AuthoredId::new(u64::MAX, u64::MAX)
 }
 
 impl Document {
@@ -72,7 +72,7 @@ impl Document {
     /// particle scenes' systems. Read before the edit is made: a UiNode it
     /// removes is in no scene after.
     pub fn note_particle_change(&self, edit: &Edit, changes: &mut ParticleChanges) {
-        let scene_of = |node: NodeId| self.scene_of(node);
+        let scene_of = |node: AuthoredId| self.scene_of(node);
         match edit {
             Edit::AddNode {
                 id, scene, kind, ..
@@ -159,7 +159,7 @@ impl Document {
     /// is the most recent change: the Rule UiNodes placing it win; without any, every particle
     /// scene may conflict anew.
     pub(super) fn note_rule_changed(&self, entry: SceneId, changes: &mut ParticleChanges) {
-        let rules: Vec<NodeId> = (self.nodes_placing(&[entry]).into_iter())
+        let rules: Vec<AuthoredId> = (self.nodes_placing(&[entry]).into_iter())
             .filter(|node| {
                 (self.node(*node))
                     .is_some_and(|node| matches!(node.payload.kind(), UiNodeKind::Rule(_)))
@@ -299,7 +299,7 @@ impl Document {
     /// The columns of the Tables of the population and the Table spawners
     /// the rules of the particle scene `scene` write over; none for a scene
     /// of another kind, or one that does not load.
-    pub fn overridden_columns(&self, scene: SceneId) -> Vec<ColumnOverride<NodeId>> {
+    pub fn overridden_columns(&self, scene: SceneId) -> Vec<ColumnOverride<AuthoredId>> {
         (self.entries().particle_scenes.get(&scene))
             .map(|particles| particles.overridden_columns().to_vec())
             .unwrap_or_default()
@@ -325,7 +325,7 @@ impl Document {
     /// each with its label: its Tables of particles, its spawner rules and
     /// its packs holding any. None for a scene of another kind, or one that
     /// does not load.
-    pub fn particle_sources(&self, scene: SceneId) -> Vec<(NodeId, String)> {
+    pub fn particle_sources(&self, scene: SceneId) -> Vec<(AuthoredId, String)> {
         let Some(particles) = self.entries().particle_scenes.get(&scene) else {
             return Vec::new();
         };
@@ -336,7 +336,7 @@ impl Document {
 
     /// Whether the UiNode `id` takes a filter: a rule spawning nothing, a
     /// pack, or a renderer, of a particle scene.
-    pub fn takes_a_filter(&self, id: NodeId) -> bool {
+    pub fn takes_a_filter(&self, id: AuthoredId) -> bool {
         (self.node(id)).is_some_and(|node| node.payload.particle_role().takes_a_filter())
     }
 
@@ -373,7 +373,7 @@ impl Document {
     }
 
     /// The label of `node`, or its id once it is gone.
-    pub fn label_of(&self, node: NodeId) -> String {
+    pub fn label_of(&self, node: AuthoredId) -> String {
         self.node(node).map_or_else(
             || node.to_string(),
             |node| node.payload.instance_label().to_owned(),
@@ -411,11 +411,11 @@ impl TranslatedParticleScene {
         }
     }
 
-    fn resolve(&self, document: &Document, winners: &BTreeSet<NodeId>) -> Vec<TurnOff> {
+    fn resolve(&self, document: &Document, winners: &BTreeSet<AuthoredId>) -> Vec<TurnOff> {
         resolve_particle_conflicts(self.parts(document), winners)
     }
 
-    fn overridden_columns(&self, document: &Document) -> Vec<ColumnOverride<NodeId>> {
+    fn overridden_columns(&self, document: &Document) -> Vec<ColumnOverride<AuthoredId>> {
         overridden_columns(self.parts(document))
     }
 }

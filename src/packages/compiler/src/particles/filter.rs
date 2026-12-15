@@ -36,7 +36,7 @@ const WRITE_A_CONDITION: &str = "write a WGSL boolean expression over the partic
 
 /// Which particles pass: those of one of its `sources`, and for which its `condition` holds. The
 /// default lets every particle pass. Its sources are its system's members, or as a UiNode authors
-/// it, UiNodes of its scene (`ParticleFilter<NodeId>`).
+/// it, UiNodes of its scene (`ParticleFilter<AuthoredId>`).
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct ParticleFilter<Source = UiNodePath> {
     /// The spawn sources whose particles pass, by the UiNode placing each; empty for every

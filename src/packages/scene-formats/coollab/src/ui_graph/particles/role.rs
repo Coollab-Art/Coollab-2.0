@@ -3,7 +3,7 @@ use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
 use crate::ui_graph::place::is_wired;
 use crate::ui_graph::{UiGraph, UiNodeIndex};
 use crate::{PlacedAs, RuleId, TableUse, UiNodeKind};
-use runtime::NodeId;
+use runtime::AuthoredId;
 use scene_format::{InterfaceState, Scenes};
 use slots::{Archetype, ArchetypePart, InputSlot, Interface, SlotId, SlotType};
 use utils::{Error, user_error};
@@ -215,7 +215,7 @@ pub fn rendered_table_input(interface: &Interface) -> Option<&InputSlot> {
 /// The UiNodes of the particle scene `parts` a filter may name as its sources
 /// (`ParticleFilter::sources`), enabled or not: its Tables of particles, its
 /// spawner rules, and its packs holding any, each one source.
-pub(crate) fn particle_sources(parts: ParticleSceneParts) -> Vec<NodeId> {
+pub(crate) fn particle_sources(parts: ParticleSceneParts) -> Vec<AuthoredId> {
     (parts.ui_graph.nodes.iter())
         .filter(|node| parts.role_of(&node.kind).is_source())
         .map(|node| node.id)
