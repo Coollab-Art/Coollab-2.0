@@ -7,13 +7,14 @@
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{
-    AssetId, AuthoredIdMinter, Dependencies, Edit, NodeId, ProjectedPlug, SceneId, UiNode,
+    AssetId, AuthoredIdMinter, Dependencies, DerivedPins, Edit, NodeId, ProjectedNode,
+    ProjectedPlug, SceneId, UiNode,
 };
 use compiler::ModulePath;
 use coollab_formats::{AuthoredSceneKind, GraphTemplate, ParticleSceneSettings, UiNodeKind};
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary, VersionsBefore};
 use egui::Pos2;
-use egui_noodle::{Graph, InPin, Wire};
+use egui_noodle::{Graph, IdInUse, InPin, Node, Wire};
 use scene_format::{EntryMetadata, FileOnDisk, read_sidecar_of};
 use serde::{Deserialize, Serialize};
 use slots::{Conversion, Interface, ResolutionScale};
@@ -21,7 +22,7 @@ use slots::{DefaultFunction, LibraryEntryId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use table::AuthoredTable;
-use utils::Result;
+use utils::{Result, internal_error};
 
 /// An entry as the project holds it; an authored scene's graph as the
 /// canvas shows it by default.
@@ -125,6 +126,9 @@ pub struct GraphSource {
     /// The user's trade of the whole scene's image for speed (`UiGraph::resolution_scale`).
     pub(super) resolution_scale: ResolutionScale,
     pub(super) graph: Graph<UiNode, NodeId>,
+    /// What the projection derives of each UiNode of `graph`, those nested in an input included:
+    /// one per UiNode, added and removed with it.
+    pub(super) derived: BTreeMap<NodeId, DerivedPins>,
     /// Every wire the document holds in the scene, those the graph hides
     /// included - into an input its UiNode no longer declares - so they come
     /// back with their input.
@@ -335,6 +339,7 @@ impl GraphSource {
             order,
             resolution_scale,
             graph: Graph::new(),
+            derived: BTreeMap::new(),
             stored_wires: BTreeSet::new(),
             conversions: BTreeMap::new(),
             plugs: BTreeMap::new(),
@@ -368,6 +373,48 @@ impl GraphSource {
     /// Read-only. Every change goes through an [`super::Edit`].
     pub fn graph(&self) -> &Graph<UiNode, NodeId> {
         &self.graph
+    }
+
+    /// What the projection derives of the UiNode `id`.
+    pub fn derived(&self, id: NodeId) -> Option<&DerivedPins> {
+        self.derived.get(&id)
+    }
+
+    /// The UiNode `id`, with what the projection derives of it.
+    pub fn node(&self, id: NodeId) -> Option<Node<ProjectedNode<'_>>> {
+        let node = self.graph.node(id)?;
+        Some(Node {
+            pos: node.pos,
+            payload: ProjectedNode {
+                node: &node.payload,
+                derived: self.derived.get(&id)?,
+            },
+        })
+    }
+
+    /// Every UiNode, with what the projection derives of it.
+    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, Node<ProjectedNode<'_>>)> {
+        (self.graph.nodes()).filter_map(|(id, _)| Some((id, self.node(id)?)))
+    }
+
+    /// Adds the UiNode `id`, with what the projection derives of it, at `pos`.
+    pub(super) fn add_node(
+        &mut self,
+        id: NodeId,
+        (node, derived): (UiNode, DerivedPins),
+        pos: Pos2,
+    ) -> Result<()> {
+        self.graph
+            .add_node(id, node, pos)
+            .map_err(|IdInUse(id)| internal_error!("node {id} was projected twice"))?;
+        self.derived.insert(id, derived);
+        Ok(())
+    }
+
+    /// Removes the UiNode `id`, and what the projection derives of it.
+    pub(super) fn remove_node(&mut self, id: NodeId) {
+        self.graph.remove_node(id);
+        self.derived.remove(&id);
     }
 
     pub fn resolution_scale(&self) -> ResolutionScale {

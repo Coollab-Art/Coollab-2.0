@@ -194,7 +194,7 @@ impl Document {
 
     /// [`Self::entries_used_by`] `node`, without the UiNodes it owns.
     fn entries_used_by_itself(&self, node: NodeId) -> BTreeSet<SceneId> {
-        let Some(placed) = self.node(node).map(|node| &node.payload) else {
+        let Some(placed) = self.node(node).map(|node| node.payload) else {
             return BTreeSet::new();
         };
         let inputs = (placed.interface().into_iter()).flat_map(|interface| interface.inputs.iter());

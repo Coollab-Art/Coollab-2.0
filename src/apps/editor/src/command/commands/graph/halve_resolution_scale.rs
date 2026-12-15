@@ -17,9 +17,9 @@ pub struct HalveResolutionScale {
 
 impl Command for HalveResolutionScale {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let (placement, _) = (ctx.document.placement(self.node))
+        let placed = (ctx.document.placement(self.node))
             .internal_context("the node to halve the resolution of places no scene")?;
-        let scale = placement.quality.resolution_scale.halved()?;
+        let scale = placed.placement.quality.resolution_scale.halved()?;
         ctx.apply(Edit::SetResolutionScale {
             id: self.node,
             scale,

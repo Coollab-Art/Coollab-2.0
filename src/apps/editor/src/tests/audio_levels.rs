@@ -503,7 +503,7 @@ fn width_slot(band: BandId) -> String {
 fn number_set(editor: &TestEditor, node: NodeId, slot: &str) -> f64 {
     let payload = &editor.document().node(node).unwrap().payload;
     let input = payload.scene_input(input_id(slot)).unwrap();
-    let (value, _) = payload.slot_value_or_default(input).unwrap();
+    let (value, _) = payload.input_values().slot_value_or_default(input).unwrap();
     match value.as_ref() {
         Value::Frequency(FrequencyValue(number)) | Value::Number(NumberValue(number)) => *number,
         other => panic!("{slot} takes no number but {other:?}"),

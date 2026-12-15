@@ -11,7 +11,7 @@ use crate::command::commands::audio_levels::{
     AddBand, RemoveBand, RenameBand, SetBandSpan, new_band_id,
 };
 use crate::command::commands::{graph, history};
-use crate::document::{NodeId, UiNode, ValueAddress, input_id};
+use crate::document::{NodeId, ProjectedNode, ValueAddress, input_id};
 use crate::editor_state::{PlotView, WidgetRenders, WidgetRequest, WidgetSubject};
 use crate::errors::{Errors, Location, show_error_body};
 use crate::widgets::{self, Enabled, context_menu, icon_button};
@@ -130,7 +130,7 @@ impl ShownBand {
 /// it, before the shared floor, attack and release.
 pub(super) fn band_editor(
     ui: &mut Ui,
-    (id, node): (NodeId, &UiNode),
+    (id, node): (NodeId, ProjectedNode<'_>),
     bands: &AudioBands,
     wired: &BTreeSet<InputId>,
     widget_renders: &mut WidgetRenders,
@@ -284,10 +284,10 @@ pub(super) fn hidden_inputs(
 }
 
 /// The bands of `node`, at the values their inputs take.
-fn shown_bands(node: &UiNode, bands: &AudioBands) -> Result<Vec<ShownBand>> {
+fn shown_bands(node: ProjectedNode<'_>, bands: &AudioBands) -> Result<Vec<ShownBand>> {
     let number = |slot: &SlotId, stored: f64| -> f64 {
         let taken = (node.scene_input(input_id(slot.as_str())))
-            .and_then(|input| node.slot_value_or_default(input));
+            .and_then(|input| node.input_values().slot_value_or_default(input));
         match taken.as_ref().map(|(value, _)| value.as_ref()) {
             Some(Value::Frequency(FrequencyValue(number)) | Value::Number(NumberValue(number))) => {
                 *number

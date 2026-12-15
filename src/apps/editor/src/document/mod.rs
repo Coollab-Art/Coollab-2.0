@@ -16,6 +16,7 @@ mod conflicts;
 mod controller_mappings;
 mod copy;
 mod dependencies;
+mod derived_pins;
 mod edit;
 mod events;
 mod node;
@@ -54,6 +55,7 @@ pub use controller_mappings::{
 };
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
+pub use derived_pins::{DerivedPins, PlacementView, ProjectedNode};
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, AuthoredIdMinter, NodeId, SceneId, new_scene_id};
@@ -370,8 +372,7 @@ impl Document {
         match table {
             TableAt::Scene(scene) => self.scene(*scene)?.table(),
             TableAt::NodeInput { node, slot } => {
-                let (placement, _) = self.placement(*node)?;
-                placement.values.tables.get(slot)
+                (self.placement(*node)?.placement.values.tables).get(slot)
             }
         }
     }
@@ -810,8 +811,12 @@ impl Document {
     }
 
     /// The UiNode `node` and its input `slot`, or why there is no such input.
-    pub fn node_input(&self, node: NodeId, slot: &SlotId) -> Result<(&UiNode, &InputSlot)> {
-        let ui_node = &(self.node(node))
+    pub fn node_input(
+        &self,
+        node: NodeId,
+        slot: &SlotId,
+    ) -> Result<(ProjectedNode<'_>, &InputSlot)> {
+        let ui_node = (self.node(node))
             .ok_or_else(|| user_error!("node {node} is no longer in the graph"))?
             .payload;
         let input = (ui_node.scene_input(input_id(slot.as_str())))
@@ -845,7 +850,7 @@ impl Document {
         let Some(condition) = &slot.contract.used_when else {
             return true;
         };
-        let placed = self.node(node).map(|placed| &placed.payload);
+        let placed = self.node(node).map(|placed| placed.payload);
         let wired = self.wired_inputs(node);
         condition.holds(&|controller: &SlotId| {
             let input = input_id(controller.as_str());
@@ -854,7 +859,7 @@ impl Document {
             }
             let placed = placed?;
             let controller = placed.scene_input(input)?;
-            (placed.slot_value_as_set(controller))
+            (placed.input_values().slot_value_as_set(controller))
                 .or(controller.fields(placed.dimension()).default.as_ref())
         })
     }
@@ -864,15 +869,22 @@ impl Document {
         self.scene_graph(self.scene_of(node)?)
     }
 
-    pub fn node(&self, id: NodeId) -> Option<&Node<UiNode>> {
-        self.graph_of(id)?.node(id)
+    /// The UiNode `id`, with what the projection derives of it.
+    pub fn node(&self, id: NodeId) -> Option<Node<ProjectedNode<'_>>> {
+        self.graph_source_of(id)?.node(id)
+    }
+
+    /// What the projection derives of the UiNode or the placement `id`.
+    pub fn derived(&self, id: NodeId) -> Option<&DerivedPins> {
+        self.graph_source_of(id)?.derived(id)
     }
 
     /// The scene placed as `id`, and where: what the Inspector and the commands on a placement
     /// edit, wherever it is placed. `None` for a UiNode intrinsic to its scene, or none of that id.
-    pub fn placement(&self, id: NodeId) -> Option<(&Placement, PlacementAt)> {
+    pub fn placement(&self, id: NodeId) -> Option<PlacementView<'_>> {
         let scene = self.scene_of(id)?;
-        let node = &self.node(id)?.payload;
+        let source = self.graph_source_of(id)?;
+        let node = &source.graph().node(id)?.payload;
         let (placement, _) = node.kind().placement()?;
         let at = match node.owner().and_then(Owner::fed) {
             Some((owner, input)) => PlacementAt::Nested {
@@ -881,7 +893,11 @@ impl Document {
             },
             None => PlacementAt::OnCanvas { scene },
         };
-        Some((placement, at))
+        Some(PlacementView {
+            placement,
+            at,
+            derived: source.derived(id)?,
+        })
     }
 
     /// The values to set on the inputs of a UiNode becoming one of `kind`,
@@ -900,7 +916,8 @@ impl Document {
         if placed.is_some_and(|placed| placed.scene() == kind.scene()) {
             return BTreeMap::new();
         }
-        let Some(graph) = kind.scene().and_then(|scene| self.scene_graph(scene)) else {
+        let Some(graph) = (kind.scene()).and_then(|scene| self.scenes.get(&scene)?.graph_source())
+        else {
             return BTreeMap::new();
         };
         graph
@@ -913,7 +930,7 @@ impl Document {
                 if placed.is_some_and(|placed| placed.slot_value(input).is_some()) {
                     return None;
                 }
-                let (default, _) = node.payload.own_value()?;
+                let (default, _) = node.payload.input_values().own_value()?;
                 Some((input, default.into_owned()))
             })
             .collect()
@@ -924,11 +941,11 @@ impl Document {
     }
 
     /// Every UiNode, of every scene.
-    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node<UiNode>)> {
+    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, Node<ProjectedNode<'_>>)> {
         self.scenes
             .values()
             .filter_map(EntryInProject::graph_source)
-            .flat_map(|scene| scene.graph.nodes())
+            .flat_map(GraphSource::nodes)
     }
 
     pub(crate) fn loro(&self) -> &LoroDoc {

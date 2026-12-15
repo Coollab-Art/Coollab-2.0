@@ -1,7 +1,7 @@
 use super::value_widgets::soft_range_ends;
 use crate::command::commands::{graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
-use crate::document::{NodeId, UiNode, own_value_input};
+use crate::document::{NodeId, ProjectedNode, own_value_input};
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use egui::{RichText, Ui};
 use slots::{Domain, DragSpeed, EditingSpec, Scale, SoftRange, Step};
@@ -15,11 +15,11 @@ use utils::FloatBits;
 pub(super) fn editing_spec_editor(
     ui: &mut Ui,
     id: NodeId,
-    node: &UiNode,
+    node: ProjectedNode<'_>,
     spec: &EditingSpec,
     commands: &mut CommandQueue,
 ) {
-    let Some((value, _)) = node.own_value() else {
+    let Some((value, _)) = node.input_values().own_value() else {
         return;
     };
     let Some(components) = value.numeric_components() else {

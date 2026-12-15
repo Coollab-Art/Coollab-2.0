@@ -3,7 +3,7 @@
 //! control driving several values. Saved, undone and synced with the rest of
 //! the document. See `355-Controller Mappings.md`.
 
-use super::{Document, NodeId, UiNode};
+use super::{DerivedPins, Document, NodeId};
 use crate::random::random_u64;
 use control::{ControlChangeId, MappableKind, Mapping, Reading};
 use schemars::JsonSchema;
@@ -107,13 +107,13 @@ impl Document {
 
 /// Whether a control could be mapped onto the input `slot` of `node`, were nothing wired into
 /// it: a single value a control can drive.
-pub fn is_mappable(node: &UiNode, slot: &InputSlot) -> bool {
+pub fn is_mappable(node: &DerivedPins, slot: &InputSlot) -> bool {
     mappable_value_type(node, slot).is_ok()
 }
 
 /// The ValueType a control mapped onto the input `slot` of `node` drives, if one can: a single
 /// value of a type a control can drive.
-pub(crate) fn mappable_value_type(node: &UiNode, slot: &InputSlot) -> Result<ValueType> {
+pub(crate) fn mappable_value_type(node: &DerivedPins, slot: &InputSlot) -> Result<ValueType> {
     let shown = node.shown_type(slot);
     (shown.single_value_type().copied())
         .filter(|value_type| MappableKind::of(*value_type).is_some())

@@ -1274,7 +1274,15 @@ fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
         input: None,
     });
     editor.settle();
-    let payload = |editor: &TestEditor| editor.document().node(node).unwrap().payload.clone();
+    let payload = |editor: &TestEditor| {
+        editor
+            .document()
+            .node(node)
+            .unwrap()
+            .payload
+            .derived
+            .clone()
+    };
     let interface = payload(&editor).interface().cloned().unwrap();
     assert_eq!(interface.archetype(), Some(Archetype::Generator));
     assert!(
@@ -1283,7 +1291,10 @@ fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
             .slot_type()
             .is_function_of_a_position_2d()
     );
-    assert_eq!(Family::of_node(&payload(&editor)), Family::Images);
+    assert_eq!(
+        Family::of_node(editor.document().node(node).unwrap().payload),
+        Family::Images
+    );
     editor
         .run_command(graph::SetPlacedAs {
             node,
@@ -1295,7 +1306,10 @@ fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
         payload(&editor).particle_role(),
         ParticleRole::Pack(())
     ));
-    assert_eq!(Family::of_node(&payload(&editor)), Family::Particles);
+    assert_eq!(
+        Family::of_node(editor.document().node(node).unwrap().payload),
+        Family::Particles
+    );
     let in_the_graph = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(placed)),
         place_at: PlaceAt::Free {
@@ -1420,8 +1434,10 @@ fn a_rule_s_value_set_in_2d_keeps_its_z_in_3d() {
 /// What the compile reads of the input `offset` of `node`, and the value set on it.
 fn read_and_held_offset(editor: &TestEditor, node: NodeId) -> (Vec<f64>, Value) {
     let payload = &editor.document().node(node).unwrap().payload;
-    let (read, misfit) =
-        (payload.unwired_value(&SlotPath::of_slot(SlotId::new("offset").unwrap()))).unwrap();
+    let (read, misfit) = (payload
+        .input_values()
+        .unwired_value(&SlotPath::of_slot(SlotId::new("offset").unwrap())))
+    .unwrap();
     assert!(misfit.is_none(), "{misfit:?}");
     let held = payload.slot_value(input_id("offset")).unwrap().clone();
     (read.float_components().unwrap().to_vec(), held)

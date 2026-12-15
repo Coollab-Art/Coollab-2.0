@@ -50,9 +50,11 @@ impl ValueAddress {
                     return Err(user_error!("a wire feeds input '{slot}'")
                         .fix("remove the wire for a controller to drive the value"));
                 }
-                let value_type = mappable_value_type(ui_node, declared)?;
-                let (current, _) = (ui_node.unwired_value(&SlotPath::of_slot(slot.clone())))
-                    .ok_or_else(|| user_error!("input '{slot}' holds no value to drive"))?;
+                let value_type = mappable_value_type(ui_node.derived, declared)?;
+                let (current, _) = (ui_node
+                    .input_values()
+                    .unwired_value(&SlotPath::of_slot(slot.clone())))
+                .ok_or_else(|| user_error!("input '{slot}' holds no value to drive"))?;
                 let dimension = ui_node.dimension();
                 Ok(MappableValue {
                     value_type,

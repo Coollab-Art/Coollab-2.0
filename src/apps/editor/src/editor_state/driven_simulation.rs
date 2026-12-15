@@ -3,7 +3,7 @@
 //! handing egui its image.
 
 use crate::debug_options::{self, FAULT_OUT_OF_GPU_MEMORY};
-use crate::document::{Document, NodeId, TableAt};
+use crate::document::{Document, EntryInProject, NodeId, TableAt};
 use crate::preview::BoundTexture;
 use runtime::{
     Clock, Data, DeviceLost, EntryParameter, ImageData, Key, Live, LiveEvaluation, OpProfiler,
@@ -35,10 +35,10 @@ fn write_authored_values(
         else {
             continue; // None yet.
         };
-        let Some((value, misfit)) = document
-            .scene_graph(*scene)
-            .and_then(|graph| graph.node((*node).into()))
-            .and_then(|placed| placed.payload.unwired_value(slot))
+        let Some((value, misfit)) = (document.scene(*scene))
+            .and_then(EntryInProject::graph_source)
+            .and_then(|source| source.node((*node).into()))
+            .and_then(|placed| placed.payload.input_values().unwired_value(slot))
         else {
             continue; // Gone from the document since it compiled.
         };

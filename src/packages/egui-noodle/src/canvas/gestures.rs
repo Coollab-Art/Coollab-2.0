@@ -387,7 +387,7 @@ pub(super) fn removable<N, I: NodeIdentifier, C: NodeContent<Node = N, Id = I>>(
         .filter(|id| {
             graph
                 .node(*id)
-                .is_none_or(|node| content.may_be_removed(&node.payload))
+                .is_none_or(|node| content.may_be_removed(*id, &node.payload))
         })
         .collect()
 }

@@ -35,7 +35,7 @@ impl NodeContent for DemoContent {
     type Node = DemoNode;
     type Id = NodeId;
 
-    fn inputs(&mut self, node: &DemoNode) -> Vec<InputSpec> {
+    fn inputs(&mut self, _id: NodeId, node: &DemoNode) -> Vec<InputSpec> {
         node.inputs
             .iter()
             .enumerate()
@@ -53,7 +53,7 @@ impl NodeContent for DemoContent {
             .collect()
     }
 
-    fn outputs(&mut self, node: &DemoNode) -> Vec<OutputSpec> {
+    fn outputs(&mut self, _id: NodeId, node: &DemoNode) -> Vec<OutputSpec> {
         node.outputs
             .iter()
             .enumerate()
@@ -69,7 +69,7 @@ impl NodeContent for DemoContent {
             .collect()
     }
 
-    fn title(&mut self, node: &DemoNode) -> String {
+    fn title(&mut self, _id: NodeId, node: &DemoNode) -> String {
         node.title.clone()
     }
 }

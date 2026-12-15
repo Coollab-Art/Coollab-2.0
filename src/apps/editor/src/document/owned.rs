@@ -55,8 +55,8 @@ impl Document {
     pub fn owned_at(&self, owner: NodeId, input: &SlotId) -> Option<NodeId> {
         let source = self.graph_source_of(owner)?;
         let owned = *source.owned_by.get(&owner)?.iter().find(|owned| {
-            (source.graph.node(**owned))
-                .and_then(|node| node.payload.owner()?.fed())
+            (source.node(**owned))
+                .and_then(|node| node.payload.node.owner()?.fed())
                 .is_some_and(|(_, fed)| fed == input)
         })?;
         Some(owned)
@@ -68,14 +68,14 @@ impl Document {
         let Some(source) = self.graph_source_of(to.node) else {
             return Vec::new();
         };
-        let Some(slot) = (source.graph.node(to.node))
+        let Some(slot) = (source.node(to.node))
             .and_then(|node| node.payload.input_pin(to.input))
             .map(|pin| pin.path.slot)
         else {
             return Vec::new();
         };
         let mut steps: Vec<(u8, NodeId)> = (source.owned_by.get(&to.node).into_iter().flatten())
-            .filter_map(|owned| match source.graph.node(*owned)?.payload.owner()? {
+            .filter_map(|owned| match source.node(*owned)?.payload.owner()? {
                 Owner::Wire { input, hop, .. } if *input == slot => Some((*hop, *owned)),
                 Owner::Wire { .. } | Owner::Input { .. } | Owner::Scene => None,
             })
@@ -159,7 +159,7 @@ impl Document {
         let mut owners = vec![node];
         while let Some(owner) = owners.pop() {
             for owned in source.owned_by.get(&owner).into_iter().flatten() {
-                let is_nested = (source.graph.node(*owned))
+                let is_nested = (source.node(*owned))
                     .is_some_and(|it| matches!(it.payload.owner(), Some(Owner::Input { .. })));
                 if is_nested && nested.insert(*owned) {
                     owners.push(*owned);
@@ -174,7 +174,7 @@ impl Document {
     pub fn outermost_owner(&self, node: NodeId) -> NodeId {
         let mut outermost = node;
         while let Some(owner) = (self.node(outermost))
-            .and_then(|it| it.payload.owner())
+            .and_then(|it| it.payload.node.owner())
             .and_then(|owner| owner.node())
         {
             outermost = owner;
@@ -298,7 +298,7 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
     let removed: BTreeSet<NodeId> = plan.removed.iter().copied().collect();
     let nested_in_removed = |mut node: NodeId| {
         while let Some(Owner::Input { node: owner, .. }) =
-            source.graph.node(node).and_then(|it| it.payload.owner())
+            source.node(node).and_then(|it| it.payload.node.owner())
         {
             if removed.contains(owner) {
                 return true;
@@ -316,7 +316,7 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
         let kind = StoredKind::Scene(PlacedScene::new(owned.scene));
         let pos = match owned.owner.node() {
             Some(owner) => (positions.get(&owner).copied())
-                .or_else(|| Some(source.graph.node(owner)?.pos))
+                .or_else(|| Some(source.node(owner)?.pos))
                 .with_internal_context(|| format!("placing a node for node {owner}, gone"))?,
             None => Pos2::ZERO,
         };
@@ -376,11 +376,11 @@ impl OwnedNodesView for GraphSource {
     }
 
     fn holds_table(&self, node: NodeId, slot: &SlotPath) -> bool {
-        (self.graph.node(node)).is_some_and(|node| node.payload.tables().contains_key(slot))
+        (self.node(node)).is_some_and(|node| node.payload.tables().contains_key(slot))
     }
 
     fn is_function_argument(&self, node: NodeId, input: &SlotId) -> bool {
-        (self.graph.node(node)).is_some_and(|node| node.payload.is_function_argument(input))
+        (self.node(node)).is_some_and(|node| node.payload.is_function_argument(input))
     }
 
     // As the projection plugs them, at their UiNodes' placements.
@@ -388,7 +388,7 @@ impl OwnedNodesView for GraphSource {
         (self.plugs.iter())
             .filter_map(|(to, projected)| {
                 let bridge = projected.plug.bridge()?;
-                let pin = self.graph.node(to.node)?.payload.input_pin(to.input)?;
+                let pin = self.node(to.node)?.payload.input_pin(to.input)?;
                 (pin.path.member.is_root()).then_some(BridgedWire {
                     node: to.node,
                     input: pin.path.slot,

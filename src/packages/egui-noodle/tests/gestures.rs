@@ -33,7 +33,7 @@ impl NodeContent for Content<'_> {
     type Node = ();
     type Id = u32;
 
-    fn inputs(&mut self, _node: &()) -> Vec<InputSpec> {
+    fn inputs(&mut self, _id: u32, _node: &()) -> Vec<InputSpec> {
         vec![InputSpec {
             id: InputId(0),
             label: "in".to_owned(),
@@ -47,7 +47,7 @@ impl NodeContent for Content<'_> {
         }]
     }
 
-    fn outputs(&mut self, _node: &()) -> Vec<OutputSpec> {
+    fn outputs(&mut self, _id: u32, _node: &()) -> Vec<OutputSpec> {
         vec![OutputSpec {
             id: OutputId(0),
             label: "out".to_owned(),
@@ -59,7 +59,7 @@ impl NodeContent for Content<'_> {
         }]
     }
 
-    fn title(&mut self, _node: &()) -> String {
+    fn title(&mut self, _id: u32, _node: &()) -> String {
         "Node".to_owned()
     }
 
@@ -76,18 +76,18 @@ impl NodeContent for Content<'_> {
         self.badge
     }
 
-    fn shape(&mut self, _node: &()) -> NodeShape {
+    fn shape(&mut self, _id: u32, _node: &()) -> NodeShape {
         self.shape
     }
 
     fn pins_onto_wire(
         &mut self,
-        _id: u32,
+        id: u32,
         node: &(),
         _wire: &Wire<u32>,
     ) -> Option<(InputId, OutputId)> {
         if self.insertions_allowed {
-            self.chain_pins(node)
+            self.chain_pins(id, node)
         } else {
             None
         }

@@ -343,7 +343,7 @@ pub(in crate::command) fn available_node<'a>(
         ));
     };
     match ctx.document.node(id) {
-        Some(node) => Ok((id, node.payload.kind())),
+        Some(node) => Ok((id, node.payload.node.kind())),
         None => Err(require_nodes(ctx, [&id])),
     }
 }

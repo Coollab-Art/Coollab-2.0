@@ -384,7 +384,7 @@ fn show_empty_preview_hint(
     let hint = match shown.and_then(EntryInProject::authored_kind) {
         Some(AuthoredSceneKind::Particles) => {
             let graph = shown.and_then(EntryInProject::graph_source);
-            let nodes = graph.into_iter().flat_map(|graph| graph.graph().nodes());
+            let nodes = graph.into_iter().flat_map(|graph| graph.nodes());
             let roles = nodes.map(|(_, node)| node.payload.particle_role());
             if !makes_no_particles(roles) {
                 return;

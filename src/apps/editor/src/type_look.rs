@@ -9,7 +9,7 @@
 //! changing one completely as a last resort: no family's colour is fixed
 //! (`339-Shapes Tab and Type Colours.md`).
 
-use crate::document::UiNode;
+use crate::document::ProjectedNode;
 use crate::theme::Theme;
 use coollab_scenes::MainTab;
 use egui::Color32;
@@ -103,7 +103,7 @@ impl Family {
     /// contributes to a particle system, else what it gives (its main output),
     /// else what it takes (its main input); `Unbound` while it is generic and
     /// nothing binds it.
-    pub fn of_node(node: &UiNode) -> Family {
+    pub fn of_node(node: ProjectedNode<'_>) -> Family {
         if node.particle_role().is_system_part() {
             return Family::Particles;
         }
@@ -150,7 +150,7 @@ impl Family {
 
 /// The colour of `node`'s header: its family's, or black, as in Coollab 1,
 /// while what it places is gone or does not load - apart from every family.
-pub fn header_color(node: &UiNode, theme: Theme) -> Color32 {
+pub fn header_color(node: ProjectedNode<'_>, theme: Theme) -> Color32 {
     match node.interface() {
         Some(_) => Family::of_node(node).color(theme),
         None => Color32::BLACK,
@@ -188,7 +188,9 @@ fn pin_dots(slot_type: &SlotType) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::{AuthoredSceneSpec, AuthoredUiNode, Document, StoredKind, imagined_node};
+    use crate::document::{
+        AuthoredSceneSpec, AuthoredUiNode, Document, StoredKind, UiNode, imagined_node,
+    };
     use coollab_formats::PlacedScene;
     use egui::ecolor;
     use runtime::SceneId;
@@ -300,14 +302,18 @@ mod tests {
     fn a_ui_node_whose_scene_is_gone_is_black() {
         let document = Document::new();
         let kind = StoredKind::Scene(PlacedScene::new(SceneId::from_raw(1)));
-        let node = UiNode::new(
+        let (node, derived) = UiNode::new(
             document.entries(),
             AuthoredUiNode::placing(kind),
             imagined_node(),
             AuthoredSceneSpec::Graph,
         );
-        assert_eq!(header_color(&node, Theme::Dark), Color32::BLACK);
-        assert_eq!(header_color(&node, Theme::Light), Color32::BLACK);
+        let node = ProjectedNode {
+            node: &node,
+            derived: &derived,
+        };
+        assert_eq!(header_color(node, Theme::Dark), Color32::BLACK);
+        assert_eq!(header_color(node, Theme::Light), Color32::BLACK);
     }
 
     #[test]

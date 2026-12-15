@@ -12,7 +12,7 @@ use super::{
 };
 use crate::document::Owner;
 use coollab_formats::PlacedAs;
-use egui_noodle::{IdInUse, InPin, OutPin, OutputId, UnknownNode, Wire};
+use egui_noodle::{InPin, OutPin, OutputId, UnknownNode, Wire};
 #[cfg(test)]
 use scene_format::EntryMetadata;
 #[cfg(test)]
@@ -299,7 +299,7 @@ impl Document {
                     if let Some(previous_scene) = (self.scenes.get_mut(&previous))
                         .and_then(|scene| scene.source.graph_source_mut())
                     {
-                        previous_scene.graph.remove_node(*node);
+                        previous_scene.remove_node(*node);
                     }
                     self.forget_node(*node, previous);
                 }
@@ -422,8 +422,9 @@ impl Document {
         for (node_id, node) in scene.graph.nodes_mut() {
             let scene_changed = (self.entries_shaping_pins_of(&node.payload).iter())
                 .any(|entry| changed_scenes.contains(entry));
-            if scene_changed {
-                node.payload.refresh_from_entries(entries, node_id, spec);
+            if scene_changed && let Some(derived) = scene.derived.get_mut(&node_id) {
+                node.payload
+                    .refresh_from_entries(derived, entries, node_id, spec);
                 self.interfaces_read.insert(node_id);
             }
         }
@@ -545,15 +546,14 @@ impl Document {
                 .filter_map(|(id, scene)| {
                     let graph = scene.graph_source()?;
                     let nodes = graph
-                        .graph
                         .nodes()
                         .map(|(node, shown)| {
-                            let payload = &shown.payload;
+                            let payload = shown.payload;
                             let slot_values_and_split_pins = format!(
                                 "{:?} {:?} {:?} {} {:?} {:?}",
                                 payload.slot_values(),
                                 payload.split_pins,
-                                payload.binding(),
+                                payload.derived.binding(),
                                 payload.enabled,
                                 payload.filter,
                                 payload.quality()
@@ -669,7 +669,7 @@ impl GraphSource {
         let mut removed = vec![node];
         removed.extend(self.nested.remove(&node).unwrap_or_default());
         for node in &removed {
-            self.graph.remove_node(*node);
+            self.remove_node(*node);
             self.owned_wires.remove(node);
         }
         removed
@@ -692,7 +692,7 @@ impl GraphSource {
         let held = self.nested.remove(&top).unwrap_or_default();
         let ids: Vec<NodeId> = nested.iter().map(|(id, _, _)| *id).collect();
         for gone in held.into_iter().filter(|node| !ids.contains(node)) {
-            self.graph.remove_node(gone);
+            self.remove_node(gone);
             self.owned_wires.remove(&gone);
             result.removed.push(gone);
             result.wires_changed = true;
@@ -792,6 +792,9 @@ impl GraphSource {
         };
         Ok(match self.graph.node_mut(id) {
             Some(existing) => {
+                let derived = (self.derived.get_mut(&id)).with_internal_context(|| {
+                    format!("node {id} was projected without its pins")
+                })?;
                 // Its label is derived from the entries, read again when its pins are.
                 let label = existing.payload.label(id).into_owned();
                 let ((kind, own_values), (split_pins, enabled, filter, owner)) =
@@ -810,8 +813,9 @@ impl GraphSource {
                     != kind.interface_only_hash(own_values.get(&own_value_input()));
                 // What its compile-time inputs take is compiled: read through
                 // the pins it has now, which change only with `Pins`.
-                let compile_time_changed = existing.payload.compile_time_values()
-                    != existing.payload.compile_time_values_of(slot_values);
+                let compile_time_changed = derived
+                    .compile_time_values_of(existing.payload.slot_values())
+                    != derived.compile_time_values_of(slot_values);
                 let change = match (
                     pins_changed || existing.payload.split_pins != split_pins,
                     compiled_changed
@@ -842,7 +846,7 @@ impl GraphSource {
                 if pins_changed {
                     existing
                         .payload
-                        .refresh_from_entries(entries, id, placed_in);
+                        .refresh_from_entries(derived, entries, id, placed_in);
                 }
                 if existing.pos != pos {
                     self.graph.set_pos(id, pos);
@@ -850,10 +854,7 @@ impl GraphSource {
                 (change, changed_tables)
             }
             None => {
-                let payload = UiNode::new(entries, authored, id, placed_in);
-                self.graph
-                    .add_node(id, payload, pos)
-                    .map_err(|IdInUse(id)| internal_error!("node {id} was projected twice"))?;
+                self.add_node(id, UiNode::new(entries, authored, id, placed_in), pos)?;
                 (NodeChange::Pins, changed_tables)
             }
         })
@@ -882,7 +883,7 @@ impl GraphSource {
     /// Each UiNode's placement (`Interface::binding`, which the compile places it by) derived
     /// from the types and encodings of the outputs wired into it, producers first, so a chain of
     /// UiNodes keeping "the same Table" carries its types through - and from the function each
-    /// unwired picker places (`UiNode::picker_defaults`): a lone Outline outlines a Disk, a shape.
+    /// unwired picker places (`DerivedPins::picker_defaults`): a lone Outline outlines a Disk, a shape.
     /// A wired input whose producer's type is not known yet stays unbound rather than taking its
     /// picker default: what it reads is the wire's. One that does not place - a generic input wired
     /// nothing, or what it does not take - is left unbound, showing the types it declares: the
@@ -891,22 +892,22 @@ impl GraphSource {
     fn project_bindings(&mut self, order: &[NodeId]) -> bool {
         let mut rebound = false;
         for &id in order {
-            let Some(node) = self.graph.node(id) else {
+            let Some(derived) = self.derived(id) else {
                 continue;
             };
-            let binding = match node.payload.interface() {
+            let binding = match derived.interface() {
                 Some(interface) => interface
-                    .binding(node.payload.placed_in_dimension(), |slot| {
+                    .binding(derived.placed_in_dimension(), |slot| {
                         match self.source_of(id, slot) {
                             Some(_) => self.wired_arriving(id, slot),
-                            None => node.payload.picker_defaults.get(slot).cloned(),
+                            None => derived.picker_defaults.get(slot).cloned(),
                         }
                     })
                     .unwrap_or_else(|_| interface.unbound_binding()),
                 None => Binding::default(),
             };
-            if let Some(node) = self.graph.node_mut(id) {
-                rebound |= node.payload.set_binding(binding);
+            if let Some(derived) = self.derived.get_mut(&id) {
+                rebound |= derived.set_binding(binding);
             }
         }
         rebound
@@ -938,10 +939,8 @@ impl GraphSource {
         let shown: BTreeSet<Wire<NodeId>> = self
             .held_wires()
             .filter(|wire| {
-                let (Some(from), Some(to)) = (
-                    self.graph.node(wire.from.node),
-                    self.graph.node(wire.to.node),
-                ) else {
+                let (Some(from), Some(to)) = (self.node(wire.from.node), self.node(wire.to.node))
+                else {
                     return false;
                 };
                 (from.payload.interface().is_none()

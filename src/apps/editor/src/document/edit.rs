@@ -704,7 +704,7 @@ impl Edit {
                 let placing = kind.unplaced();
                 document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
                 document.verify_may_hold(scene, &placing)?;
-                let placed = document.node(id).map(|node| &node.payload);
+                let placed = document.node(id).map(|node| node.payload.node);
                 for (input, default) in document.defaults_copied_onto(&placing, placed) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
@@ -826,9 +826,8 @@ mod tests {
     fn shape(document: &Document) -> Shape {
         (
             document.graph().wires().iter().copied().collect(),
-            document
-                .graph()
-                .nodes()
+            (document.authored_scenes())
+                .flat_map(|(_, _, source)| source.nodes())
                 .map(|(id, node)| {
                     let what = node.payload.name(document.entries());
                     (id, node.pos, what, node.payload.slot_values().clone())
@@ -1628,6 +1627,7 @@ mod tests {
         .unwrap();
         let slot = SlotPath::of_slot(SlotId::new(slot).unwrap());
         let (read, outside) = (document.node(id).unwrap().payload)
+            .input_values()
             .unwired_value(&slot)
             .unwrap();
         (read.into_owned(), outside.is_some())

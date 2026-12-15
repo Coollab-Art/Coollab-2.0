@@ -325,6 +325,7 @@ fn placing_an_init_rule_beside_a_pack_turns_the_pack_s_toggle_off() {
     let mut editor = TestEditor::new();
     let (pack, click, host) = add_pack(&mut editor);
     let slots: Vec<SlotId> = (editor.document().node(pack).unwrap().payload)
+        .input_values()
         .drive_toggles()
         .into_iter()
         .map(|(_, slot, _)| slot)
@@ -532,7 +533,7 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     editor.settle();
     assert!(filter(&editor).lets_every_particle_pass());
     assert_eq!(editor.notices().len(), notices + 1);
-    let label = (editor.document().node(sphere).unwrap().payload).label(sphere);
+    let label = (editor.document().node(sphere).unwrap().payload.node).label(sphere);
     assert!(last_notice(&editor).contains(&*label));
 
     editor.run_command(history::Undo).unwrap();
@@ -972,7 +973,7 @@ fn a_rule_s_icons_toggle_what_it_drives_and_whether_it_takes_part() {
     let particles = add_particle_scene(&mut editor);
     let rule = place(&mut editor, particles, "sphere.clbbrick");
     assert!(drives_position(&editor, rule) && enabled(&editor, rule));
-    let payload = &editor.document().node(rule).unwrap().payload;
+    let payload = editor.document().node(rule).unwrap().payload;
     assert_eq!(Family::of_node(payload), Family::Particles);
     let click = |editor: &mut TestEditor, label: &str| {
         let toggle = editor
@@ -1018,7 +1019,10 @@ fn a_particle_scene_placed_as_a_system_shows_what_it_drives_read_only() {
     editor.settle();
     let driven = |editor: &TestEditor, node| {
         let payload = &editor.document().node(node).unwrap().payload;
-        assert!(payload.drive_toggles().is_empty(), "nothing to edit here");
+        assert!(
+            payload.input_values().drive_toggles().is_empty(),
+            "nothing to edit here"
+        );
         payload
             .roles_driven_inside(editor.document().entries())
             .to_vec()

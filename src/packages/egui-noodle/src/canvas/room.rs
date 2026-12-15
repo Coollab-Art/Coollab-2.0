@@ -155,7 +155,7 @@ mod tests {
         type Node = ();
         type Id = SequentialNodeId;
 
-        fn inputs(&mut self, _node: &()) -> Vec<InputSpec> {
+        fn inputs(&mut self, _id: SequentialNodeId, _node: &()) -> Vec<InputSpec> {
             vec![InputSpec {
                 id: InputId(0),
                 label: "in".to_owned(),
@@ -169,7 +169,7 @@ mod tests {
             }]
         }
 
-        fn outputs(&mut self, _node: &()) -> Vec<OutputSpec> {
+        fn outputs(&mut self, _id: SequentialNodeId, _node: &()) -> Vec<OutputSpec> {
             vec![OutputSpec {
                 id: OutputId(0),
                 label: "out".to_owned(),
@@ -181,7 +181,7 @@ mod tests {
             }]
         }
 
-        fn title(&mut self, _node: &()) -> String {
+        fn title(&mut self, _id: SequentialNodeId, _node: &()) -> String {
             "node".to_owned()
         }
     }

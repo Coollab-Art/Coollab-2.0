@@ -167,7 +167,7 @@ fn make_room(
     let placed_in = (ctx.document.scene(scene))
         .and_then(EntryInProject::authored_spec)
         .internal_context("inserting into a wire of a scene that holds no graph")?;
-    let payload = UiNode::new(
+    let (payload, derived) = UiNode::new(
         ctx.document.entries(),
         AuthoredUiNode::placing(kind.clone()),
         id,
@@ -186,6 +186,7 @@ fn make_room(
             Vec::new(),
             None,
             ctx.node_graph.theme,
+            Some((id, &derived)),
         );
         ctx.node_graph.canvas.measure_node(
             ctx.ui,

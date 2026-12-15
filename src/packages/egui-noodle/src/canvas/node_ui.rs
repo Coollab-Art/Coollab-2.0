@@ -31,11 +31,11 @@ pub(super) fn draw_node<C: NodeContent>(
         pos,
         known_size,
     } = placement;
-    let inputs = content.inputs(payload);
-    let outputs = content.outputs(payload);
-    let chain_pins = content.chain_pins(payload);
-    let header_fill = content.header_color(payload).unwrap_or(style.header_fill);
-    let shape = content.shape(payload);
+    let inputs = content.inputs(id, payload);
+    let outputs = content.outputs(id, payload);
+    let chain_pins = content.chain_pins(id, payload);
+    let header_fill = content.header_color(id, payload).unwrap_or(style.header_fill);
+    let shape = content.shape(id, payload);
 
     let to_scaled = TSTransform::from_scaling(scale);
     let max_rect =

@@ -76,7 +76,7 @@ impl<I: NodeIdentifier> Selection<I> {
         content: &mut C,
     ) {
         let mut is_shown =
-            |id: I| (graph.node(id)).is_some_and(|node| content.is_shown(&node.payload));
+            |id: I| (graph.node(id)).is_some_and(|node| content.is_shown(id, &node.payload));
         self.nodes.retain(|id| is_shown(*id));
         self.wires.retain(|wire| {
             graph.wires().contains(wire) && is_shown(wire.from.node) && is_shown(wire.to.node)

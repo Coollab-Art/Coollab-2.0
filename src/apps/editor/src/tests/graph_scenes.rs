@@ -235,6 +235,7 @@ fn own_value(editor: &TestEditor, node: NodeId) -> Option<Value> {
         .document()
         .node(node)?
         .payload
+        .input_values()
         .own_value()
         .map(|(value, _)| value.into_owned())
 }
@@ -736,5 +737,5 @@ fn a_position_modifier_takes_the_family_of_what_it_deforms() {
 }
 
 fn family(editor: &TestEditor, node: NodeId) -> Family {
-    Family::of_node(&editor.document().node(node).unwrap().payload)
+    Family::of_node(editor.document().node(node).unwrap().payload)
 }

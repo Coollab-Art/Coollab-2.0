@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, NodeId, StoredKind, UiNode};
+use crate::document::{Document, NodeId, ProjectedNode, StoredKind};
 use crate::node_graph::NodeGraphState;
 use egui_noodle::Node;
 use schemars::JsonSchema;
@@ -40,9 +40,8 @@ fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json
         .authored_scenes()
         .map(|(id, scene, graph)| {
             let nodes: Vec<serde_json::Value> = graph
-                .graph()
                 .nodes()
-                .map(|(id, node)| node_json(id, node))
+                .map(|(id, node)| node_json(id, &node))
                 .collect();
             json!({
                 "id": id,
@@ -75,10 +74,11 @@ fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json
     })
 }
 
-fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
+fn node_json(id: NodeId, node: &Node<ProjectedNode<'_>>) -> serde_json::Value {
     // A Value's value, an Input's default: the value set on its own input.
     let own_value = || {
         node.payload
+            .input_values()
             .own_value()
             .map(|(value, _)| value.into_owned())
     };

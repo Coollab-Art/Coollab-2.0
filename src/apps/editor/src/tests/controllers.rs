@@ -497,6 +497,7 @@ fn value_of(editor: &TestEditor, node: NodeId) -> Value {
         .node(node)
         .unwrap()
         .payload
+        .input_values()
         .own_value()
         .unwrap();
     value.into_owned()

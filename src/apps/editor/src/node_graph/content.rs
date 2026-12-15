@@ -3,16 +3,16 @@
 //! UiNode is set to - its values, the scenes picked for its function inputs -
 //! is edited in the Inspector, not in its body.
 //!
-//! A UiNode's pins are read off the UiNode itself - the interface the payload
-//! carries, taken from the same `Scene` the compiler places. There is
+//! A UiNode's pins are read off what the projection derives of it (`DerivedPins`, found by the
+//! UiNode's id) - the interface taken from the same `Scene` the compiler places. There is
 //! no second description of a UiNode's shape here to drift out of step with
 //! it. See `181-Pins Belong to the Node.md`.
 
 use crate::attribute_icons::{DISABLED_ICON, ENABLED_ICON, attribute_icon};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    DerivedEntries, Document, NodeId, Origin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
-    input_id, output_id,
+    DerivedEntries, DerivedPins, Document, NodeId, Origin, PinKind, ProjectedNode, SceneId, UiNode,
+    UiNodeKind, WirePlug, input_id, output_id,
 };
 use crate::preview_profile::PreviewProfile;
 use crate::theme::Theme;
@@ -49,6 +49,9 @@ pub struct GraphContent<'a> {
     theme: Theme,
     /// The UiNode whose Update button was clicked this frame: its menu of updates opens.
     update_menu_requested: Option<NodeId>,
+    /// A UiNode drawn that the document does not hold, with what is derived of it: an entry of
+    /// the nodes menu, a UiNode measured before it is added.
+    imagined: Option<(NodeId, &'a DerivedPins)>,
 }
 
 /// What the UiNodes' performance badges read.
@@ -68,6 +71,7 @@ impl<'a> GraphContent<'a> {
         highlighted: Vec<NodeId>,
         performance_badges: Option<PerformanceBadges<'a>>,
         theme: Theme,
+        imagined: Option<(NodeId, &'a DerivedPins)>,
     ) -> Self {
         Self {
             document,
@@ -78,7 +82,20 @@ impl<'a> GraphContent<'a> {
             performance_badges,
             theme,
             update_menu_requested: None,
+            imagined,
         }
+    }
+
+    /// `node`, the UiNode `id`, with what is derived of it; `None` while nothing is.
+    fn projected<'n>(&self, id: NodeId, node: &'n UiNode) -> Option<ProjectedNode<'n>>
+    where
+        'a: 'n,
+    {
+        let derived = match self.imagined {
+            Some((imagined, derived)) if imagined == id => derived,
+            Some(_) | None => self.document.derived(id)?,
+        };
+        Some(ProjectedNode { node, derived })
     }
 
     /// The UiNode whose Update button was clicked while it was shown, whose menu of updates
@@ -94,7 +111,7 @@ impl NodeContent for GraphContent<'_> {
 
     /// A UiNode another owns - the function placed into one of its inputs - is shown inside it,
     /// in the Inspector.
-    fn is_shown(&mut self, node: &UiNode) -> bool {
+    fn is_shown(&mut self, _: NodeId, node: &UiNode) -> bool {
         node.owner().is_none()
     }
 
@@ -103,7 +120,10 @@ impl NodeContent for GraphContent<'_> {
     /// holding the UiNode inherits, unless a wire overrides it. An input
     /// taking the argument of the function every wire out of the UiNode
     /// passes it as says so.
-    fn inputs(&mut self, node: &UiNode) -> Vec<InputSpec> {
+    fn inputs(&mut self, id: NodeId, node: &UiNode) -> Vec<InputSpec> {
+        let Some(node) = self.projected(id, node) else {
+            return Vec::new();
+        };
         node.input_pins()
             .into_iter()
             .map(|pin| {
@@ -131,7 +151,10 @@ impl NodeContent for GraphContent<'_> {
             .collect()
     }
 
-    fn outputs(&mut self, node: &UiNode) -> Vec<OutputSpec> {
+    fn outputs(&mut self, id: NodeId, node: &UiNode) -> Vec<OutputSpec> {
+        let Some(node) = self.projected(id, node) else {
+            return Vec::new();
+        };
         node.output_pins()
             .into_iter()
             .map(|pin| OutputSpec {
@@ -142,15 +165,22 @@ impl NodeContent for GraphContent<'_> {
             .collect()
     }
 
-    fn title(&mut self, node: &UiNode) -> String {
-        node.name(self.document.entries())
+    fn title(&mut self, id: NodeId, node: &UiNode) -> String {
+        let entries = self.document.entries();
+        match self.projected(id, node) {
+            Some(node) => node.name(entries),
+            None => node.name_with(None, entries),
+        }
     }
 
     /// The title, a badge when something is wrong on the UiNode, a button when
     /// what it runs has another version, and an outline while
     /// an error toast points at it.
     fn header(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode) {
-        let title = self.title(node);
+        let title = self.title(id, node);
+        let Some(node) = self.projected(id, node) else {
+            return;
+        };
         // What it runs besides what it places too - the default functions its unwired inputs
         // place, the modules its code imports: the one place their copies show.
         let is_outdated = self.document.runs_outdated(id, self.outdated);
@@ -226,16 +256,18 @@ impl NodeContent for GraphContent<'_> {
         self.document.compute_plug(from, to).may_connect()
     }
 
-    fn header_color(&mut self, node: &UiNode) -> Option<Color32> {
-        Some(header_color(node, self.theme))
+    fn header_color(&mut self, id: NodeId, node: &UiNode) -> Option<Color32> {
+        Some(header_color(self.projected(id, node)?, self.theme))
     }
 
     /// What crosses the scene's boundary points the way it crosses it: an
     /// input's pin at its right tip, an output's at its left; a Value, which
     /// crosses nothing, a plain pill. One drawing several pins on a side - a
     /// split Bundle - keeps its box, where each has a row.
-    fn shape(&mut self, node: &UiNode) -> NodeShape {
-        if node.input_pins().len() > 1 || node.output_pins().len() > 1 {
+    fn shape(&mut self, id: NodeId, node: &UiNode) -> NodeShape {
+        if let Some(projected) = self.projected(id, node)
+            && (projected.input_pins().len() > 1 || projected.output_pins().len() > 1)
+        {
             return NodeShape::HeaderBox;
         }
         match node.kind() {
@@ -259,7 +291,7 @@ impl NodeContent for GraphContent<'_> {
     }
 
     /// Every UiNode but one playing its scene's part (`UiNodeKind::is_locked`).
-    fn may_be_removed(&mut self, node: &UiNode) -> bool {
+    fn may_be_removed(&mut self, _: NodeId, node: &UiNode) -> bool {
         !node.kind().is_locked()
     }
 
@@ -270,8 +302,8 @@ impl NodeContent for GraphContent<'_> {
 
     /// A UiNode sits on a wire by its first main input and its first main
     /// output. One with neither cannot.
-    fn chain_pins(&mut self, node: &UiNode) -> Option<(InputId, OutputId)> {
-        let interface = node.interface()?;
+    fn chain_pins(&mut self, id: NodeId, node: &UiNode) -> Option<(InputId, OutputId)> {
+        let interface = self.projected(id, node)?.interface()?;
         let input = interface.main_inputs().into_iter().next()?;
         let output = interface.main_outputs().into_iter().next()?;
         Some((
@@ -289,7 +321,7 @@ impl NodeContent for GraphContent<'_> {
         node: &UiNode,
         wire: &Wire<NodeId>,
     ) -> Option<(InputId, OutputId)> {
-        let interface = node.interface()?;
+        let interface = self.projected(id, node)?.interface()?;
         let plugs = |plug: WirePlug| plug.verify_plugs_or_unknown().is_ok();
         let input = (interface.main_inputs().into_iter())
             .map(|input| input_id(input.contract.id.as_str()))
@@ -333,7 +365,7 @@ const ARGUMENT_NOTE: &str = "<- argument";
 pub fn node_toggles(
     ui: &mut Ui,
     id: NodeId,
-    node: &UiNode,
+    node: ProjectedNode<'_>,
     entries: &DerivedEntries,
     ink: Color32,
     commands: &mut CommandQueue,
@@ -367,7 +399,7 @@ pub fn node_toggles(
             &format!("Its particles' {} is driven inside the scene", role.label()),
         );
     }
-    for (role, slot, on) in node.drive_toggles() {
+    for (role, slot, on) in node.input_values().drive_toggles() {
         let name = format!("Drive {}", role.label());
         let hover = if on {
             format!("Drives its {}: click to stop", role.label())

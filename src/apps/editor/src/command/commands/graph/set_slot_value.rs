@@ -44,7 +44,7 @@ impl Command for SetSlotValue {
         // Set in what the input holds: its 3D form for one following the dimension.
         let held = match fitted.clone().or_else(|| self.value.clone()) {
             Some(shown) => {
-                let (held, _) = (node.slot_value_or_default(slot))
+                let (held, _) = (node.input_values().slot_value_or_default(slot))
                     .internal_context("setting a value on an input only a wire feeds")?;
                 Some(slot.contract.held_after_edit(&held, shown)?)
             }

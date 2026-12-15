@@ -10,8 +10,8 @@ use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command_button::command_button_with;
 use crate::controller_widgets::{MappingContext, learn_mode_cell, show_mappings};
 use crate::document::{
-    Document, EntryInProject, NodeId, Origin, SceneId, UiNode, UiNodeKind, ValueAddress, input_id,
-    is_mappable,
+    Document, EntryInProject, NodeId, Origin, ProjectedNode, SceneId, UiNodeKind, ValueAddress,
+    input_id, is_mappable,
 };
 use crate::editor_state::WidgetRenders;
 use crate::errors::{Errors, show_error_body};
@@ -46,12 +46,12 @@ pub(super) fn show_node(
     let Some(node) = document.node(id) else {
         return hint(ui, "That node is gone.");
     };
-    let node = &node.payload;
+    let node = node.payload;
     let entries = document.entries();
     let wired = &document.wired_inputs(id);
     ui.heading(node.name(entries));
     if node.may_be_disabled()
-        || !node.drive_toggles().is_empty()
+        || !node.input_values().drive_toggles().is_empty()
         || !node.roles_driven_inside(entries).is_empty()
     {
         // The same toggles as on the canvas: whether it takes part, and what
@@ -176,15 +176,21 @@ pub(super) fn show_node(
         }
     }
     if node.kind().scene().is_some()
-        && let Some((placement, _)) = document.placement(id)
+        && let Some(placed) = document.placement(id)
     {
-        quality_editor(ui, id, placement.quality, context.bake_decisions, commands);
+        quality_editor(
+            ui,
+            id,
+            placed.placement.quality,
+            context.bake_decisions,
+            commands,
+        );
     }
 }
 
 /// Why `node` shows no input to set while its interface is not ready: still loading, or its
 /// scene does not load. `None` once it is ready.
-fn why_nothing_loaded(node: &UiNode) -> Option<&'static str> {
+fn why_nothing_loaded(node: ProjectedNode<'_>) -> Option<&'static str> {
     match node.interface_state() {
         InterfaceState::Ready(_) => None,
         InterfaceState::Pending => Some("Loading its inputs..."),
@@ -229,7 +235,7 @@ impl<'a> InspectorContext<'a> {
 fn show_inputs(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, &UiNode),
+    (id, node): (NodeId, ProjectedNode<'_>),
     wired: &BTreeSet<InputId>,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
@@ -245,7 +251,7 @@ fn show_inputs(
 fn implementation_dropdown(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, &UiNode),
+    (id, node): (NodeId, ProjectedNode<'_>),
     call: &PlacedScene,
     commands: &mut CommandQueue,
 ) {
@@ -327,7 +333,7 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
 fn value_grid(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, &UiNode),
+    (id, node): (NodeId, ProjectedNode<'_>),
     wired: &BTreeSet<InputId>,
     hidden: &BTreeSet<SlotId>,
     commands: &mut CommandQueue,
@@ -341,7 +347,7 @@ fn value_grid(
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)
         .show(ui, |ui| {
-            let toggles: Vec<SlotId> = (node.drive_toggles().into_iter())
+            let toggles: Vec<SlotId> = (node.input_values().drive_toggles().into_iter())
                 .map(|(_, slot, _)| slot)
                 .collect();
             for slot in node.scene_inputs() {
@@ -361,7 +367,7 @@ fn value_grid(
                 let Some(default) = &slot.fields(node.dimension()).default else {
                     continue;
                 };
-                let held = node.slot_value_as_set(slot).unwrap_or(default);
+                let held = node.input_values().slot_value_as_set(slot).unwrap_or(default);
                 shown += 1;
                 let slot_id = &slot.contract.id;
                 // A value following the dimension is held in 3D, shown in its UiNode's.
@@ -375,7 +381,7 @@ fn value_grid(
                     }
                 };
                 let value: &Value = in_dimension.as_ref().unwrap_or(held);
-                let mappable = is_mappable(node, slot);
+                let mappable = is_mappable(node.derived, slot);
                 let label = slot.label(node.dimension());
                 let target = ValueAddress::NodeInput {
                     node: id,
@@ -481,7 +487,7 @@ fn filter_editor(
     ui: &mut Ui,
     document: &Document,
     id: NodeId,
-    node: &UiNode,
+    node: ProjectedNode<'_>,
     commands: &mut CommandQueue,
 ) {
     let Some(scene) = document.scene_of(id) else {
@@ -626,7 +632,7 @@ const ARGUMENT_HINT: &str = "An argument of the function a wire passes this node
 fn show_picks(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, &UiNode),
+    (id, node): (NodeId, ProjectedNode<'_>),
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> usize {
@@ -718,7 +724,7 @@ pub(super) fn owned_inspector(
     let Some(node) = document.node(owned) else {
         return;
     };
-    let node = &node.payload;
+    let node = node.payload;
     if context.depth >= MAX_NESTED_DEPTH {
         return hint(
             ui,

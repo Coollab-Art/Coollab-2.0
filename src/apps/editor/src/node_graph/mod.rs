@@ -19,8 +19,8 @@ use crate::command::commands::Placing;
 use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{
-    Document, NodeId, OutputUiNode, Pin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
-    output_ui_nodes,
+    Document, NodeId, OutputUiNode, Pin, PinKind, ProjectedNode, SceneId, UiNode, UiNodeKind,
+    WirePlug, output_ui_nodes,
 };
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::placeable::PlaceAt;
@@ -308,6 +308,7 @@ impl NodeGraphState {
             shown_nodes(document, &take_highlighted_nodes(ui.ctx())),
             performance_badges,
             self.theme,
+            None,
         );
         let response = self.canvas.show(ui, graph, &mut content, &self.style);
         if let Some(node) = content.update_menu_requested() {
@@ -436,7 +437,7 @@ impl NodeGraphState {
             }
         }
         self.show_pin_menu(ui, document, commands);
-        self.show_node_menu(ui, graph, commands);
+        self.show_node_menu(ui, document, commands);
         self.show_update_menu(ui, document, origins, commands);
         self.show_quick_fix_menu(ui, document, commands);
 
@@ -498,18 +499,13 @@ impl NodeGraphState {
 
     /// The menu a right-click on a UiNode opened, at the pointer, until a
     /// click closes it or the UiNode is gone.
-    fn show_node_menu(
-        &mut self,
-        ui: &Ui,
-        graph: &Graph<UiNode, NodeId>,
-        commands: &mut CommandQueue,
-    ) {
+    fn show_node_menu(&mut self, ui: &Ui, document: &Document, commands: &mut CommandQueue) {
         let Some(menu) = &mut self.node_menu else {
             return;
         };
         let opening = std::mem::take(&mut menu.opening);
         let id = menu.node;
-        let Some(node) = graph.node(id) else {
+        let Some(node) = document.node(id) else {
             self.node_menu = None;
             return;
         };
@@ -523,7 +519,7 @@ impl NodeGraphState {
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
         .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
-        .show(|ui| node_menu_items(ui, commands, id, &node.payload));
+        .show(|ui| node_menu_items(ui, commands, id, node.payload));
         if shown.is_none() {
             self.node_menu = None;
         }
@@ -784,7 +780,7 @@ impl NodeGraphState {
 
 /// The menu of the UiNode `id`: enabling or disabling a rule,
 /// a Table of particles or a pack, converting a Value into an Input or back.
-fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: &UiNode) {
+fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: ProjectedNode<'_>) {
     let mut enabled = node.enabled();
     if node.may_be_disabled() && ui.checkbox(&mut enabled, "Enabled").changed() {
         commands.push(commands::graph::SetEnabled { node: id, enabled });

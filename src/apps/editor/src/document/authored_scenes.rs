@@ -111,9 +111,11 @@ impl Document {
         };
         let mut refreshed = false;
         for (node_id, node) in source.graph.nodes_mut() {
-            if shaped.contains(&node_id) {
+            if shaped.contains(&node_id)
+                && let Some(derived) = source.derived.get_mut(&node_id)
+            {
                 node.payload
-                    .refresh_from_entries(entries, node_id, placed_in);
+                    .refresh_from_entries(derived, entries, node_id, placed_in);
                 self.interfaces_read.insert(node_id);
                 refreshed = true;
             }
