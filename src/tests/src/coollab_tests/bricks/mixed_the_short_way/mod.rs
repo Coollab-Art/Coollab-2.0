@@ -30,12 +30,15 @@ pub fn test() -> Result<Project> {
     let mix = placing("mix", MIX);
     let values = vec![
         (
-            input_of(a.id, "degrees")?,
+            input_of(a.id(), "degrees")?,
             Value::Number(NumberValue(350.0)),
         ),
-        (input_of(b.id, "degrees")?, Value::Number(NumberValue(10.0))),
         (
-            input_of(mix.id, "t")?,
+            input_of(b.id(), "degrees")?,
+            Value::Number(NumberValue(10.0)),
+        ),
+        (
+            input_of(mix.id(), "t")?,
             Value::Percentage(PercentageValue(0.25)),
         ),
     ];

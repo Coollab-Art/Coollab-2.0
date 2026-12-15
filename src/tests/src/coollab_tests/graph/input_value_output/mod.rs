@@ -35,11 +35,11 @@ pub fn test() -> Result<Project> {
     let authored = Authored {
         values: vec![
             (
-                own_ui_node_value_key(ROOT, radius.id),
+                own_ui_node_value_key(ROOT, radius.id()),
                 Value::Number(NumberValue(0.3)),
             ),
             (
-                own_ui_node_value_key(ROOT, color.id),
+                own_ui_node_value_key(ROOT, color.id()),
                 Value::Color(ColorValue::new(1.0, 0.45, 0.0, 1.0)),
             ),
         ],

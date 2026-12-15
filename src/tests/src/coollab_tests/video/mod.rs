@@ -31,7 +31,7 @@ fn video_project(file: &str, ending: VideoEnding) -> Result<Project> {
     let video = ui_node("video", StoredKind::Scene(PlacedScene::new(VIDEO)));
     let ending_key = ValueKey::AuthoredValue {
         scene: ROOT,
-        of: AuthoredId::from(video.id),
+        of: AuthoredId::from(video.id()),
         slot: SlotPath::of_slot(SlotId::new("ending")?),
     };
     let mut scenes = Scenes::new();

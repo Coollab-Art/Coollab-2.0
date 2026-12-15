@@ -63,7 +63,7 @@ pub fn turn_off_in(graph: &mut UiGraph, turn_off: &TurnOff) {
     let id = match turn_off {
         TurnOff::Drive { node, .. } | TurnOff::Disable(node) => *node,
     };
-    let Some(node) = graph.nodes.iter_mut().find(|node| node.id == id) else {
+    let Some(node) = graph.nodes.iter_mut().find(|node| node.id() == id) else {
         return;
     };
     match turn_off {

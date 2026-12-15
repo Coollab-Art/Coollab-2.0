@@ -40,18 +40,18 @@ pub fn test() -> Result<Project> {
     let outline = ui_node("outline", StoredKind::Scene(PlacedScene::new(OUTLINE)));
     let shape = SlotId::new("shape")?;
     let mut picked = UiNode::new(
-        owned_id(outline.id, &shape, DISK_GRAPH),
+        owned_id(outline.id(), &shape, DISK_GRAPH),
         "disk graph",
         StoredKind::Scene(PlacedScene::new(DISK_GRAPH)),
     );
     picked.owner = Some(Owner::Input {
-        node: outline.id,
+        node: outline.id(),
         input: shape,
     });
     let radius = (
         ValueKey::AuthoredValue {
             scene: ROOT,
-            of: AuthoredId::from(picked.id),
+            of: AuthoredId::from(picked.id()),
             slot: SlotPath::of_slot(SlotId::new("radius")?),
         },
         Value::Number(NumberValue(0.25)),

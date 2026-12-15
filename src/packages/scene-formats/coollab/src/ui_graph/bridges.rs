@@ -69,7 +69,7 @@ pub(crate) fn routed_through_bridges<'a>(
     let mut routed = ui_graph.clone();
     let mut connections = Vec::with_capacity(routed.connections.len());
     for wire in std::mem::take(&mut routed.connections) {
-        let target = (ui_graph.nodes.get(wire.to.0)).map(|node| (node.id, &wire.to_input.slot));
+        let target = (ui_graph.nodes.get(wire.to.0)).map(|node| (node.id(), &wire.to_input.slot));
         let hops_of_wire = (wire.to_input.member.is_root())
             .then_some(target)
             .flatten()
@@ -129,7 +129,7 @@ pub(super) fn declared_bridged_wires(ui_graph: &UiGraph, scenes: &Scenes) -> Vec
         );
         match plugged {
             PlugInto::Bridged { bridge, .. } => Some(BridgedWire {
-                node: to.id,
+                node: to.id(),
                 input: wire.to_input.slot.clone(),
                 bridge,
             }),

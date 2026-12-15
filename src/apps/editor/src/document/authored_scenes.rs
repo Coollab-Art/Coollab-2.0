@@ -428,7 +428,7 @@ mod tests {
             ui_graph
                 .nodes
                 .iter()
-                .position(|placed| placed.id == node)
+                .position(|placed| placed.id() == node)
                 .unwrap(),
         );
         let (graph, _) = build_preview_graph(&ui_graph, previewed, document.compilable_scenes())?;

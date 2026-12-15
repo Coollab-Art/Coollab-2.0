@@ -349,7 +349,7 @@ fn pack_parameters(
         .map(|input| argument_pin(input, &binding.bound_types))
         .collect::<Result<_>>()?;
     let wiring = PlacementWiring::new(
-        (host.ui_graph.scene, node.id.into()),
+        (host.ui_graph.scene, node.id().into()),
         &(node.placement())
             .internal_context("a pack placing no scene")?
             .values_set_by_owner,

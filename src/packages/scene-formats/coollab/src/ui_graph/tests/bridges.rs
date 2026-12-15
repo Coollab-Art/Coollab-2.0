@@ -124,7 +124,7 @@ fn into_a_stroke(source: SceneId) -> Previewed {
 fn wire_owned_ids(graph: &UiGraph) -> Vec<NodeId> {
     (graph.nodes.iter())
         .filter(|node| matches!(node.owner, Some(Owner::Wire { .. })))
-        .map(|node| node.id)
+        .map(|node| node.id())
         .collect()
 }
 

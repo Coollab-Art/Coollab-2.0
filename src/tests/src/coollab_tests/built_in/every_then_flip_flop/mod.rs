@@ -26,7 +26,7 @@ pub fn test() -> Result<Project> {
     let period = (
         ValueKey::AuthoredValue {
             scene: ROOT,
-            of: AuthoredId::from(every.id),
+            of: AuthoredId::from(every.id()),
             slot: SlotPath::of_slot(SlotId::new("period")?),
         },
         Value::Duration(DurationValue::from_seconds_f64(0.5)),

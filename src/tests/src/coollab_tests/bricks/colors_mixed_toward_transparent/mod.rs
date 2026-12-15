@@ -35,19 +35,19 @@ pub fn test() -> Result<Project> {
     let squares = placing("squares", MIX);
     let values = vec![
         (
-            own_ui_node_value_key(ROOT, a.id),
+            own_ui_node_value_key(ROOT, a.id()),
             Value::Color(ColorValue::new(1.0, 0.45, 0.0, 1.0)),
         ),
         (
-            own_ui_node_value_key(ROOT, b.id),
+            own_ui_node_value_key(ROOT, b.id()),
             Value::Color(ColorValue::TRANSPARENT),
         ),
         (
-            input_of(mix.id, "t")?,
+            input_of(mix.id(), "t")?,
             Value::Percentage(PercentageValue(0.5)),
         ),
         (
-            input_of(squares.id, "a")?,
+            input_of(squares.id(), "a")?,
             Value::Color(ColorValue::TRANSPARENT),
         ),
     ];

@@ -1106,7 +1106,7 @@ mod tests {
             .unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
         assert_eq!(ui_graph.connections[0].to_input.to_string(), "input_image");
-        assert_eq!(ui_graph.nodes[ui_graph.connections[0].to.0].id, post);
+        assert_eq!(ui_graph.nodes[ui_graph.connections[0].to.0].id(), post);
     }
 
     /// The bug the positional translation had: editing a shader so its inputs

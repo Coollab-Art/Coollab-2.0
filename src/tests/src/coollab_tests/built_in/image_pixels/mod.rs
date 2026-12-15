@@ -89,7 +89,7 @@ fn scenes() -> Result<Scenes> {
 fn pin_key(node: &UiNode, input: &str) -> Result<ValueKey> {
     Ok(ValueKey::AuthoredValue {
         scene: ROOT,
-        of: AuthoredId::from(node.id),
+        of: AuthoredId::from(node.id()),
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }

@@ -43,7 +43,7 @@ pub fn test() -> Result<Project> {
 
     let size = ui_node("size", StoredKind::Value(number_value("size")));
     let size_value = (
-        own_ui_node_value_key(ROOT, size.id),
+        own_ui_node_value_key(ROOT, size.id()),
         Value::Number(NumberValue(0.4)),
     );
     let root = UiGraph::new(

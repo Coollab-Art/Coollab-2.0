@@ -39,12 +39,13 @@ pub fn test() -> Result<Project> {
         vec![
             ui_node(1, "left spray", rule(SPRAY)),
             ui_node(2, "right spray", rule(SPRAY)),
-            UiNode {
-                filter: ParticleFilter {
+            {
+                let mut gravity = ui_node(3, "gravity", rule(GRAVITY));
+                gravity.filter = ParticleFilter {
                     sources: vec![right],
                     condition: None,
-                },
-                ..ui_node(3, "gravity", rule(GRAVITY))
+                };
+                gravity
             },
         ],
         Vec::new(),

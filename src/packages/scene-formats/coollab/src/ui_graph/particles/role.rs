@@ -214,7 +214,7 @@ pub(super) fn draws_particles(ui_graph: &UiGraph, index: UiNodeIndex, particles:
 pub(crate) fn particle_sources(parts: ParticleSceneParts) -> Vec<NodeId> {
     (parts.ui_graph.nodes.iter())
         .filter(|node| parts.role_of(&node.kind).is_source())
-        .map(|node| node.id)
+        .map(|node| node.id())
         .collect()
 }
 

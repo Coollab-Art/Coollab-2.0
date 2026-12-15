@@ -26,7 +26,7 @@ pub fn test() -> Result<Project> {
     };
     let orange = ui_node("orange", StoredKind::Value(color));
     let values = vec![(
-        own_ui_node_value_key(ROOT, orange.id),
+        own_ui_node_value_key(ROOT, orange.id()),
         Value::Color(ColorValue::new(1.0, 0.45, 0.0, 0.5)),
     )];
     let graph = UiGraph::new(

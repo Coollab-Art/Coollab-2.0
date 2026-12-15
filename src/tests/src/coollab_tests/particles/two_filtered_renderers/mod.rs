@@ -36,12 +36,13 @@ const SPRAY: SceneId = SceneId::from_raw(3);
 pub fn test() -> Result<Project> {
     let soft = SoftDisk::new(PARTICLES, [4, 5], 0.0)?;
     let crisp = SoftDisk::new(PARTICLES, [6, 7], 1.0)?;
-    let sprites = |counter, label, condition: &str| UiNode {
-        filter: ParticleFilter {
+    let sprites = |counter, label, condition: &str| {
+        let mut node = ui_node(counter, label, StoredKind::Scene(PlacedScene::new(SPRITES)));
+        node.filter = ParticleFilter {
             sources: Vec::new(),
             condition: Some(condition.to_owned()),
-        },
-        ..ui_node(counter, label, StoredKind::Scene(PlacedScene::new(SPRITES)))
+        };
+        node
     };
     let particles = UiGraph::new(
         PARTICLES,

@@ -106,13 +106,9 @@ pub struct UiNodeIndex(pub usize);
 /// One UiNode the user placed on the canvas.
 #[derive(Debug, Clone)]
 pub struct UiNode {
-    /// Which UiNode it is, across every edit: what its scene's state is kept
-    /// under, what the values of its inputs left unwired are keyed by, and
-    /// what its errors and warnings point at. A placement's id too.
-    // TODO(Formats) a placement holds this id again (`ScenePlacement::id`), so changing one without
-    // the other makes two placements of one id: the canvas box could take its id from its
-    // placement, the UiNodes intrinsic to a scene keeping one of their own.
-    pub id: NodeId,
+    /// Its id while it is intrinsic to its scene; a placement's is its placement's, which
+    /// [`Self::id`] reads instead, so that the two cannot disagree.
+    intrinsic_id: NodeId,
     pub kind: UiNodeKind,
     /// The Bundle inputs, and members of them, the user split into their
     /// members' pins. Each member left unwired takes the rest's, or with no
@@ -205,10 +201,20 @@ impl UiNode {
         Self::of_kind(id, kind.into_kind(id, label, BTreeMap::new()))
     }
 
-    /// As [`Self::new`], of a kind already placed.
+    /// Which UiNode it is, across every edit: what its scene's state is kept under, what the
+    /// values of its inputs left unwired are keyed by, and what its errors and warnings point at.
+    /// Its placement's id, for one placing a scene.
+    pub fn id(&self) -> NodeId {
+        match self.kind.placement() {
+            Some((placement, _)) => NodeId::from(placement.id.0),
+            None => self.intrinsic_id,
+        }
+    }
+
+    /// As [`Self::new`], of a kind already placed: a placement keeps its own id.
     pub fn of_kind(id: NodeId, kind: UiNodeKind) -> Self {
         UiNode {
-            id,
+            intrinsic_id: id,
             kind,
             split_inputs: BTreeSet::new(),
             input_default: None,
@@ -225,7 +231,7 @@ impl UiNode {
             None => Cow::Owned(format!(
                 "{} #{}",
                 self.kind.name(|entry| entry.to_string()),
-                self.id
+                self.id()
             )),
         }
     }
@@ -244,7 +250,7 @@ impl UiNode {
     /// interface, and the values set on its placement's compile-time inputs compiled.
     fn hash_split(&self, compiled: &mut impl Hasher, interface_only: &mut impl Hasher) {
         let UiNode {
-            id,
+            intrinsic_id: _,
             kind,
             split_inputs,
             input_default,
@@ -252,7 +258,7 @@ impl UiNode {
             filter,
             owner,
         } = self;
-        (id, split_inputs).hash(compiled);
+        (self.id(), split_inputs).hash(compiled);
         (enabled, filter, owner).hash(compiled);
         if let Some(placement) = self.placement() {
             for (slot, value) in &placement.values {
@@ -587,7 +593,7 @@ pub(crate) fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
     move |error: Error| {
         error
             .context(format!("the node '{}'", node.label()))
-            .attach(AuthoredId::from(node.id))
+            .attach(AuthoredId::from(node.id()))
     }
 }
 

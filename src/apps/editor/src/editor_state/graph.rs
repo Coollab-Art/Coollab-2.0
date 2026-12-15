@@ -245,7 +245,7 @@ impl EditorState {
             Ok(built) => built,
             Err(error) => return self.fail_to_start_compile(error, None),
         };
-        let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
+        let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id()).collect();
         let Some(index) = node_ids.iter().position(|id| *id == previewed) else {
             let error = internal_error!("node {previewed} is not in the graph of its scene");
             return self.fail_to_start_compile(error, None);
@@ -304,12 +304,12 @@ impl EditorState {
             settings,
         } = translated;
         let roles = (ui_graph.nodes.iter())
-            .filter_map(|node| self.document.node(node.id))
+            .filter_map(|node| self.document.node(node.id()))
             .map(|node| node.payload.particle_role());
         if makes_no_particles(roles) {
             return self.show_empty_preview();
         }
-        let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
+        let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id()).collect();
         let packs = (self.document.entries())
             .particle_scenes_among(ui_graph.nodes.iter().flat_map(|node| node.kind.scene()));
         let started = self.tasks.spawn(GraphCompile {

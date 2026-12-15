@@ -444,7 +444,7 @@ fn a_table_spawner_makes_a_pool_of_the_table_wired_into_it() {
     };
     assert_eq!(
         warning.find::<AuthoredId>(),
-        Some(&ui_graph.nodes[1].id.into())
+        Some(&ui_graph.nodes[1].id().into())
     );
     compile(graph);
 }
@@ -476,7 +476,7 @@ fn a_filter_reads_a_table_spawner_s_columns() {
     assert_eq!(error.kind(), utils::ErrorKind::User);
     assert_eq!(
         error.find_all::<AuthoredId>().last().copied(),
-        Some(&ui_graph.nodes[2].id.into())
+        Some(&ui_graph.nodes[2].id().into())
     );
 }
 
@@ -965,7 +965,7 @@ fn a_spawner_holding_a_filter_is_an_internal_error() {
     assert_eq!(error.kind(), utils::ErrorKind::Internal);
     assert_eq!(
         error.find::<AuthoredId>(),
-        Some(&ui_graph.nodes[0].id.into())
+        Some(&ui_graph.nodes[0].id().into())
     );
 }
 

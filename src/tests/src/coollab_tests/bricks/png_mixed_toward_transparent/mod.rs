@@ -35,13 +35,13 @@ pub fn test() -> Result<Project> {
     let pattern = ui_node("pattern", StoredKind::Scene(PlacedScene::new(PATTERN)));
     let values = vec![
         (
-            own_ui_node_value_key(ROOT, transparent.id),
+            own_ui_node_value_key(ROOT, transparent.id()),
             Value::Color(ColorValue::TRANSPARENT),
         ),
         (
             ValueKey::AuthoredValue {
                 scene: ROOT,
-                of: AuthoredId::from(mix.id),
+                of: AuthoredId::from(mix.id()),
                 slot: SlotPath::of_slot(SlotId::new("t")?),
             },
             Value::Percentage(PercentageValue(0.25)),

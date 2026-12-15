@@ -33,7 +33,7 @@ const PAST_A_HALF: SceneId = SceneId::from_raw(4);
 pub fn test() -> Result<Project> {
     let half = ui_node("half", StoredKind::Value(number_value("half")));
     let half_value = (
-        own_ui_node_value_key(PAST_A_HALF, half.id),
+        own_ui_node_value_key(PAST_A_HALF, half.id()),
         Value::Number(NumberValue(0.5)),
     );
     let past_a_half = UiGraph::new(
@@ -61,7 +61,7 @@ pub fn test() -> Result<Project> {
         StoredKind::Scene(PlacedScene::new(PAST_A_HALF)),
     );
     predicate.owner = Some(Owner::Input {
-        node: filtered.id,
+        node: filtered.id(),
         input: SlotId::new("predicate")?,
     });
     Ok(Project {

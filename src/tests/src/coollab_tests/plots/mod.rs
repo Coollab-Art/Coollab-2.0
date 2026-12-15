@@ -101,7 +101,7 @@ fn shipped_drawn(
     if let Some((named, written)) = keys {
         let table = AuthoredTable::of_declared(&named, &TableRows::read(&named, &written)?)?;
         tables.set(
-            TableId::of_unwired_input(ROOT, AuthoredId::from(node.id), &at("keys")?),
+            TableId::of_unwired_input(ROOT, AuthoredId::from(node.id()), &at("keys")?),
             table.cells()?,
         );
     }
@@ -109,7 +109,7 @@ fn shipped_drawn(
         .map(|(input, value)| -> Result<(ValueKey, Value)> {
             let key = ValueKey::AuthoredValue {
                 scene: ROOT,
-                of: AuthoredId::from(node.id),
+                of: AuthoredId::from(node.id()),
                 slot: at(input)?,
             };
             Ok((key, value))

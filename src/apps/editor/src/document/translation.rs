@@ -90,10 +90,8 @@ impl Document {
             .with_internal_context(|| format!("scene {scene} is no graph"))?;
         let placed = (source.graph().node(node))
             .with_internal_context(|| format!("node {node} is not in the graph of its scene"))?;
-        let alone = ui_graph::UiNode {
-            owner: None,
-            ..ui_node(node, placed)
-        };
+        let mut alone = ui_node(node, placed);
+        alone.owner = None;
         Ok(UiGraph {
             resolution_scale: source.resolution_scale(),
             ..UiGraph::new(scene, vec![alone], Vec::new())
@@ -106,29 +104,27 @@ impl Document {
 fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
     // TODO(Time) the UiNode's inspector sets its placement's update rate, saved in the document.
     let kind = (node.payload.kind()).with_values(|_| node.payload.compile_time_values());
-    ui_graph::UiNode {
-        id,
-        kind,
-        split_inputs: node
+    let mut ui_node = ui_graph::UiNode::of_kind(id, kind);
+    ui_node.split_inputs = node
+        .payload
+        .split_pins()
+        .iter()
+        .filter(|pin| pin.side == Side::Input)
+        .map(|pin| pin.path.clone())
+        .collect();
+    ui_node.input_default = match node.payload.kind() {
+        UiNodeKind::Input(_) => node
             .payload
-            .split_pins()
-            .iter()
-            .filter(|pin| pin.side == Side::Input)
-            .map(|pin| pin.path.clone())
-            .collect(),
-        input_default: match node.payload.kind() {
-            UiNodeKind::Input(_) => node
-                .payload
-                .own_value()
-                .map(|(default, _)| default.into_owned()),
-            UiNodeKind::Placement { .. }
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Value(_)
-            | UiNodeKind::TableOfParticles(_) => None,
-        },
-        enabled: node.payload.enabled(),
-        filter: node.payload.filter().clone(),
-        owner: node.payload.owner().cloned(),
-    }
+            .own_value()
+            .map(|(default, _)| default.into_owned()),
+        UiNodeKind::Placement { .. }
+        | UiNodeKind::InheritedInput(_)
+        | UiNodeKind::Output(_)
+        | UiNodeKind::Value(_)
+        | UiNodeKind::TableOfParticles(_) => None,
+    };
+    ui_node.enabled = node.payload.enabled();
+    ui_node.filter = node.payload.filter().clone();
+    ui_node.owner = node.payload.owner().cloned();
+    ui_node
 }

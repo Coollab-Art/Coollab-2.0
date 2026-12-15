@@ -99,8 +99,8 @@ fn a_shape_into_a_brick_reading_one_crosses_its_call_as_code() {
     let mut read = unwired_inputs_read(&executable);
     read.sort();
     let mut expected = vec![
-        (disk.id, "radius".to_owned()),
-        (outline.id, "thickness".to_owned()),
+        (disk.id(), "radius".to_owned()),
+        (outline.id(), "thickness".to_owned()),
     ];
     expected.sort();
     assert_eq!(read, expected);
@@ -120,12 +120,12 @@ fn an_unwired_shape_input_places_the_projects_copy_of_its_default() {
     let scenes = brick_scenes_with_outline_default(DISK_ID);
     let executable = compile_against(&previewed, &scenes).unwrap();
     assert!(calls_a_scene(&executable));
-    let disk = owned_id(outline.id, &SlotId::new("shape").unwrap(), DISK_ID);
+    let disk = owned_id(outline.id(), &SlotId::new("shape").unwrap(), DISK_ID);
     assert_eq!(
         unwired_inputs_read(&executable),
         [
             (disk, "radius".to_owned()),
-            (outline.id, "thickness".to_owned())
+            (outline.id(), "thickness".to_owned())
         ]
     );
 }
@@ -864,7 +864,10 @@ fn an_unwired_role_input_of_a_number_is_a_value() {
     read.sort();
     assert_eq!(
         read,
-        [(sine.id, "amplitude".to_owned()), (sine.id, "x".to_owned())]
+        [
+            (sine.id(), "amplitude".to_owned()),
+            (sine.id(), "x".to_owned())
+        ]
     );
 }
 
@@ -1025,7 +1028,7 @@ fn an_unwired_table_input_reads_the_table_its_ui_node_holds() {
     };
     assert_eq!(
         *table,
-        TableId::of_unwired_input(GRAPH_ID, keyed.id.into(), &keys)
+        TableId::of_unwired_input(GRAPH_ID, keyed.id().into(), &keys)
     );
 }
 
@@ -1058,7 +1061,7 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     let TableCellsSource::Stored { table } = &reads[0].source else {
         panic!("a constant table read");
     };
-    let held = TableId::of_unwired_input(GRAPH_ID, keyed.id.into(), &SlotPath::of_slot(keys));
+    let held = TableId::of_unwired_input(GRAPH_ID, keyed.id().into(), &SlotPath::of_slot(keys));
     assert_eq!(*table, held);
 
     let setting_no_input = RING.replace("inputs: {keys", "inputs: {knots");
@@ -1129,7 +1132,7 @@ fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
     let reads = table_reads(&executable);
     assert!(!reads.is_empty());
     let curve = owned_id(
-        previewed.graph.nodes[0].id,
+        previewed.graph.nodes[0].id(),
         &SlotId::new("size").unwrap(),
         KEYED_CURVE_ID,
     );
@@ -1644,7 +1647,7 @@ fn a_graph_transition_s_image_inputs_shown_alone_read_their_stand_ins() {
     let owned: BTreeMap<String, SceneId> = (graph.nodes.iter())
         .filter_map(|node| {
             let (owner, _) = node.owner.as_ref()?.fed()?;
-            let owner = (graph.nodes.iter()).find(|candidate| candidate.id == owner)?;
+            let owner = (graph.nodes.iter()).find(|candidate| candidate.id() == owner)?;
             let part = owner.kind.archetype_part()?.label().to_owned();
             Some((part, node.kind.scene()?))
         })
@@ -1685,7 +1688,7 @@ fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
         archetype_part: None,
     };
     let pair = ui_node_of(StoredKind::Input(pair), "pair");
-    let pair_id = pair.id;
+    let pair_id = pair.id();
     graph.nodes.push(pair);
     let plan = plan_owned_nodes(&graph, &resolved, &scenes, None).unwrap();
     let failed: Vec<NodeId> = plan.errors.iter().map(|(node, _)| *node).collect();

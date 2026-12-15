@@ -96,7 +96,7 @@ pub(super) fn particle_system(
 fn conflict_within_a_pack(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
     let pack = (conflict.ids().first())
         .map(|id| id.outermost())
-        .and_then(|pack| ui_graph.nodes.iter().find(|node| node.id.0 == pack));
+        .and_then(|pack| ui_graph.nodes.iter().find(|node| node.id().0 == pack));
     let Some(pack) = pack else {
         return internal_error!("a conflict within a pack names no UiNode of its host");
     };
@@ -112,7 +112,7 @@ fn conflict_within_a_pack(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
 fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
     let label = |id: NodeId| {
         (ui_graph.nodes.iter())
-            .find(|node| node.id == id)
+            .find(|node| node.id() == id)
             .map_or_else(|| "?".to_owned(), |node| format!("'{}'", node.label()))
     };
     let (error, nodes) = match conflict {

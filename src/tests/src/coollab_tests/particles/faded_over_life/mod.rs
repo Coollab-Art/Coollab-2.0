@@ -39,7 +39,7 @@ pub fn test() -> Result<Project> {
     let size = (
         ValueKey::AuthoredValue {
             scene: PARTICLES,
-            of: AuthoredId::from(born_large.id),
+            of: AuthoredId::from(born_large.id()),
             slot: SlotPath::of_slot(SlotId::new("size")?),
         },
         Value::Length(LengthValue(0.12)),

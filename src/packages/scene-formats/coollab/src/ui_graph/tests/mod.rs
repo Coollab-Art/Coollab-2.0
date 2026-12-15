@@ -246,7 +246,7 @@ fn ui_node_of(kind: StoredKind, label: &str) -> UiNode {
 fn owned_by(owner: &UiNode, input: &str, scene: SceneId, label: &str) -> UiNode {
     let mut owned = ui_node(scene, label);
     owned.owner = Some(Owner::Input {
-        node: owner.id,
+        node: owner.id(),
         input: SlotId::new(input).unwrap(),
     });
     owned
@@ -387,8 +387,8 @@ fn two_placements_sharing_a_label_keep_separate_unwired_values() {
     let mut read = unwired_inputs_read(&executable);
     read.sort();
     let mut expected = vec![
-        (first.id, "amount".to_owned()),
-        (second.id, "amount".to_owned()),
+        (first.id(), "amount".to_owned()),
+        (second.id(), "amount".to_owned()),
     ];
     expected.sort();
     assert_eq!(read, expected);
@@ -518,7 +518,7 @@ fn a_scene_that_does_not_compile_points_at_its_node() {
     let error = compile_against(&previewed, &scenes()).unwrap_err();
     assert_eq!(
         error.find::<AuthoredId>(),
-        Some(&previewed.graph.nodes[1].id.into())
+        Some(&previewed.graph.nodes[1].id().into())
     );
 }
 
@@ -539,7 +539,7 @@ fn a_scene_s_warning_points_at_its_node() {
     };
     assert_eq!(
         warning.find::<AuthoredId>(),
-        Some(&previewed.graph.nodes[0].id.into())
+        Some(&previewed.graph.nodes[0].id().into())
     );
 }
 

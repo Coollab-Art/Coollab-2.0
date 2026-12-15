@@ -27,7 +27,7 @@ pub fn test() -> Result<Project> {
     let gradient = ui_node("gradient", StoredKind::Scene(PlacedScene::new(GRADIENT)));
     let keys = TableId::of_unwired_input(
         ROOT,
-        AuthoredId::from(gradient.id),
+        AuthoredId::from(gradient.id()),
         &SlotPath::of_slot(SlotId::new("keys")?),
     );
     let graph = UiGraph::new(

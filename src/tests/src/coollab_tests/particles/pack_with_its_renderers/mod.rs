@@ -106,9 +106,10 @@ fn fountain_graph() -> Result<UiGraph> {
     Ok(UiGraph::new(
         FOUNTAIN,
         vec![
-            UiNode {
-                input_default: Some(vector(0.0, -0.8)),
-                ..ui_node(1, "origin", StoredKind::Input(origin))
+            {
+                let mut origin = ui_node(1, "origin", StoredKind::Input(origin));
+                origin.input_default = Some(vector(0.0, -0.8));
+                origin
             },
             ui_node(2, "spray", StoredKind::Rule(RuleCall { entry: SPRAY })),
             ui_node(3, "gravity", StoredKind::Rule(RuleCall { entry: GRAVITY })),

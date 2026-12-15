@@ -39,12 +39,13 @@ pub fn test() -> Result<Project> {
         vec![
             ui_node(1, "spray", rule(SPRAY)),
             ui_node(2, "orange", rule(INIT_COLOR)),
-            UiNode {
-                filter: ParticleFilter {
+            {
+                let mut blue = ui_node(3, "blue when old", rule(COLOR_OVER_LIFE));
+                blue.filter = ParticleFilter {
                     sources: Vec::new(),
                     condition: Some("age > 0.5".to_owned()),
-                },
-                ..ui_node(3, "blue when old", rule(COLOR_OVER_LIFE))
+                };
+                blue
             },
         ],
         Vec::new(),

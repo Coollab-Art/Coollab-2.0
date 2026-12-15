@@ -342,7 +342,7 @@ fn a_missing_gone_or_misfit_pick_is_an_error_on_its_ui_node() {
         assert_eq!(error.kind(), utils::ErrorKind::User, "{picked:?}");
         assert_eq!(
             error.find::<AuthoredId>(),
-            Some(&previewed.graph.nodes[1].id.into()),
+            Some(&previewed.graph.nodes[1].id().into()),
             "{picked:?}"
         );
     }
@@ -1055,7 +1055,10 @@ mod graph_scenes {
         let error = build_scene_graph(&graph, &number_scenes(), &interface, &BoundSlots::default())
             .unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
-        assert_eq!(error.find::<AuthoredId>(), Some(&graph.nodes[1].id.into()));
+        assert_eq!(
+            error.find::<AuthoredId>(),
+            Some(&graph.nodes[1].id().into())
+        );
     }
 
     const PNG_ID: SceneId = SceneId::from_raw(34);
@@ -1297,12 +1300,12 @@ mod graph_scenes {
             shown: UiNodeIndex(1),
         };
         let executable = compile_against(&previewed, &number_scenes()).unwrap();
-        let key = own_ui_node_value_key(GRAPH_ID, previewed.graph.nodes[0].id);
+        let key = own_ui_node_value_key(GRAPH_ID, previewed.graph.nodes[0].id());
         assert_eq!(
             key,
             ValueKey::AuthoredValue {
                 scene: GRAPH_ID,
-                of: previewed.graph.nodes[0].id.into(),
+                of: previewed.graph.nodes[0].id().into(),
                 slot: SlotPath::of_slot(crate::value_input_id()),
             }
         );

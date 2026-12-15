@@ -301,7 +301,7 @@ impl<'a> SceneLowering<'a> {
             return Ok((value, Vec::new()));
         }
         let ui_node = self.ui_node(index)?;
-        let owned = (self.index.owned_by.get(&ui_node.id).cloned()).unwrap_or_default();
+        let owned = (self.index.owned_by.get(&ui_node.id()).cloned()).unwrap_or_default();
         let is_owned = |from: UiNodeIndex| owned.iter().any(|(index, _)| *index == from);
         let warnings = self.place_owned(graph, &owned, &Inherited { particles: None })?;
         let mut wired = self.wires_into_from(graph, index, None, is_owned)?;
@@ -337,7 +337,7 @@ impl<'a> SceneLowering<'a> {
                 .internal_context("the input holding a value has a default")?,
         };
         graph.stored_read(
-            own_ui_node_value_key(self.ui_graph.scene, ui_node.id),
+            own_ui_node_value_key(self.ui_graph.scene, ui_node.id()),
             declaration,
         )
     }
@@ -475,7 +475,7 @@ impl<'a> SceneLowering<'a> {
         let scene = self.scene_placed_by(ui_node)?;
         let scene = scene.as_ref();
         let interface = scene.interface().ready_or_error()?;
-        let owned = (self.index.owned_by.get(&ui_node.id).cloned()).unwrap_or_default();
+        let owned = (self.index.owned_by.get(&ui_node.id()).cloned()).unwrap_or_default();
         let is_owned = |from: UiNodeIndex| owned.iter().any(|(index, _)| *index == from);
         // The wires of UiNodes it does not own, which it places after: a renderer's Table of
         // particles is one, which what it owns reads the shape of.

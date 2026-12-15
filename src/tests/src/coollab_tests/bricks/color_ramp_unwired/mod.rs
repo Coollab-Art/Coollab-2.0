@@ -42,14 +42,14 @@ pub(super) fn red_to_blue_alone(
     });
     let extrapolation_key = ValueKey::AuthoredValue {
         scene: ROOT,
-        of: AuthoredId::from(ramp.id),
+        of: AuthoredId::from(ramp.id()),
         slot: SlotPath::of_slot(SlotId::new("extrapolation")?),
     };
     let mut tables = AuthoredTables::new();
     tables.set(
         TableId::of_unwired_input(
             ROOT,
-            AuthoredId::from(ramp.id),
+            AuthoredId::from(ramp.id()),
             &SlotPath::of_slot(SlotId::new("keys")?),
         ),
         AuthoredTable::of_declared(&named, &TableRows::read(&named, &keys)?)?.cells()?,

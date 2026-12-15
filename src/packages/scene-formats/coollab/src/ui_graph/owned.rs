@@ -576,7 +576,7 @@ pub fn place_owned_defaults(
     } = plan_owned_nodes(ui_graph, &ui_graph.owned_entry_copies, scenes, implicit)?;
     if let Some((node, error)) = errors.into_iter().next() {
         let label = (ui_graph.nodes.iter())
-            .find(|ui_node| ui_node.id == node)
+            .find(|ui_node| ui_node.id() == node)
             .map_or(Cow::Borrowed("?"), UiNode::label);
         return Err(error.context(format!("the node '{label}'")));
     }
@@ -594,7 +594,7 @@ pub fn place_owned_defaults(
         let index = UiNodeIndex(ui_graph.nodes.len());
         ui_graph.nodes.push(ui_node);
         if let Some((owner, input, output)) = wire {
-            let to = (ui_graph.nodes.iter().position(|node| node.id == owner))
+            let to = (ui_graph.nodes.iter().position(|node| node.id() == owner))
                 .ok_or_else(|| internal_error!("an owned node placed before its owner"))?;
             ui_graph.connections.push(UiConnection {
                 from: index,
@@ -614,7 +614,7 @@ impl OwnedNodesView for UiGraph {
     fn ui_nodes(&self) -> Vec<UiNodeView<'_, CompileTimeValues>> {
         (self.nodes.iter())
             .map(|node| UiNodeView {
-                id: node.id,
+                id: node.id(),
                 kind: &node.kind,
                 owner: node.owner.as_ref(),
                 enabled: node.enabled,
@@ -623,10 +623,10 @@ impl OwnedNodesView for UiGraph {
     }
 
     fn wired_into(&self, node: NodeId, input: &SlotId) -> Option<NodeId> {
-        let to = self.nodes.iter().position(|ui_node| ui_node.id == node)?;
+        let to = self.nodes.iter().position(|ui_node| ui_node.id() == node)?;
         let wire = (self.connections.iter())
             .find(|wire| wire.to == UiNodeIndex(to) && wire.to_input.slot == *input)?;
-        Some(self.nodes.get(wire.from.0)?.id)
+        Some(self.nodes.get(wire.from.0)?.id())
     }
 
     fn holds_table(&self, _: NodeId, _: &SlotPath) -> bool {
@@ -672,14 +672,14 @@ fn remove_nodes(ui_graph: &mut UiGraph, removed: &[NodeId]) {
     let mut new_index = Vec::with_capacity(ui_graph.nodes.len());
     let mut kept = 0;
     for node in &ui_graph.nodes {
-        if removed.contains(&node.id) {
+        if removed.contains(&node.id()) {
             new_index.push(None);
         } else {
             new_index.push(Some(UiNodeIndex(kept)));
             kept += 1;
         }
     }
-    ui_graph.nodes.retain(|node| !removed.contains(&node.id));
+    ui_graph.nodes.retain(|node| !removed.contains(&node.id()));
     ui_graph.connections = std::mem::take(&mut ui_graph.connections)
         .into_iter()
         .filter_map(|wire| {

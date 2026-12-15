@@ -36,12 +36,13 @@ const GRAVITY: SceneId = SceneId::from_raw(4);
 
 pub fn test() -> Result<Project> {
     let (left, right) = (NodeId::new(0, 1), NodeId::new(0, 2));
-    let colour_of = |counter, label, source| UiNode {
-        filter: ParticleFilter {
+    let colour_of = |counter, label, source| {
+        let mut node = ui_node(counter, label, rule(INIT_COLOR));
+        node.filter = ParticleFilter {
             sources: vec![source],
             condition: None,
-        },
-        ..ui_node(counter, label, rule(INIT_COLOR))
+        };
+        node
     };
     let particles = UiGraph::new(
         PARTICLES,

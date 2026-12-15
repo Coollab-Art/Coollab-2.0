@@ -237,7 +237,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
                 continue;
             }
             let index = UiNodeIndex(index);
-            let id = UiNodePath::inside(path, node.id.into());
+            let id = UiNodePath::inside(path, node.id().into());
             let role = parts.role_of(&node.kind);
             // The editor clears a filter its UiNode does not take, a rule become a spawner's.
             if !role.may_hold_a_filter() && !node.filter.lets_every_particle_pass() {
@@ -377,7 +377,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         };
         let (first_member, first_pack, first_error) =
             (self.members.len(), self.packs.len(), self.errors.len());
-        let id = UiNodePath::inside(path, node.id.into());
+        let id = UiNodePath::inside(path, node.id().into());
         let pack_path = id.ui_nodes();
         self.packs.push(Pack {
             host: parts,
@@ -697,7 +697,7 @@ fn at_ui_node_in<'n>(
 ) -> impl Fn(Error) -> Error + 'n {
     let own = parts.ui_graph.nodes.get(index.0);
     let outermost =
-        (path.first()).and_then(|pack| compiled.nodes.iter().find(|node| node.id.0 == *pack));
+        (path.first()).and_then(|pack| compiled.nodes.iter().find(|node| node.id().0 == *pack));
     move |error| {
         [own, outermost]
             .into_iter()
