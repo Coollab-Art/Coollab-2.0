@@ -139,10 +139,16 @@ fn show_cell_conflict(
         if ui.button("Keep both").clicked() {
             commands.push(commands::conflicts::Keep { id });
         }
-        if ui.button(format!("Remove {}", name(conflict.shown))).clicked() {
+        if ui
+            .button(format!("Remove {}", name(conflict.shown)))
+            .clicked()
+        {
             commands.push(settle(CellSettlement::RemoveShown));
         }
-        if ui.button(format!("Remove {}", name(conflict.hidden))).clicked() {
+        if ui
+            .button(format!("Remove {}", name(conflict.hidden)))
+            .clicked()
+        {
             commands.push(settle(CellSettlement::RemoveHidden));
         }
     });

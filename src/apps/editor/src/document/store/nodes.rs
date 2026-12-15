@@ -283,7 +283,8 @@ pub(in crate::document) fn set_filter(
 /// Switcher's clip or layer, or a placement nested in one.
 pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<()> {
     let holders = holders(doc, scene)?;
-    if let Some(holder) = (holders.iter()).find(|holder| child_map(holder, &id.to_string()).is_some())
+    if let Some(holder) =
+        (holders.iter()).find(|holder| child_map(holder, &id.to_string()).is_some())
     {
         return holder
             .delete(&id.to_string())

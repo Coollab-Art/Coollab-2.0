@@ -58,8 +58,8 @@ pub(super) use nodes::{
 };
 pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
 pub(super) use switcher::{
-    CLIPS, GRID_COLUMNS, LAYERS, StoredClipFields, StoredLayer, StoredSwitcher,
-    insert_clip, insert_layer, remove_clip, remove_layer, set_clip_cell, set_clip_while_hidden,
+    CLIPS, GRID_COLUMNS, LAYERS, StoredClipFields, StoredLayer, StoredSwitcher, insert_clip,
+    insert_layer, remove_clip, remove_layer, set_clip_cell, set_clip_while_hidden,
     set_column_count, set_column_name, set_layer_name, set_layer_order, set_while_hidden,
 };
 pub(super) use tables::{
@@ -538,7 +538,7 @@ pub(super) fn field_at(doc: &LoroDoc, path: &[Index]) -> Field {
             .map(|(node, pin)| Field::SplitPin(node, pin)),
         _ => None,
     };
-    parsed.unwrap_or_else(|| Field::Other(path_text))
+    parsed.unwrap_or(Field::Other(path_text))
 }
 
 pub(super) fn remove_scene(doc: &LoroDoc, id: SceneId) -> Result<()> {
@@ -631,9 +631,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
             (
                 EntrySource::Graph(_) | EntrySource::Particles { .. } | EntrySource::Switcher(_),
                 dependencies,
-            ) => {
-                dependencies.unwrap_or_default()
-            }
+            ) => dependencies.unwrap_or_default(),
             (EntrySource::AuthoredTable(_), _) => Dependencies::default(),
         };
         let scene = EntryInProject {

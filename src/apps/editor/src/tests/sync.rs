@@ -13,8 +13,7 @@ use crate::command::commands::{asset as asset_commands, conflicts, graph, projec
 use crate::document::test_support::scene_kind;
 use crate::document::{
     AssetFile, AssetId, AuthoredIdMinter, CellSettlement, Conflict, Document, Edit, Field,
-    FieldConflict, GridCell, NodeId, Person, derive_entries, input_id,
-    session_name,
+    FieldConflict, GridCell, NodeId, Person, derive_entries, input_id, session_name,
 };
 use crate::project::{
     Heartbeat, ImportMode, ProjectFile, ReadFromOthers, read_document, write_heartbeat,
@@ -748,7 +747,7 @@ fn field_conflict(editor: &TestEditor) -> (u64, FieldConflict) {
     let [(id, Conflict::Field(conflict))] = &conflicts(editor)[..] else {
         panic!("one conflict on a field expected: {:?}", conflicts(editor));
     };
-    (*id, conflict.clone())
+    (*id, (**conflict).clone())
 }
 
 /// Moves the UiNode `node` to `to` in the editor, as a drag would.
@@ -1081,7 +1080,10 @@ fn a_cell_both_filled_is_offered_and_moved_by_default() {
     assert_eq!(conflict.cell, cell);
     assert_eq!(conflict.other, "Bob (laptop)");
     let switcher = editor.document().switcher(scene).unwrap();
-    assert_eq!(switcher.clips_in(cell).collect::<BTreeSet<_>>(), BTreeSet::from([mine, theirs]));
+    assert_eq!(
+        switcher.clips_in(cell).collect::<BTreeSet<_>>(),
+        BTreeSet::from([mine, theirs])
+    );
     let hidden = conflict.hidden;
 
     editor

@@ -22,7 +22,7 @@ use utils::{OptionExt, Result, ResultExt};
 /// What this session and another changed at once.
 #[derive(Clone, Debug)]
 pub enum Conflict {
-    Field(FieldConflict),
+    Field(Box<FieldConflict>),
     Cell(CellConflict),
 }
 
@@ -382,7 +382,7 @@ impl Document {
                 } else {
                     mine_value.clone()
                 };
-                conflicts.push(Conflict::Field(FieldConflict {
+                conflicts.push(Conflict::Field(Box::new(FieldConflict {
                     use_other: edit_setting(&self.loro, &field, &path, not_kept)?,
                     field,
                     other: other.to_owned(),
@@ -391,7 +391,7 @@ impl Document {
                     theirs_short: short(&theirs_value),
                     mine: mine_value,
                     theirs: theirs_value,
-                }));
+                })));
             }
         }
         Ok(conflicts)

@@ -6,9 +6,7 @@
 //! fill one cell: the document keeps both clips, the merge review moves one.
 
 use super::nodes::{write_fresh_node_fields, write_owner};
-use super::{
-    NAME, ORDER, OWNED, SLOT_VALUES, child_list, child_map, scene, scene_child, to_loro,
-};
+use super::{NAME, ORDER, OWNED, SLOT_VALUES, child_list, child_map, scene, scene_child, to_loro};
 use crate::document::{GridCell, NodeId, SceneId, StoredKind};
 use coollab_formats::{Column, LayerId, SwitcherSettings};
 use loro::{LoroDoc, LoroMap, LoroMovableList};
@@ -89,7 +87,9 @@ pub(in crate::document) struct StoredClipFields {
 /// The fields of a new Switcher scene, into its map `scene`: no column, no layer, no clip.
 pub(super) fn write_switcher(scene: &LoroMap) -> Result<()> {
     let context = "could not write a Switcher scene";
-    scene.insert(super::KIND, SWITCHER).internal_context(context)?;
+    scene
+        .insert(super::KIND, SWITCHER)
+        .internal_context(context)?;
     scene
         .insert(WHILE_HIDDEN, to_loro(&WhileHidden::default())?)
         .internal_context(context)?;

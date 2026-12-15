@@ -3,9 +3,9 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
+use crate::document::Conflict;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use crate::document::Conflict;
 use utils::{OptionExt, Result, internal_error};
 
 /// Settle a conflict with the value the document did not keep: the other

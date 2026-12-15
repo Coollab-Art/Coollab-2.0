@@ -362,9 +362,12 @@ impl Document {
     /// input, with the scene and the placement holding each.
     fn node_tables(&self) -> impl Iterator<Item = (SceneId, NodeId, &SlotPath, &AuthoredTable)> {
         (self.scenes.keys())
-            .flat_map(|scene| (self.placements_in(*scene)).map(move |(node, placed)| (*scene, node, placed)))
+            .flat_map(|scene| {
+                (self.placements_in(*scene)).map(move |(node, placed)| (*scene, node, placed))
+            })
             .flat_map(|(scene, node, placed)| {
-                (placed.values.values.tables.iter()).map(move |(slot, table)| (scene, node, slot, table))
+                (placed.values.values.tables.iter())
+                    .map(move |(slot, table)| (scene, node, slot, table))
             })
     }
 
@@ -856,7 +859,10 @@ impl Document {
         if let Some(node) = self.node(id) {
             return Some(node.payload.input_values());
         }
-        if let Some((_, layer)) = self.switcher_source_of(id).and_then(|source| source.layer_of_node(id)) {
+        if let Some((_, layer)) = self
+            .switcher_source_of(id)
+            .and_then(|source| source.layer_of_node(id))
+        {
             return Some(layer.input_values());
         }
         Some(self.placement(id)?.input_values())
@@ -924,7 +930,10 @@ impl Document {
         if let Some(node) = self.node(id) {
             return Some(node.payload.derived());
         }
-        if let Some((_, layer)) = self.switcher_source_of(id).and_then(|source| source.layer_of_node(id)) {
+        if let Some((_, layer)) = self
+            .switcher_source_of(id)
+            .and_then(|source| source.layer_of_node(id))
+        {
             return Some(layer.derived());
         }
         Some(self.placement(id)?.derived())
@@ -936,7 +945,10 @@ impl Document {
         if let Some(node) = self.node(id) {
             return Some(node.payload.name(self.entries()));
         }
-        if let Some((_, layer)) = self.switcher_source_of(id).and_then(|source| source.layer_of_node(id)) {
+        if let Some((_, layer)) = self
+            .switcher_source_of(id)
+            .and_then(|source| source.layer_of_node(id))
+        {
             return Some(layer.name.clone());
         }
         Some(self.placement(id)?.name(self.entries()))
@@ -1180,7 +1192,10 @@ impl Document {
         let switchers = (self.scenes.values())
             .filter_map(|scene| scene.switcher_source())
             .map(|switcher| switcher.order);
-        graphs.chain(switchers).map(|order| order + 1.0).fold(0.0, f64::max)
+        graphs
+            .chain(switchers)
+            .map(|order| order + 1.0)
+            .fold(0.0, f64::max)
     }
 }
 

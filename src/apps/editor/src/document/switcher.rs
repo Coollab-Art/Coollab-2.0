@@ -4,7 +4,9 @@
 //! (`coollab_formats::Switcher`).
 
 use super::derived::refresh_placement;
-use super::projection::{authored, bind_placement, nested_of, nested_tree, resolve_outputs, take_nested};
+use super::projection::{
+    authored, bind_placement, nested_of, nested_tree, resolve_outputs, take_nested,
+};
 use super::store::{StoredClipFields, StoredLayer, StoredSwitcher};
 use super::translation::{compiled_nested, compiled_placement};
 use super::{
@@ -22,7 +24,17 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// A cell of a Switcher's grid: a layer, and a column of it.
 #[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, schemars::JsonSchema,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
 )]
 pub struct GridCell {
     pub layer: LayerId,
@@ -181,7 +193,10 @@ impl SwitcherSource {
 
     /// The placements nested in the inputs of `holder` - a clip, a layer, or a placement nested
     /// in either - by input.
-    pub fn nested_in_inputs_of(&self, holder: NodeId) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
+    pub fn nested_in_inputs_of(
+        &self,
+        holder: NodeId,
+    ) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
         if let Some(clip) = self.clips.get(&holder) {
             return Some(&clip.placement.nested);
         }
@@ -252,7 +267,10 @@ impl Document {
         stored: StoredSwitcher,
         changes: &mut Changes,
     ) -> Result<SwitcherSource> {
-        let previous = self.scenes.get(&id).and_then(|scene| scene.switcher_source());
+        let previous = self
+            .scenes
+            .get(&id)
+            .and_then(|scene| scene.switcher_source());
         let (changed, gone) = match previous {
             Some(previous) if previous.stored == stored => (BTreeSet::new(), Vec::new()),
             Some(previous) => {
@@ -263,7 +281,8 @@ impl Document {
                 let changed = changed_holders(&previous.stored, &stored);
                 let held_by_changed = |node: &NodeId| {
                     changed.contains(node)
-                        || (previous.nested.get(node)).is_some_and(|at| changed.contains(&at.path.node))
+                        || (previous.nested.get(node))
+                            .is_some_and(|at| changed.contains(&at.path.node))
                 };
                 let gone: Vec<NodeId> = previous.ids().filter(held_by_changed).collect();
                 (changed, gone)
@@ -294,7 +313,12 @@ impl Document {
                 changed.contains(node)
                     || (switcher.nested.get(node)).is_some_and(|at| changed.contains(&at.path.node))
             })
-            .map(|(node, placement)| (node, placement.values.values.tables.keys().cloned().collect()))
+            .map(|(node, placement)| {
+                (
+                    node,
+                    placement.values.values.tables.keys().cloned().collect(),
+                )
+            })
             .collect();
         for (node, tables) in fresh {
             self.interfaces_read.insert(node);
@@ -312,17 +336,26 @@ impl Document {
         placing: &BTreeSet<SceneId>,
     ) -> bool {
         let entries = &self.entries;
-        let Some(switcher) = (self.scenes.get_mut(&scene))
-            .and_then(|scene| scene.source.switcher_source_mut())
+        let Some(switcher) =
+            (self.scenes.get_mut(&scene)).and_then(|scene| scene.source.switcher_source_mut())
         else {
             return false;
         };
         let shapes = |placement: &Placement| {
-            (placement.placements().iter())
-                .any(|placement| placement.placed.scene().is_some_and(|scene| placing.contains(&scene)))
+            (placement.placements().iter()).any(|placement| {
+                placement
+                    .placed
+                    .scene()
+                    .is_some_and(|scene| placing.contains(&scene))
+            })
         };
         let mut refreshed = Vec::new();
-        let SwitcherSource { clips, layers, nested, .. } = switcher;
+        let SwitcherSource {
+            clips,
+            layers,
+            nested,
+            ..
+        } = switcher;
         let roots = (clips.values_mut().map(|clip| &mut clip.placement)).chain(
             (layers.values_mut())
                 .flat_map(|layer| layer.nested.values_mut())
@@ -335,7 +368,12 @@ impl Document {
             refresh_placement(placement, entries, AuthoredSceneSpec::Switcher);
             resolve_outputs(&mut placement.nested, nested);
             bind_placement(placement);
-            refreshed.extend(placement.placements().iter().map(|placement| NodeId::placing(placement.id)));
+            refreshed.extend(
+                placement
+                    .placements()
+                    .iter()
+                    .map(|placement| NodeId::placing(placement.id)),
+            );
         }
         let any = !refreshed.is_empty();
         self.interfaces_read.extend(refreshed);
@@ -399,15 +437,13 @@ fn build_switcher(
     }
     let mut clips = BTreeMap::new();
     for (clip_id, raw) in &stored.clips {
-        let StoredClipFields {
-            cell,
-            while_hidden,
-        } = serde_json::from_value(raw.clone())
+        let StoredClipFields { cell, while_hidden } = serde_json::from_value(raw.clone())
             .internal_context("a clip in the document is malformed")?;
         let mut node = store::parse_node(raw.clone())?;
         let nested = take_nested(&mut node)?;
         let (authored, _) = authored(node)?;
-        let UiNodeKind::Placement(mut placement) = authored.into_ui_node(*clip_id, String::new()).kind
+        let UiNodeKind::Placement(mut placement) =
+            authored.into_ui_node(*clip_id, String::new()).kind
         else {
             return Err(internal_error!("clip {clip_id} places no scene"));
         };
@@ -526,11 +562,23 @@ mod tests {
     fn a_clip_moves_and_goes_and_a_layer_takes_its_clips_with_it() {
         let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
         let (scene, layer) = switcher(&mut document, &mut minter);
-        let first = add_clip(&mut document, &mut minter, scene, GridCell { layer, column: 0 });
-        let second = add_clip(&mut document, &mut minter, scene, GridCell { layer, column: 1 });
+        let first = add_clip(
+            &mut document,
+            &mut minter,
+            scene,
+            GridCell { layer, column: 0 },
+        );
+        let second = add_clip(
+            &mut document,
+            &mut minter,
+            scene,
+            GridCell { layer, column: 1 },
+        );
 
         let to = GridCell { layer, column: 2 };
-        Edit::MoveClip { id: first, to }.apply(&mut document).unwrap();
+        Edit::MoveClip { id: first, to }
+            .apply(&mut document)
+            .unwrap();
         assert_eq!(document.switcher(scene).unwrap().clips()[&first].cell, to);
         // The column of a clip stays.
         let narrower = Edit::SetColumnCount { scene, count: 2 };

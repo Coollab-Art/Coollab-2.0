@@ -91,7 +91,10 @@ fn nest_default(
             .map(|entry| entry.interface().as_ref())
             .with_internal_context(|| format!("the library has no default {}", group.label()))?;
         let output = (interface.output_playing(output)).with_internal_context(|| {
-            format!("the default {} has no output playing its part", group.label())
+            format!(
+                "the default {} has no output playing its part",
+                group.label()
+            )
         })?;
         output_id(output.contract.id.as_str())
     };

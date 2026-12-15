@@ -8,16 +8,16 @@ use super::{
     GridCell, MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId, StoredKind,
     TableAt, layer_node_id, store,
 };
-use coollab_formats::LayerId;
-use runtime::operations::prelude::WhileHidden;
 use crate::document::Owner;
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
 use control::{ControlChangeId, Reading};
+use coollab_formats::LayerId;
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutputId, Wire};
+use runtime::operations::prelude::WhileHidden;
 use runtime::{ColumnId, PlaybackSpeed};
 use scene_format::EntryMetadata;
 use slots::prelude::Value;
@@ -393,7 +393,8 @@ impl Edit {
         };
         let verify_cell = |scene: SceneId, cell: GridCell, doing: &str| {
             let switcher = verify_switcher(scene, doing)?;
-            if !switcher.layers.contains_key(&cell.layer) || cell.column >= switcher.column_count() {
+            if !switcher.layers.contains_key(&cell.layer) || cell.column >= switcher.column_count()
+            {
                 return Err(internal_error!(
                     "{doing} the cell of layer {} and column {} of scene {scene}, which it does not have",
                     cell.layer,
@@ -674,7 +675,9 @@ impl Edit {
                 let scene = scene_of(owner, "placing a function for")?;
                 verify_scene(scene, "adding a node to")?
                     .authored_spec()
-                    .with_internal_context(|| format!("adding a node to scene {scene}, which is not authored"))?;
+                    .with_internal_context(|| {
+                        format!("adding a node to scene {scene}, which is not authored")
+                    })?;
                 if document.contains(id) {
                     return Err(internal_error!(
                         "adding node {id}, which the document already holds"

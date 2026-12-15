@@ -1,8 +1,8 @@
+use crate::command::commands::switcher::AddLayer;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::command::commands::switcher::AddLayer;
 use crate::document::{AuthoredSceneSpec, Edit, graph_scene_edits, new_scene_id};
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
@@ -28,7 +28,9 @@ pub struct Add {
 pub enum NewScene {
     /// A node graph, holding the Inputs and Outputs playing `template`'s
     /// parts.
-    Graph { template: GraphTemplate },
+    Graph {
+        template: GraphTemplate,
+    },
     Particles {
         #[schemars(with = "crate::command::schema::Dimension")]
         dimension: Dimension,

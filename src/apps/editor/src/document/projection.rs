@@ -371,7 +371,10 @@ impl Document {
                     EntrySource::Switcher(self.project_switcher(id, switcher, &mut changes)?)
                 }
             };
-            if renamed && source.copy_source().is_none() && !matches!(source, EntrySource::AuthoredTable(_)) {
+            if renamed
+                && source.copy_source().is_none()
+                && !matches!(source, EntrySource::AuthoredTable(_))
+            {
                 changes.scenes.insert(id);
             }
             self.scenes.insert(

@@ -108,7 +108,9 @@ impl Document {
                 graph: source,
                 settings,
             }) => (AuthoredSceneSpec::Particles(*settings), source),
-            Some(EntrySource::Switcher(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_))
+            Some(
+                EntrySource::Switcher(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_),
+            )
             | None => {
                 return Err(internal_error!("scene {graph} is not a graph"));
             }
@@ -176,7 +178,9 @@ impl Document {
             return Ok(Some((unloadable, None)));
         }
         if entry.switcher_source().is_some() {
-            return self.derive_switcher_again(id, is_known).map(|scene| scene.map(|scene| (scene, None)));
+            return self
+                .derive_switcher_again(id, is_known)
+                .map(|scene| scene.map(|scene| (scene, None)));
         }
         let ui_graph = self.to_ui_graph(id)?;
         // What they depend on too - the default functions their unwired inputs may place: a copy

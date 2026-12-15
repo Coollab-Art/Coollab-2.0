@@ -61,10 +61,12 @@ fn order_at(ctx: &CommandContext, layer: LayerId, to: usize) -> Result<f64> {
         )
         .fix("give a place from 0, the bottom"));
     }
-    Ok(match (to.checked_sub(1).map(|below| others[below]), others.get(to)) {
-        (None, None) => 0.0,
-        (None, Some(above)) => above - 1.0,
-        (Some(below), None) => below + 1.0,
-        (Some(below), Some(above)) => (below + above) / 2.0,
-    })
+    Ok(
+        match (to.checked_sub(1).map(|below| others[below]), others.get(to)) {
+            (None, None) => 0.0,
+            (None, Some(above)) => above - 1.0,
+            (Some(below), None) => below + 1.0,
+            (Some(below), Some(above)) => (below + above) / 2.0,
+        },
+    )
 }

@@ -3,17 +3,15 @@
 
 use super::{redo, undo};
 use crate::command::commands::graph::SetSlotValue;
-use crate::command::{Command, CommandCompletion};
 use crate::command::commands::scene::{Add, NewScene};
 use crate::command::commands::switcher::{
     AddLayer, FillCell, MoveClip, MoveLayer, RemoveClip, RemoveLayer, SetColumns,
 };
+use crate::command::{Command, CommandCompletion};
 use crate::document::test_support::entry_id;
 use crate::document::{GridCell, NodeId, PlacementAt, SceneId, layer_node_id};
 use crate::test_harness::TestEditor;
-use coollab_formats::{
-    LayerId, SELECTION_INPUT, blend_input, selection_options, transition_input,
-};
+use coollab_formats::{LayerId, SELECTION_INPUT, blend_input, selection_options, transition_input};
 use slots::prelude::{EnumValue, Value};
 use slots::{SlotId, SlotPath};
 
@@ -65,7 +63,9 @@ fn a_new_switcher_has_a_layer_with_a_transition_and_a_blend() {
     let nested = &switcher.layers()[&layer].nested;
     assert!(nested.contains_key(&transition_input()) && nested.contains_key(&blend_input()));
     for held in nested.values() {
-        let at = editor.document().placement(NodeId::placing(held.placement.id));
+        let at = editor
+            .document()
+            .placement(NodeId::placing(held.placement.id));
         assert!(at.unwrap().derived().interface().is_some());
     }
 }
@@ -122,24 +122,40 @@ fn a_layer_is_added_moved_and_removed_each_undone() {
     editor.settle();
     let stacked = |editor: &TestEditor| -> Vec<LayerId> {
         let switcher = editor.document().switcher(scene).unwrap();
-        switcher.stacked_layers().into_iter().map(|(id, _)| id).collect()
+        switcher
+            .stacked_layers()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
     };
     assert_eq!(stacked(&editor), vec![bottom, top]);
 
-    editor
-        .run_command(MoveLayer { layer: top, to: 0 })
-        .unwrap();
+    editor.run_command(MoveLayer { layer: top, to: 0 }).unwrap();
     assert_eq!(stacked(&editor), vec![top, bottom]);
     undo(&mut editor);
     assert_eq!(stacked(&editor), vec![bottom, top]);
 
-    let clip = fill(&mut editor, scene, GridCell { layer: top, column: 1 }, "generator.fs");
+    let clip = fill(
+        &mut editor,
+        scene,
+        GridCell {
+            layer: top,
+            column: 1,
+        },
+        "generator.fs",
+    );
     editor.run_command(RemoveLayer { layer: top }).unwrap();
     assert_eq!(stacked(&editor), vec![bottom]);
     assert_eq!(cell_of(&editor, clip), None);
     undo(&mut editor);
     assert_eq!(stacked(&editor), vec![bottom, top]);
-    assert_eq!(cell_of(&editor, clip), Some(GridCell { layer: top, column: 1 }));
+    assert_eq!(
+        cell_of(&editor, clip),
+        Some(GridCell {
+            layer: top,
+            column: 1
+        })
+    );
 
     undo(&mut editor); // The fill.
     undo(&mut editor); // The layer.
@@ -151,7 +167,12 @@ fn a_layer_is_added_moved_and_removed_each_undone() {
 fn a_column_holding_a_clip_is_not_removed() {
     let mut editor = TestEditor::new();
     let (scene, layer) = add_switcher(&mut editor);
-    fill(&mut editor, scene, GridCell { layer, column: 2 }, "generator.fs");
+    fill(
+        &mut editor,
+        scene,
+        GridCell { layer, column: 2 },
+        "generator.fs",
+    );
     assert!(is_unavailable(&mut editor, SetColumns { scene, count: 2 }));
     editor.run_command(SetColumns { scene, count: 3 }).unwrap();
     assert_eq!(editor.document().switcher(scene).unwrap().column_count(), 3);
@@ -178,7 +199,12 @@ fn a_column_is_selected_through_the_layer_selection() {
     let values = editor.document().input_values(node).unwrap();
     let (read, _) = values.unwired_value(&selection).unwrap();
     assert_eq!(read.into_owned(), second);
-    assert!(editor.document().unwired_input_key(node, &SlotId::new(SELECTION_INPUT).unwrap()).is_some());
+    assert!(
+        editor
+            .document()
+            .unwired_input_key(node, &SlotId::new(SELECTION_INPUT).unwrap())
+            .is_some()
+    );
 }
 
 /// A Switcher's clips and layers are there after a restart.
@@ -186,7 +212,12 @@ fn a_column_is_selected_through_the_layer_selection() {
 fn a_switcher_is_there_after_a_restart() {
     let mut editor = TestEditor::new();
     let (scene, layer) = add_switcher(&mut editor);
-    fill(&mut editor, scene, GridCell { layer, column: 1 }, "generator.fs");
+    fill(
+        &mut editor,
+        scene,
+        GridCell { layer, column: 1 },
+        "generator.fs",
+    );
     let before = editor.document().to_switcher(scene).unwrap();
 
     let editor = editor.restart();
