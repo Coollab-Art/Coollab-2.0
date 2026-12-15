@@ -17,16 +17,16 @@ use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{
-    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
+    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, owned_id, place_owned_defaults,
 };
 use coollab_formats::{
-    BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
-    StoredKind, ValueDeclaration, shipped_modules,
+    BrickText, BuiltInSource, CompileTimeValues, GRAPH_UI_NODE_PIN, InputDeclaration, Nested,
+    OutputDeclaration, PlacedScene, Placement, StoredKind, ValueDeclaration, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::AuthoredId;
 use runtime::{AuthoredTables, TableId};
-use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
+use scene_format::{FileFormat, Placed, Scene, SceneHashes, SceneId, Scenes};
 use slots::{BridgeStep, EditingSpec, LeafType, LibraryEntryId, SlotId, SlotType, ValueType};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -150,6 +150,32 @@ fn with_bridge_copies(mut project: Project) -> Result<Project> {
 /// A UiNode labelled `label`, its id derived from the label.
 fn ui_node(label: &str, kind: StoredKind) -> UiNode {
     UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
+}
+
+/// Nests in the input `input` of the placement of `owner` a placement of `scene` labelled `label`,
+/// fed from its output `output`, as a scene picked for the input is: its id.
+fn nest(
+    owner: &mut UiNode,
+    input: &str,
+    (scene, label): (SceneId, &str),
+    output: &str,
+) -> Result<NodeId> {
+    let input = SlotId::new(input)?;
+    let id = owned_id(owner.id(), &input, scene);
+    let placement = Placement::new(
+        id.into(),
+        label,
+        Placed::Scene(scene),
+        CompileTimeValues::new(),
+    );
+    let nested = Nested {
+        output: SlotId::new(output)?,
+        placement,
+    };
+    let owner_placement = (owner.placement_mut())
+        .ok_or_else(|| internal_error!("nesting a placement in a UiNode placing no scene"))?;
+    owner_placement.nested.insert(input, nested);
+    Ok(id)
 }
 
 /// From the output `output` of the UiNode at `from` into the input `input` of the one at `to`.

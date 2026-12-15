@@ -4,15 +4,15 @@
 //! See `266-Graph Scenes.md`.
 
 use crate::ui_graph::{
-    GraphIndex, UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph, interface_of,
-    node_at, upstream_of,
+    GraphIndex, InputDefault, UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph,
+    interface_of, node_at, upstream_of,
 };
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, PlacedAs, ShownValueType, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::ValueFunctionType;
-use scene_format::{SceneFormat, Scenes, is_stored_at_a_resolution_scale};
+use scene_format::{Placed, SceneFormat, Scenes, is_stored_at_a_resolution_scale};
 use slots::{
     ArgumentUse, Arriving, Carrier, CodeEncoding, Dimension, Form, Genericity, InheritedRole,
     InputSlot, InputSlotContract, Interface, LeafType, NotAnArgument, OutputSlot,
@@ -129,8 +129,9 @@ pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
     let mut inputs: Vec<InputSlot> = Vec::new();
     for node in &ui_graph.nodes {
         if let UiNodeKind::Input(input) = &node.kind {
-            let slot =
-                (input.interface_slot(node.input_default.as_ref())).map_err(at_node(node))?;
+            let slot = (input
+                .interface_slot(node.input_default.as_ref().and_then(InputDefault::value)))
+            .map_err(at_node(node))?;
             inputs.push(slot);
         }
     }
@@ -614,27 +615,35 @@ pub(crate) fn inherited_roles(
         if let UiNodeKind::InheritedInput(input) = &node.kind {
             add(input.role.clone());
         }
-        let (Some(scene), Some(placement)) = (node.kind.scene(), node.placement()) else {
+        let (Some(_), Some(placement)) = (node.kind.scene(), node.placement()) else {
             continue;
         };
-        for role in placement.update_rate.clock_roles() {
-            add(InheritedRole::Clock(role));
-        }
-        let Some(interface) = scenes.interface(scene) else {
-            continue;
-        };
-        for input in &interface.inputs {
-            let contract = &input.contract;
-            let path = SlotPath::of_slot(contract.id.clone());
-            let wired = wired_inputs.contains(&(index, &path));
-            if let Some(role) = contract.role.as_ref().and_then(|role| role.inherited()) {
-                if !wired {
-                    add(role.clone());
-                }
-                continue;
+        // The placements nested in it read their roles where it is placed.
+        for (rank, placed) in placement.placements().into_iter().enumerate() {
+            for role in placed.update_rate.clock_roles() {
+                add(InheritedRole::Clock(role));
             }
-            if contract.slot_type().is_function_of_a_position_2d() && !wired {
-                add(InheritedRole::render_size());
+            let Placed::Scene(scene) = placed.placed else {
+                continue;
+            };
+            let Some(interface) = scenes.interface(scene) else {
+                continue;
+            };
+            let is_top = rank == 0;
+            for input in &interface.inputs {
+                let contract = &input.contract;
+                let path = SlotPath::of_slot(contract.id.clone());
+                let wired = placed.nested.contains_key(&contract.id)
+                    || (is_top && wired_inputs.contains(&(index, &path)));
+                if let Some(role) = contract.role.as_ref().and_then(|role| role.inherited()) {
+                    if !wired {
+                        add(role.clone());
+                    }
+                    continue;
+                }
+                if contract.slot_type().is_function_of_a_position_2d() && !wired {
+                    add(InheritedRole::render_size());
+                }
             }
         }
     }

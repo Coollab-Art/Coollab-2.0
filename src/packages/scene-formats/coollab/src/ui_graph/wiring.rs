@@ -1,65 +1,61 @@
-//! What the wires into a UiNode carry, read from the UiNodes placed before it.
+//! What feeds the inputs of a placement - a wire from a UiNode placed before it, or the placement
+//! nested in the input - read once, as a value, as a function of some of its inputs, or called on
+//! each row.
 
 use super::place::SceneLowering;
 use super::{UiNodeIndex, interface_of};
 use compiler::hir_graph::HirGraph;
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
+use runtime::AuthoredId;
 use scene_format::{Wire, read_member};
-use slots::{Interface, SlotPath, SlotType, refusal_error};
+use slots::{InputSlotContract, Interface, PassableScene, SlotPath, SlotType, refusal_error};
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
-impl SceneLowering<'_> {
-    /// What each wire into the UiNode at `index` carries, by the input or member it plugs into:
-    /// its producer's output - or, from a scene passed as a function of some of its inputs, that
-    /// function, where the input `reader` declares takes it (`Placed::read_as_function`).
-    /// `reader` is the UiNode's interface, `None` for one whose inputs read no function. A user
-    /// error on a wire reading a function its scene cannot be passed as.
+impl<'a> SceneLowering<'a> {
+    /// What feeds each input of the UiNode at `index`, by the input or member it plugs into: each
+    /// wire into it, and each placement nested in its own, placed here
+    /// ([`Self::nested_feeds`]), read as [`Self::read_feed`] says. `reader` is the UiNode's
+    /// interface, `None` for one whose inputs read no function. Also the warnings of what is
+    /// nested in it.
     pub(super) fn wires_into(
-        &self,
+        &mut self,
         graph: &mut HirGraph,
         index: UiNodeIndex,
         reader: Option<&Interface>,
-    ) -> Result<BTreeMap<SlotPath, Wire>> {
-        self.wires_into_from(graph, index, reader, |_| true)
+    ) -> Result<(BTreeMap<SlotPath, Wire>, Vec<Error>)> {
+        let mut wired = self.canvas_wires_into(graph, index, reader)?;
+        let Some(placement) = self.ui_node(index)?.placement() else {
+            return Ok((wired, Vec::new()));
+        };
+        let (nested, warnings) = self.nested_feeds(graph, placement, reader, None)?;
+        wired.extend(nested);
+        Ok((wired, warnings))
     }
 
-    /// [`Self::wires_into`], of the wires from the UiNodes `keep_producer` keeps alone.
-    pub(super) fn wires_into_from(
-        &self,
+    /// [`Self::wires_into`], of the wires of the canvas alone.
+    pub(super) fn canvas_wires_into(
+        &mut self,
         graph: &mut HirGraph,
         index: UiNodeIndex,
         reader: Option<&Interface>,
-        keep_producer: impl Fn(UiNodeIndex) -> bool,
     ) -> Result<BTreeMap<SlotPath, Wire>> {
         let mut wired = BTreeMap::new();
-        let wires = self.connections_into(index).iter();
-        for connection in wires.filter(|wire| keep_producer(wire.from)) {
+        for connection in self.connections_into(index).to_vec() {
             let reads = reader.and_then(|reader| reader.input_contract_at(&connection.to_input));
             // A scene wired into an input calling it on each row is compiled into its reader's
             // (`BoundSlots::functions`): no data on the wire.
-            if reads.is_some_and(|reads| reads.is_called_on_rows()) {
+            if reads.is_some_and(InputSlotContract::is_called_on_rows) {
                 continue;
             }
-            let in_the_wire = || format!("reading the wire into '{}'", connection.to_input);
-            let placed = self
-                .placed(connection.from)
-                .internal_context("it is fed by a node that has not been built yet")?;
-            let value = output_at(graph, &placed.outputs, &connection.from_output)
-                .with_context(in_the_wire)?;
-            let read_as_function =
-                (placed.read_as_function).get(&(index, connection.to_input.clone()));
-            let producer = match (read_as_function, reads) {
-                (Some(Ok(function)), Some(_)) => function.clone(),
-                (Some(Err(refusal)), Some(reads)) => {
-                    let from = produced_slot_type(&value).unwrap_or_else(|| reads.slot_type());
-                    let input = connection.to_input.to_string();
-                    return Err(refusal_error(&from, &reads.slot_type(), &input, refusal));
-                }
-                // Given no `reader`, the UiNode reads no function: asking its interface,
-                // `SceneLowering::functions_by_wire` read none for it either.
-                (Some(_), None) | (None, _) => value,
-            };
+            let from = AuthoredId::from(self.ui_node(connection.from)?.id());
+            let producer = self.read_feed(
+                graph,
+                from,
+                &connection.from_output,
+                reads,
+                &connection.to_input,
+            )?;
             let from_interface = interface_of(&self.ui_node(connection.from)?.kind, self.scenes)?;
             wired.insert(
                 connection.to_input.clone(),
@@ -71,6 +67,54 @@ impl SceneLowering<'_> {
             );
         }
         Ok(wired)
+    }
+
+    /// What the output `output` of the UiNode, or the placement nested in one, `from`, placed
+    /// before, feeds the input `into` of a reader declaring `reads` of it - `None` for one reading
+    /// no function: its value, or, for a whole output of a scene into an input reading a
+    /// function, that scene passed as a function of some of its inputs
+    /// (`slots::PassableScene::read_by`), built once per arguments. A user error where it cannot
+    /// be passed as the function `reads` reads.
+    pub(super) fn read_feed(
+        &mut self,
+        graph: &mut HirGraph,
+        from: AuthoredId,
+        output: &SlotPath,
+        reads: Option<&InputSlotContract>,
+        into: &SlotPath,
+    ) -> Result<OutputPin<TypedAtConstruction>> {
+        let host_scene = self.ui_graph.scene;
+        let placed = (self.placed_mut(from))
+            .internal_context("it is fed by a node that has not been built yet")?;
+        let value = output_at(graph, &placed.outputs, output)
+            .with_context(|| format!("reading the wire into '{into}'"))?;
+        let (Some(reads), Some(passable)) = (reads, &placed.passable) else {
+            return Ok(value);
+        };
+        if !output.member.is_root() || reads.code_functions_read().next().is_none() {
+            return Ok(value);
+        }
+        let passable_scene = PassableScene {
+            interface: &passable.interface,
+            label: (&passable.placement.label).into(),
+            users_wires: &passable.users_wires,
+        };
+        match passable_scene.read_by(reads)? {
+            Ok(None) => Ok(value),
+            Ok(Some(function)) => {
+                if let Some(built) = placed.functions.get(&function.arguments) {
+                    return Ok(built.clone());
+                }
+                let built = passable.place_as_function(graph, host_scene, &function)?;
+                placed.functions.insert(function.arguments, built.clone());
+                Ok(built)
+            }
+            Err(refusal) => {
+                let from = produced_slot_type(&value).unwrap_or_else(|| reads.slot_type());
+                let into = into.to_string();
+                Err(refusal_error(&from, &reads.slot_type(), &into, &refusal))
+            }
+        }
     }
 }
 

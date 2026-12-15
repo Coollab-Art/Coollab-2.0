@@ -41,12 +41,12 @@ pub mod virtual_controller;
 pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
+use crate::document::Owner;
 use crate::document::{
     AssetFile, AssetId, AssetPlan, AuthoredIdMinter, Document, Edit, NewVersion, NodeId,
     PortableAsset, PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId,
     StoredKind, ValueAddress, input_id, new_scene_id,
 };
-use coollab_formats::ui_graph::Owner;
 use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
 use coollab_scenes::MainTab;
 use egui_noodle::{InPin, OutPin, Wire};

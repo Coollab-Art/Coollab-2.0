@@ -14,7 +14,7 @@ use compiler::particles::Dimension;
 use runtime::ValueKey;
 use runtime::operations::prelude::DataType;
 use scene_format::{EntryMetadata, InterfaceState, SceneId};
-use scene_format::{InlineSource, Placed, Scene, ScenePlacement};
+use scene_format::{InlineSource, NestedPlacement, Placed, Scene, ScenePlacement};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
@@ -50,7 +50,7 @@ pub enum UiNodeKind<A = CompileTimeValues> {
     /// to the UiNodes inside; shown on its own, its graph gives the default
     /// set on its input [`VALUE_INPUT`], which placing the graph copies
     /// onto the UiNode placing it - or, an Input of an image, the function standing in for its
-    /// graph's input, a UiNode it owns for its input [`DEFAULT_FUNCTION_INPUT`].
+    /// graph's input, nested in its input [`DEFAULT_FUNCTION_INPUT`].
     Input(InputDeclaration),
     /// One of the inputs every graph inherits from the graph placing it
     /// (its time, its date, its render size): what is wired into the pin
@@ -82,6 +82,9 @@ pub type CompileTimeValues = BTreeMap<SlotId, Value>;
 
 /// A scene placed by a UiNode, setting the values `A` on its inputs.
 pub type Placement<A = CompileTimeValues> = ScenePlacement<InlineScene, A>;
+
+/// A placement nested in an input of another, as the function placed there.
+pub type Nested<A = CompileTimeValues> = NestedPlacement<InlineScene, A>;
 
 /// A scene only the UiNode placing it holds, made from what the user typed on it.
 #[derive(Clone, Debug, Hash, PartialEq)]
@@ -224,8 +227,9 @@ pub const GRAPH_UI_NODE_PIN: &str = "value";
 pub const VALUE_INPUT: &str = "own_value";
 
 /// The id of the input of an Input UiNode of an image: the function it gives while its graph is
-/// shown on its own, a UiNode it owns, placed as its graph's input places one while nothing is
-/// wired into it. Only that UiNode feeds it (`Feeding::Owned`). See `309-Default Functions.md`.
+/// shown on its own, a placement nested in it, placed as its graph's input places one while
+/// nothing is wired into it. Only that placement feeds it (`Feeding::Owned`). See
+/// `309-Default Functions.md`.
 pub const DEFAULT_FUNCTION_INPUT: &str = "default_function";
 
 /// A scene placed by a UiNode, as [`StoredKind`] stores it: the shape a project wrote.
@@ -464,13 +468,13 @@ pub struct OutputDeclaration {
 
 impl<A> UiNodeKind<A> {
     /// The same UiNode, its placement setting the values `values` makes of what it sets now.
-    pub fn with_values<B>(&self, values: impl FnOnce(&Placement<A>) -> B) -> UiNodeKind<B> {
+    pub fn with_values<B>(&self, values: impl Fn(&Placement<A>) -> B) -> UiNodeKind<B> {
         match self {
             UiNodeKind::Placement {
                 placement,
                 placed_as,
             } => UiNodeKind::Placement {
-                placement: placement.with_values(values(placement)),
+                placement: placement.with_values(&values),
                 placed_as: *placed_as,
             },
             UiNodeKind::Input(input) => UiNodeKind::Input(input.clone()),
@@ -616,7 +620,7 @@ impl<A> UiNodeKind<A> {
     }
 
     /// The entry whose inputs it takes, the scene it places or its rule's: the one whose defaults
-    /// it places into its inputs left unwired, as UiNodes it owns (`ui_graph::defaults_to_place`).
+    /// it nests in its inputs left unwired (`ui_graph::defaults_to_place`).
     /// `None` for a UiNode intrinsic to the scene, and for one placing a scene only it holds.
     pub fn scene_or_rule_entry(&self) -> Option<SceneId> {
         match self.placement()?.0.placed {
@@ -667,7 +671,7 @@ impl<A> UiNodeKind<A> {
     /// it would place: an Output's one input pin, the one output pin of the
     /// others, each [`GRAPH_UI_NODE_PIN`], the input no wire feeds of a
     /// Value and of an Input of a value ([`VALUE_INPUT`]), the input of an Input of an image the
-    /// UiNode it owns feeds ([`DEFAULT_FUNCTION_INPUT`]), and the one input
+    /// placement nested in it feeds ([`DEFAULT_FUNCTION_INPUT`]), and the one input
     /// pin of a Table of particles - and those of a scene only its placement holds. `None` for a
     /// UiNode placing a scene or a rule of the project, whose slots are that scene's or that
     /// rule's.
@@ -949,7 +953,7 @@ impl PlacedScene {
 impl InputDeclaration {
     /// Its pins: its one output pin, and the input no wire feeds of an Input of a value, its
     /// default ([`VALUE_INPUT`]), or of an image, the function it gives shown on its own
-    /// ([`DEFAULT_FUNCTION_INPUT`]) - the one standing in for its graph's input, a UiNode it owns.
+    /// ([`DEFAULT_FUNCTION_INPUT`]) - the one standing in for its graph's input, nested in it.
     pub fn own_interface(&self) -> Result<Interface> {
         let own_input = match own_value_slot("Default", &self.slot_type, &self.editing_spec) {
             Some(held) => Some(held?),
@@ -965,8 +969,8 @@ impl InputDeclaration {
     }
 
     /// The input [`DEFAULT_FUNCTION_INPUT`] of an Input of an image: the slot its graph's
-    /// interface declares, placing the same function standing in for it, fed only by the UiNode
-    /// it owns.
+    /// interface declares, placing the same function standing in for it, fed only by the
+    /// placement nested in it.
     fn default_function_slot(&self) -> Result<InputSlot> {
         let id = SlotId::new(DEFAULT_FUNCTION_INPUT)?;
         let mut slot = self.slot_of(id, "Default")?;

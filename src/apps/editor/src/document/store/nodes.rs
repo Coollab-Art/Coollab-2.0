@@ -5,10 +5,10 @@ use super::{
     TableFields, VALUES_SET_BY_OWNER, child_map, child_map_or_inserted, from_loro, scene_child,
     to_loro,
 };
+use crate::document::Owner;
 use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, StoredKind};
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
-use coollab_formats::ui_graph::Owner;
 use egui::Pos2;
 use egui_noodle::{InputId, OutputId};
 use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};

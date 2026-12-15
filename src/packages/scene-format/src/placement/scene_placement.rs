@@ -55,6 +55,17 @@ pub struct ScenePlacement<I, A> {
     // TODO(Time) once the rate has its UI, make it a value of the call set from the placement's
     // inspector instead of a constant; the editor sets none yet.
     pub update_rate: UpdateRate<FrequencyValue>,
+    /// The placements nested in its inputs, by input: the function placed into each, its default
+    /// or one the user picked, which it places as what feeds that input.
+    pub nested: BTreeMap<SlotId, NestedPlacement<I, A>>,
+}
+
+/// A placement nested in an input of another ([`ScenePlacement::nested`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NestedPlacement<I, A> {
+    /// Its output feeding the input.
+    pub output: SlotId,
+    pub placement: ScenePlacement<I, A>,
 }
 
 /// Where a placement is placed.
@@ -98,7 +109,25 @@ impl<I, A> ScenePlacement<I, A> {
             values_set_by_owner: BTreeMap::new(),
             quality: QualityTrade::default(),
             update_rate: UpdateRate::EveryFrame,
+            nested: BTreeMap::new(),
         }
+    }
+
+    /// It, then the placements nested in it, at any depth, each before those nested in it.
+    pub fn placements(&self) -> Vec<&Self> {
+        let mut placements = vec![self];
+        for nested in self.nested.values() {
+            placements.extend(nested.placement.placements());
+        }
+        placements
+    }
+
+    /// The placement `id`: it, or one nested in it at any depth, to edit.
+    pub fn placement_mut(&mut self, id: ScenePlacementId) -> Option<&mut Self> {
+        if self.id == id {
+            return Some(self);
+        }
+        (self.nested.values_mut()).find_map(|nested| nested.placement.placement_mut(id))
     }
 
     /// The id of the scene it places: one only it holds is identified by its own id.
@@ -109,8 +138,9 @@ impl<I, A> ScenePlacement<I, A> {
         }
     }
 
-    /// The same placement, setting `values` on its inputs.
-    pub fn with_values<B>(&self, values: B) -> ScenePlacement<I, B>
+    /// The same placement, each placement in it setting the values `values` makes of what it
+    /// sets now.
+    pub fn with_values<B>(&self, values: &impl Fn(&Self) -> B) -> ScenePlacement<I, B>
     where
         I: Clone,
     {
@@ -118,15 +148,22 @@ impl<I, A> ScenePlacement<I, A> {
             id: self.id,
             label: self.label.clone(),
             placed: self.placed.clone(),
-            values,
+            values: values(self),
             values_set_by_owner: self.values_set_by_owner.clone(),
             quality: self.quality,
             update_rate: self.update_rate.clone(),
+            nested: (self.nested.iter())
+                .map(|(input, nested)| {
+                    let placement = nested.placement.with_values(values);
+                    let output = nested.output.clone();
+                    (input.clone(), NestedPlacement { output, placement })
+                })
+                .collect(),
         }
     }
 
-    /// Feeds `compiled` what of it its host compiles to: all but its values, which `values`
-    /// hashes itself, and its label.
+    /// Feeds `compiled` what of it its host compiles to: all but its values, and those of the
+    /// placements nested in it, which their holder hashes.
     pub fn hash_compiled(&self, compiled: &mut impl Hasher)
     where
         I: Hash,
@@ -139,11 +176,17 @@ impl<I, A> ScenePlacement<I, A> {
             values_set_by_owner,
             quality,
             update_rate,
+            nested,
         } = self;
         (id, label, placed, values_set_by_owner, quality).hash(compiled);
         update_rate.map(|_| ()).hash(compiled);
         if let Some(rate) = update_rate.rate() {
             hash_value(ValueRef::Frequency(rate), compiled);
+        }
+        nested.len().hash(compiled);
+        for (input, nested) in nested {
+            (input, &nested.output).hash(compiled);
+            nested.placement.hash_compiled(compiled);
         }
     }
 

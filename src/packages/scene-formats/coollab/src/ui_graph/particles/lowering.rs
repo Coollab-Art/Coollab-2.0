@@ -100,7 +100,8 @@ fn lower_particles(
     let system_nodes = ParticleSystemUiNodes::of(parts);
     system_nodes.verify()?;
     let (mut scenes, mut warnings) = lower_scenes(&system_nodes, &mut graph, inputs)?;
-    let rule_wires = wire_rules(&system_nodes, &mut graph, &scenes)?;
+    let (rule_wires, warned) = wire_rules(&system_nodes, &mut graph, &mut scenes)?;
+    warnings.extend(warned);
     let mut sources = system_nodes.sources()?;
     for rule in &mut sources.rules {
         let member = (system_nodes.member(&rule.id))
@@ -113,7 +114,7 @@ fn lower_particles(
     warnings.extend(connect_members(
         &system_nodes,
         &mut graph,
-        &scenes,
+        &mut scenes,
         &mut system,
         rule_wires,
     )?);
@@ -205,11 +206,11 @@ type LoweredScenes<'a> = HashMap<Vec<AuthoredId>, SceneLowering<'a>>;
 
 /// The scene inlined by the pack UiNodes `path`, lowered.
 fn lowered_scene<'s, 'a>(
-    scenes: &'s LoweredScenes<'a>,
+    scenes: &'s mut LoweredScenes<'a>,
     path: &[AuthoredId],
-) -> Result<&'s SceneLowering<'a>> {
+) -> Result<&'s mut SceneLowering<'a>> {
     scenes
-        .get(path)
+        .get_mut(path)
         .internal_context("a scene of a particle system not lowered")
 }
 
@@ -228,7 +229,7 @@ fn lower_scenes<'a>(
     let mut scenes = LoweredScenes::from([(Vec::new(), lowered)]);
     for pack in &system_nodes.packs {
         let located = at_pack(compiled, pack);
-        let host = lowered_scene(&scenes, pack.id.enclosing())?;
+        let host = lowered_scene(&mut scenes, pack.id.enclosing())?;
         let (parameters, warned) = pack_parameters(pack, host, graph).map_err(&located)?;
         warnings.extend(warned.into_iter().map(&located));
         let (lowered, warned) = lower_scene(
@@ -290,7 +291,7 @@ fn lower_scene<'a>(
 fn connect_members(
     system_nodes: &ParticleSystemUiNodes,
     graph: &mut HirGraph,
-    scenes: &LoweredScenes,
+    scenes: &mut LoweredScenes,
     system: &mut HirParticleSystem,
     mut rule_wires: RuleWires,
 ) -> Result<Vec<Error>> {
@@ -299,12 +300,13 @@ fn connect_members(
     for member in &system_nodes.members {
         let scene = lowered_scene(scenes, member.id().enclosing())?;
         let located = at_member(compiled, member);
-        let table_wired_into = |graph: &mut HirGraph| -> Result<OutputPin<TypedAtConstruction>> {
-            let wires = (scene.wires_into(graph, member.index, None)).map_err(&located)?;
-            let wire = (wires.get(&SlotPath::of_slot(graph_ui_node_pin_id())))
-                .internal_context("a Table of particles has no wire into it")?;
-            Ok(wire.producer.clone())
-        };
+        let mut table_wired_into =
+            |graph: &mut HirGraph| -> Result<OutputPin<TypedAtConstruction>> {
+                let (wires, _) = (scene.wires_into(graph, member.index, None)).map_err(&located)?;
+                let wire = (wires.get(&SlotPath::of_slot(graph_ui_node_pin_id())))
+                    .internal_context("a Table of particles has no wire into it")?;
+                Ok(wire.producer.clone())
+            };
         match &member.kind {
             // At most one: two are a conflict, which `particle_system` refuses.
             MemberKind::Population(_) => {
@@ -335,12 +337,12 @@ type PackParameters = BTreeMap<SlotId, OutputPin<TypedAtConstruction>>;
 /// input (an image transparent). Also the warnings of its wires.
 fn pack_parameters(
     pack: &Pack,
-    host: &SceneLowering,
+    host: &mut SceneLowering,
     graph: &mut HirGraph,
 ) -> Result<(PackParameters, Vec<Error>)> {
     let pins = pack.pins;
     let node = host.ui_node(pack.ui_node)?;
-    let wired = host.wires_into(graph, pack.ui_node, Some(pins))?;
+    let (wired, mut warnings) = host.wires_into(graph, pack.ui_node, Some(pins))?;
     let binding = binding_of(pins, &wired, None)?;
     // The pins of its scene's run-time inputs, connected as a scene placed in a graph has its
     // inputs connected, then read by its Input UiNodes.
@@ -358,7 +360,7 @@ fn pack_parameters(
         &wired,
         &node.split_inputs,
     );
-    let warnings = connect_and_plug(graph, &mut arguments, &wiring)?;
+    warnings.extend(connect_and_plug(graph, &mut arguments, &wiring)?);
     let parameters = (arguments.iter())
         .map(|pin| {
             let producer = pin.producer().ok_or_else(|| {
@@ -410,32 +412,36 @@ type RuleWire = (SlotId, SlotPath, Wire);
 
 /// What is wired into each rule member of `system_nodes`, each a UiNode of a scene of `scenes`,
 /// into `graph`: each a wire into one of its inputs - a function input the user wires nothing
-/// into fed by the UiNode it owns there, as a Brick placed as a scene is. A user error, naming its UiNode, on a
-/// wire into an input it no longer declares, or that takes none.
+/// into fed by the placement nested there, as a Brick placed as a scene is. Also the warnings of
+/// what is nested, each named by its UiNode. A user error, naming its UiNode, on a wire into an
+/// input it no longer declares, or that takes none.
 fn wire_rules(
     system_nodes: &ParticleSystemUiNodes,
     graph: &mut HirGraph,
-    scenes: &LoweredScenes,
-) -> Result<RuleWires> {
+    scenes: &mut LoweredScenes,
+) -> Result<(RuleWires, Vec<Error>)> {
     let compiled = system_nodes.parts.ui_graph;
     let mut rule_wires = HashMap::new();
+    let mut warnings = Vec::new();
     for member in &system_nodes.members {
         if !matches!(member.kind, MemberKind::Rule(_)) {
             continue;
         }
         let scene = lowered_scene(scenes, member.id().enclosing())?;
-        let wires = rule_wires_of(scene, member, graph).map_err(at_member(compiled, member))?;
+        let located = at_member(compiled, member);
+        let (wires, warned) = rule_wires_of(scene, member, graph).map_err(&located)?;
+        warnings.extend(warned.into_iter().map(&located));
         rule_wires.insert(member.id().clone(), wires);
     }
-    Ok(rule_wires)
+    Ok((rule_wires, warnings))
 }
 
 /// What is wired into the rule `member`, a UiNode of the scene `scene` lowers ([`wire_rules`]).
 fn rule_wires_of(
-    scene: &SceneLowering,
+    scene: &mut SceneLowering,
     member: &Member,
     graph: &mut HirGraph,
-) -> Result<Vec<RuleWire>> {
+) -> Result<(Vec<RuleWire>, Vec<Error>)> {
     let (_, reflected) = (member.rule())
         .internal_context("wiring the inputs of a member placing no rule")?
         .reflected()?;
@@ -443,12 +449,12 @@ fn rule_wires_of(
     // of its function inputs to be passed as a function (a Keyframes, of its `t`). A rule is
     // reflected from its own source (`ParticleRules`), so a project holding no scene of its entry
     // still steps it - its inputs then read no function, and its defaults are not placed: the
-    // UiNodes it owns are placed from its scene (`defaults_to_place`).
+    // placements nested in it are planned from its scene (`defaults_to_place`).
     // TODO(Particles) a scene of every rule's entry, the one place its interface is read from:
     // the `.ok()` then becomes an error.
     let reader = scene.readable_interface(member.index)?;
-    // The functions placed into its inputs left unwired are UiNodes it owns, wired into it.
-    let wired = scene.wires_into(graph, member.index, reader.as_deref())?;
+    // The functions placed into its inputs left unwired are nested in its placement.
+    let (wired, warnings) = scene.wires_into(graph, member.index, reader.as_deref())?;
     let entry = (scene.ui_node(member.index)?.kind.rule())
         .internal_context("a rule member of a UiNode placing no rule")?;
     if let Ok(entry) = scene.scenes.get(entry)
@@ -474,7 +480,7 @@ fn rule_wires_of(
         }
         wires.push((input.contract.id.clone(), path, wire));
     }
-    Ok(wires)
+    Ok((wires, warnings))
 }
 
 /// Lifts into `rule` each function `wires` wire into one of its value inputs, read at each
@@ -549,7 +555,7 @@ fn place_renderer(
         id: particles_id,
         producer: particles,
     };
-    let (placed, warnings) = scene.place_scene(graph, index, Some(implicit), None)?;
+    let (placed, warnings) = scene.place_scene(graph, index, Some(implicit))?;
     let (_, image) = function_of_a_position_2d_output(interface)
         .internal_context("a renderer outputs no image")?;
     Ok((

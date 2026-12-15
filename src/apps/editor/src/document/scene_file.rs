@@ -9,8 +9,8 @@ use super::{
     Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, PinAddress,
     PortableScene, QualityTrade, SceneId, StoredKind,
 };
+use crate::document::Owner;
 use compiler::particles::ParticleFilter;
-use coollab_formats::ui_graph::Owner;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;

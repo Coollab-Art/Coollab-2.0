@@ -1,10 +1,12 @@
 //! What compilation reads of the document: an authored scene, in the form
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
-use super::{Document, NodeId, SceneId, UiNode, UiNodeKind};
-use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
+use super::scene::GraphSource;
+use super::{Document, NodeId, Owner, SceneId, UiNode, UiNodeKind};
+use coollab_formats::ui_graph::{self, InputDefault, UiConnection, UiGraph, UiNodeIndex};
+use coollab_formats::{DEFAULT_FUNCTION_INPUT, Nested};
 use egui_noodle::Node;
-use slots::Side;
+use slots::{Side, SlotId};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
 
@@ -30,9 +32,13 @@ impl Document {
         let source = (entry.graph_source())
             .with_internal_context(|| format!("compiling scene {scene}, which is no graph"))?;
         let graph = source.graph();
+        // A UiNode nested in another is no UiNode of the graph, but a placement nested in its
+        // owner's.
+        let is_nested = |node: &Node<UiNode>| node.payload.owner().and_then(Owner::fed).is_some();
+        let canvas = || graph.nodes().filter(|(_, node)| !is_nested(node));
         // UiNode ids are sparse; `UiGraph` wants dense indices. `ids[index]` is
         // the UiNode at `UiNodeIndex(index)`, whatever order `nodes()` yields.
-        let ids: Vec<NodeId> = graph.nodes().map(|(id, _)| id).collect();
+        let ids: Vec<NodeId> = canvas().map(|(id, _)| id).collect();
         let indices: BTreeMap<NodeId, UiNodeIndex> = ids
             .iter()
             .enumerate()
@@ -45,7 +51,9 @@ impl Document {
                 .internal_context("a wire refers to a node that is not in the graph")
         };
 
-        let ui_nodes = graph.nodes().map(|(id, node)| ui_node(id, node)).collect();
+        let ui_nodes = canvas()
+            .map(|(id, node)| ui_node(source, id, node))
+            .collect();
 
         let mut connections = Vec::new();
         for wire in graph.wires() {
@@ -53,6 +61,9 @@ impl Document {
             else {
                 continue;
             };
+            if is_nested(from) || is_nested(to) {
+                continue;
+            }
             // A pin's id is the hash of its path, so the wire finds its pin
             // whatever position the shader now declares it at.
             let (Some(output), Some(input)) = (
@@ -79,10 +90,10 @@ impl Document {
         })
     }
 
-    /// The UiNode `node` of the authored scene `scene` alone in its graph, unwired, at the
-    /// scene's resolution scale: what it shows is what the scene computes of it. Owned by none,
-    /// even the function placed into an input: its owner, left out, would place it, so a UiNode
-    /// read from it would find it built by nobody.
+    /// The UiNode `node` of the authored scene `scene` alone in its graph, unwired but for what is
+    /// nested in it, at the scene's resolution scale: what it shows is what the scene computes of
+    /// it. Owned by none, even one nested in an input: its owner, left out, would place it, so a
+    /// UiNode read from it would find it built by nobody.
     pub fn ui_graph_of_node_alone(&self, scene: SceneId, node: NodeId) -> Result<UiGraph> {
         #[cfg(any(test, feature = "test-support"))]
         (self.ui_graphs_built).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -90,7 +101,7 @@ impl Document {
             .with_internal_context(|| format!("scene {scene} is no graph"))?;
         let placed = (source.graph().node(node))
             .with_internal_context(|| format!("node {node} is not in the graph of its scene"))?;
-        let mut alone = ui_node(node, placed);
+        let mut alone = ui_node(source, node, placed);
         alone.owner = None;
         Ok(UiGraph {
             resolution_scale: source.resolution_scale(),
@@ -99,11 +110,12 @@ impl Document {
     }
 }
 
-/// The UiNode `id` as `coollab-formats` compiles it: its placement setting only the values of its
-/// compile-time inputs.
-fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
+/// The UiNode `id` of `source` as `coollab-formats` compiles it: its placement setting only the
+/// values of its compile-time inputs, what it owns in its inputs nested in it.
+fn ui_node(source: &GraphSource, id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
     // TODO(Time) the UiNode's inspector sets its placement's update rate, saved in the document.
     let kind = (node.payload.kind()).with_values(|_| node.payload.compile_time_values());
+    let mut nested = nested_in(source, id);
     let mut ui_node = ui_graph::UiNode::of_kind(id, kind);
     ui_node.split_inputs = node
         .payload
@@ -113,18 +125,45 @@ fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
         .map(|pin| pin.path.clone())
         .collect();
     ui_node.input_default = match node.payload.kind() {
-        UiNodeKind::Input(_) => node
-            .payload
-            .own_value()
-            .map(|(default, _)| default.into_owned()),
+        UiNodeKind::Input(_) => {
+            let function = SlotId::new(DEFAULT_FUNCTION_INPUT)
+                .ok()
+                .and_then(|input| nested.remove(&input));
+            match function {
+                Some(function) => Some(InputDefault::Function(function)),
+                None => (node.payload.own_value())
+                    .map(|(default, _)| InputDefault::Value(default.into_owned())),
+            }
+        }
         UiNodeKind::Placement { .. }
         | UiNodeKind::InheritedInput(_)
         | UiNodeKind::Output(_)
         | UiNodeKind::Value(_)
         | UiNodeKind::TableOfParticles(_) => None,
     };
+    if let Some(placement) = ui_node.placement_mut() {
+        placement.nested = nested;
+    }
     ui_node.enabled = node.payload.enabled();
     ui_node.filter = node.payload.filter().clone();
-    ui_node.owner = node.payload.owner().cloned();
+    ui_node.owner = node.payload.owner().and_then(Owner::of_a_ui_node);
     ui_node
+}
+
+/// What the UiNodes nested in the UiNode `owner` of `source` place, by the input each feeds,
+/// those nested in them nested in turn. One whose pins are not known yet is left out, as a wire
+/// from it would be.
+fn nested_in(source: &GraphSource, owner: NodeId) -> BTreeMap<SlotId, Nested> {
+    let owned = source.owned_by.get(&owner).into_iter().flatten();
+    let nested = owned.filter_map(|id| {
+        let node = source.graph.node(*id)?;
+        let (_, input) = node.payload.owner()?.fed()?;
+        let wire = source.owned_wires.get(id)?;
+        let output = node.payload.output_pin(wire.from.output)?.path.slot;
+        let (placement, _) = node.payload.kind().placement()?;
+        let mut placement = placement.with_values(&|_| node.payload.compile_time_values());
+        placement.nested = nested_in(source, *id);
+        Some((input.clone(), Nested { output, placement }))
+    });
+    nested.collect()
 }

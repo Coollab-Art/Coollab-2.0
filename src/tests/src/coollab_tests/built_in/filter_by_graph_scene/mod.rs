@@ -10,10 +10,11 @@
 
 use crate::Result;
 use crate::coollab_tests::Project;
+use crate::coollab_tests::nest;
 use crate::coollab_tests::{number_input, number_value, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
-use coollab_formats::ui_graph::{Owner, UiGraph, UiNodeIndex};
+use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, PlacedScene, StoredKind,
     own_ui_node_value_key,
@@ -54,28 +55,22 @@ pub fn test() -> Result<Project> {
         ],
     );
 
-    let filtered = ui_node("filtered", StoredKind::Scene(PlacedScene::new(FILTER)));
-    // Picked for its predicate: a UiNode it owns, wired into it.
-    let mut predicate = ui_node(
+    let mut filtered = ui_node("filtered", StoredKind::Scene(PlacedScene::new(FILTER)));
+    // Picked for its predicate: nested in it.
+    nest(
+        &mut filtered,
         "predicate",
-        StoredKind::Scene(PlacedScene::new(PAST_A_HALF)),
-    );
-    predicate.owner = Some(Owner::Input {
-        node: filtered.id(),
-        input: SlotId::new("predicate")?,
-    });
+        (PAST_A_HALF, "predicate"),
+        "keep",
+    )?;
     Ok(Project {
         graph: UiGraph::new(
             ROOT,
             vec![
                 ui_node("rows", StoredKind::Scene(PlacedScene::new(ROWS))),
                 filtered,
-                predicate,
             ],
-            vec![
-                wire(0, "table", 1, "table")?,
-                wire(2, "keep", 1, "predicate")?,
-            ],
+            vec![wire(0, "table", 1, "table")?],
         ),
         shown: UiNodeIndex(1),
         scenes: scenes(past_a_half)?,

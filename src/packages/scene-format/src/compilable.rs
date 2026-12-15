@@ -37,7 +37,7 @@ pub struct Scene {
     interface_warnings: Vec<Error>,
     hashes: SceneHashes,
     callees: Callees,
-    /// The scene each library entry its owned UiNodes place resolves to: those its default
+    /// The scene each library entry its nested placements place resolves to: those its default
     /// functions name - of its function inputs and the functions nested in them
     /// (`slots::DefaultFunction::entries`) - and the scenes its wires' bridges go through
     /// (`slots::BridgeStep::entry`). What its holder resolved them to.
@@ -260,7 +260,7 @@ impl Scene {
         }
     }
 
-    /// It, each library entry its owned UiNodes place resolving to the scene
+    /// It, each library entry its nested placements place resolving to the scene
     /// `owned_entry_copies` gives it: what its holder resolved them to.
     pub fn with_owned_entry_copies(
         mut self,
@@ -277,13 +277,13 @@ impl Scene {
         self.owned_entry_copy(interface.input(input.as_str())?.default_entry()?)
     }
 
-    /// The scene `entry`, which one of its owned UiNodes places, resolves to; `None` when its
+    /// The scene `entry`, which one of its nested placements places, resolves to; `None` when its
     /// holder resolved none.
     pub fn owned_entry_copy(&self, entry: &LibraryEntryId) -> Option<SceneId> {
         self.owned_entry_copies.get(entry).copied()
     }
 
-    /// The scene each library entry its owned UiNodes place resolves to.
+    /// The scene each library entry its nested placements place resolves to.
     pub fn owned_entry_copies(&self) -> &BTreeMap<LibraryEntryId, SceneId> {
         &self.owned_entry_copies
     }

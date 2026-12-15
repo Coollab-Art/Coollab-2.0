@@ -8,11 +8,11 @@ use super::{
     MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId, StoredKind, TableAt,
     store,
 };
+use crate::document::Owner;
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
 use control::{ControlChangeId, Reading};
-use coollab_formats::ui_graph::Owner;
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutputId, Wire};

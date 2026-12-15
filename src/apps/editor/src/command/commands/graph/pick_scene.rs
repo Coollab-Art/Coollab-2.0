@@ -5,7 +5,7 @@ use crate::command::{
 };
 use crate::document::{Edit, NodeId, input_id};
 use crate::placeable::verify_placeable;
-use coollab_formats::ui_graph::{OwnedNode, Owner, output_feeding, owned_id};
+use coollab_formats::ui_graph::{NestedToPlace, output_feeding, owned_id};
 use egui_noodle::InPin;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -76,17 +76,14 @@ impl Command for PickScene {
         {
             ctx.apply(Edit::RemoveWire(hidden))?;
         }
-        let edits = ctx.document.edits_placing_owned(OwnedNode {
+        let nested = NestedToPlace {
             id: picked,
             name,
             scene,
-            owner: Owner::Input {
-                node: self.node,
-                input: slot,
-            },
             values_set_by_owner: BTreeMap::new(),
-            output: Some(output),
-        })?;
+            output,
+        };
+        let edits = ctx.document.edits_nesting(self.node, slot, nested)?;
         for edit in edits {
             ctx.apply(edit)?;
         }

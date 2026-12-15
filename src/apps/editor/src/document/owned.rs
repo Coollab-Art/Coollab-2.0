@@ -6,12 +6,12 @@
 
 use super::scene::GraphSource;
 use super::{
-    Document, Edit, NodeId, PlacedScene, PlacementValues, StoredKind, input_id, output_id,
+    Document, Edit, NodeId, Owner, PlacedScene, PlacementValues, StoredKind, input_id, output_id,
 };
 use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{
-    BridgedWire, ImplicitRenderer, OwnedNode, OwnedNodesView, OwnedPlan, Owner, UiNodeView,
+    BridgedWire, ImplicitRenderer, NestedToPlace, OwnedNodesView, OwnedPlan, UiNodeView,
     places_a_renderer, plan_owned_nodes,
 };
 use coollab_scenes::SceneLibrary;
@@ -272,16 +272,19 @@ impl Document {
 }
 
 impl Document {
-    /// What places `owned`, wired into the input of its owner it is placed into: a scene the user
-    /// picks there.
-    pub(crate) fn edits_placing_owned(&self, owned: OwnedNode) -> Result<Vec<Edit>> {
-        let owner = (owned.owner.node()).internal_context("placing a node no node owns")?;
+    /// What nests `nested` in the input `input` of `owner`: a scene the user picks there.
+    pub(crate) fn edits_nesting(
+        &self,
+        owner: NodeId,
+        input: SlotId,
+        nested: NestedToPlace,
+    ) -> Result<Vec<Edit>> {
         let source = (self.graph_source_of(owner))
             .with_internal_context(|| format!("placing a node for node {owner}, gone"))?;
         let scene = (self.scene_of(owner))
             .with_internal_context(|| format!("node {owner} is in no scene"))?;
         let plan = OwnedPlan {
-            placed: vec![owned],
+            nested: vec![(owner, input, nested)],
             ..OwnedPlan::default()
         };
         plan_edits(source, scene, plan)
@@ -289,7 +292,7 @@ impl Document {
 }
 
 /// What applies `plan`, of the graph `source` of the scene `scene`: each function of an input
-/// nested in its owner, each other owned UiNode placed at its owner.
+/// nested in its owner, each owned UiNode placed at its owner.
 fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<Vec<Edit>> {
     // One nested in another removed goes with it.
     let removed: BTreeSet<NodeId> = plan.removed.iter().copied().collect();
@@ -311,17 +314,6 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
     let mut positions = BTreeMap::new();
     for owned in plan.placed {
         let kind = StoredKind::Scene(PlacedScene::new(owned.scene));
-        if let (Owner::Input { node, input }, Some(output)) = (&owned.owner, owned.output) {
-            edits.push(Edit::AddOwned {
-                id: owned.id,
-                owner: *node,
-                input: input.clone(),
-                output: output_id(output.as_str()),
-                kind,
-                values_set_by_owner: owned.values_set_by_owner,
-            });
-            continue;
-        }
         let pos = match owned.owner.node() {
             Some(owner) => (positions.get(&owner).copied())
                 .or_else(|| Some(source.graph.node(owner)?.pos))
@@ -337,8 +329,18 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
         });
         edits.push(Edit::SetOwner {
             id: owned.id,
-            owner: Some(owned.owner),
-            values_set_by_owner: owned.values_set_by_owner,
+            owner: Some(owned.owner.into()),
+            values_set_by_owner: BTreeMap::new(),
+        });
+    }
+    for (owner, input, nested) in plan.nested {
+        edits.push(Edit::AddOwned {
+            id: nested.id,
+            owner,
+            input,
+            output: output_id(nested.output.as_str()),
+            kind: StoredKind::Scene(PlacedScene::new(nested.scene)),
+            values_set_by_owner: nested.values_set_by_owner,
         });
     }
     for (node, slot, table) in plan.tables {
@@ -352,11 +354,15 @@ impl OwnedNodesView for GraphSource {
 
     fn ui_nodes(&self) -> Vec<UiNodeView<'_, PlacementValues>> {
         (self.graph.nodes())
-            .map(|(id, node)| UiNodeView {
-                id,
-                kind: node.payload.kind(),
-                owner: node.payload.owner(),
-                enabled: node.payload.enabled(),
+            .map(|(id, node)| {
+                let owner = node.payload.owner();
+                UiNodeView {
+                    id,
+                    kind: node.payload.kind(),
+                    owner: owner.and_then(Owner::of_a_ui_node),
+                    nested_in: owner.and_then(Owner::fed),
+                    enabled: node.payload.enabled(),
+                }
             })
             .collect()
     }

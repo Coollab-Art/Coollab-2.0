@@ -8,8 +8,7 @@
 
 use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
-use coollab_formats::ui_graph::Owner;
-use coollab_formats::ui_graph::ParticleRole;
+use coollab_formats::ui_graph::{self, ParticleRole};
 use coollab_formats::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, PinsFrom, PlacedAs, picker_defaults_arriving,
     sort_in_interface_order,
@@ -58,11 +57,86 @@ pub type UiNodeKind = coollab_formats::UiNodeKind<PlacementValues>;
 /// A scene placed by a UiNode, holding the values set on its inputs.
 pub type Placement = coollab_formats::Placement<PlacementValues>;
 
+/// What placed an owned UiNode ([`UiNode::owner`]), as the document stores it.
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Owner {
+    /// The UiNode `node`, whose input `input` it feeds: the input's default function, or one
+    /// the user picked or collapsed into it, alike, nested in its placement where it compiles
+    /// (`scene_format::ScenePlacement::nested`). Never a wire of the user's: a wire reading its
+    /// owner as a function takes the input as an argument, ignoring it.
+    Input { node: NodeId, input: SlotId },
+    /// As [`ui_graph::Owner::Scene`].
+    Scene,
+    /// As [`ui_graph::Owner::Wire`].
+    Wire {
+        node: NodeId,
+        input: SlotId,
+        hop: u8,
+    },
+}
+
+impl Owner {
+    /// The UiNode whose input it feeds, and that input; `None` for the scene's own, and for one a
+    /// wire is routed through.
+    pub fn fed(&self) -> Option<(NodeId, &SlotId)> {
+        match self {
+            Owner::Input { node, input } => Some((*node, input)),
+            Owner::Scene | Owner::Wire { .. } => None,
+        }
+    }
+
+    /// The UiNode its id is derived from: its owner, or the target of the wire owning it; `None`
+    /// for the scene's own.
+    pub fn node(&self) -> Option<NodeId> {
+        match self {
+            Owner::Input { node, .. } | Owner::Wire { node, .. } => Some(*node),
+            Owner::Scene => None,
+        }
+    }
+
+    /// The id of the UiNode placing `scene` it owns, were [`Self::node`] `node`; `None` for the
+    /// scene's own, which is no derived id.
+    pub fn derived_id(&self, node: NodeId, scene: SceneId) -> Option<NodeId> {
+        match self {
+            Owner::Input { input, .. } => Some(ui_graph::owned_id(node, input, scene)),
+            Owner::Scene | Owner::Wire { .. } => self.of_a_ui_node()?.derived_id(node, scene),
+        }
+    }
+
+    /// It, owning a UiNode where it compiles; `None` for one nested in an input.
+    pub fn of_a_ui_node(&self) -> Option<ui_graph::Owner> {
+        match self {
+            Owner::Input { .. } => None,
+            Owner::Scene => Some(ui_graph::Owner::Scene),
+            Owner::Wire { node, input, hop } => Some(ui_graph::Owner::Wire {
+                node: *node,
+                input: input.clone(),
+                hop: *hop,
+            }),
+        }
+    }
+}
+
+impl From<ui_graph::Owner> for Owner {
+    fn from(owner: ui_graph::Owner) -> Self {
+        match owner {
+            ui_graph::Owner::Scene => Owner::Scene,
+            ui_graph::Owner::Wire { node, input, hop } => Owner::Wire { node, input, hop },
+        }
+    }
+}
+
 /// Where a placement is ([`Document::placement`](super::Document::placement)).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlacementAt {
     /// Held by a UiNode on the canvas of the authored scene `scene`.
     OnCanvas { scene: SceneId },
+    /// Nested in the input `input` of the placement `owner`, as the function placed there
+    /// (`scene_format::ScenePlacement::nested`).
+    Nested { owner: NodeId, input: SlotId },
 }
 
 /// A UiNode the user placed: what kind it is and what they authored on it,

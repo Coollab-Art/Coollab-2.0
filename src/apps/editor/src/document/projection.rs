@@ -10,8 +10,8 @@ use super::{
     EntrySource, GraphSource, NodeId, SceneId, TableAt, UiNode, UiNodeKind, input_id,
     own_value_input, store,
 };
+use crate::document::Owner;
 use coollab_formats::PlacedAs;
-use coollab_formats::ui_graph::Owner;
 use egui_noodle::{IdInUse, InPin, OutPin, OutputId, UnknownNode, Wire};
 #[cfg(test)]
 use scene_format::EntryMetadata;

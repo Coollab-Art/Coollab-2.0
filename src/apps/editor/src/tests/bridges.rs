@@ -5,10 +5,10 @@
 
 use super::{all_nodes, load_shipped_entries, nodes, place, render_output, undo, wires};
 use crate::command::commands::graph::{Connect, Delete, Duplicate, ExpandBridge, SetSlotValue};
+use crate::document::Owner;
 use crate::document::test_support::{input, location};
 use crate::document::{NodeId, WirePlug, output_id};
 use crate::test_harness::TestEditor;
-use coollab_formats::ui_graph::Owner;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use slots::prelude::{LengthValue, Value};

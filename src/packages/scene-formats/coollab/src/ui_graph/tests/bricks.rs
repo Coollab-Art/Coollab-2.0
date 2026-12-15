@@ -668,14 +668,15 @@ fn an_unwired_point_places_its_default_read_by_the_domain_rule() {
 fn a_scene_picked_for_an_unwired_role_input_replaces_its_default() {
     let unpicked = shown_last(vec![ui_node(ROTATE_ID, "rotate")], vec![]);
     assert!(compile_against(&unpicked, &lifting_scenes()).is_err());
-    let rotate = ui_node(ROTATE_ID, "rotate");
-    let disk = owned_by(&rotate, "point", DISK_ID, "disk");
+    let rotate = nesting(
+        ui_node(ROTATE_ID, "rotate"),
+        "point",
+        DISK_ID,
+        "disk",
+        "main",
+    );
     let picked = Previewed {
-        graph: UiGraph::new(
-            GRAPH_ID,
-            vec![rotate, disk],
-            vec![connection(1, "main", 0, "point")],
-        ),
+        graph: UiGraph::new(GRAPH_ID, vec![rotate], vec![]),
         shown: UiNodeIndex(0),
     };
     compile_against(&picked, &lifting_scenes()).unwrap();
@@ -804,18 +805,20 @@ fn outline_scenes() -> Scenes {
 /// a function of its shape takes it as its argument, ignoring the pick.
 #[test]
 fn a_brick_whose_role_input_is_picked_is_still_passed_as_a_function() {
-    let outline = ui_node(OUTLINE_ID, "outline");
-    let square = owned_by(&outline, "shape", DISK_ID, "picked");
+    let outline = nesting(
+        ui_node(OUTLINE_ID, "outline"),
+        "shape",
+        DISK_ID,
+        "picked",
+        "main",
+    );
     let passed = Previewed {
         graph: UiGraph::new(
             GRAPH_ID,
-            vec![square, outline, ui_node(BANDS_ID, "bands")],
-            vec![
-                connection(0, "main", 1, "shape"),
-                connection(1, "main", 2, "profile"),
-            ],
+            vec![outline, ui_node(BANDS_ID, "bands")],
+            vec![connection(0, "main", 1, "profile")],
         ),
-        shown: UiNodeIndex(2),
+        shown: UiNodeIndex(1),
     };
     compile_against(&passed, &outline_scenes()).unwrap();
 }
@@ -1050,8 +1053,9 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     let keys = SlotId::new("keys").unwrap();
     let mut owning = previewed.graph.clone();
     place_owned_defaults(&mut owning, &scenes, None).unwrap();
-    let keyed = &owning.nodes[1];
-    let declared = (keyed.placement().unwrap().values_set_by_owner)
+    let keyed = &owning.nodes[0].placement().unwrap().nested[&SlotId::new("shape").unwrap()];
+    let keyed = &keyed.placement;
+    let declared = (keyed.values_set_by_owner)
         .get(&keys)
         .and_then(|rows| rows.as_array());
     assert_eq!(declared.map(Vec::len), Some(2));
@@ -1061,7 +1065,7 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     let TableCellsSource::Stored { table } = &reads[0].source else {
         panic!("a constant table read");
     };
-    let held = TableId::of_unwired_input(GRAPH_ID, keyed.id().into(), &SlotPath::of_slot(keys));
+    let held = TableId::of_unwired_input(GRAPH_ID, keyed.id.into(), &SlotPath::of_slot(keys));
     assert_eq!(*table, held);
 
     let setting_no_input = RING.replace("inputs: {keys", "inputs: {knots");
@@ -1646,10 +1650,11 @@ fn a_graph_transition_s_image_inputs_shown_alone_read_their_stand_ins() {
     place_owned_defaults(&mut graph, &scenes, None).unwrap();
     let owned: BTreeMap<String, SceneId> = (graph.nodes.iter())
         .filter_map(|node| {
-            let (owner, _) = node.owner.as_ref()?.fed()?;
-            let owner = (graph.nodes.iter()).find(|candidate| candidate.id() == owner)?;
-            let part = owner.kind.archetype_part()?.label().to_owned();
-            Some((part, node.kind.scene()?))
+            let Some(InputDefault::Function(function)) = &node.input_default else {
+                return None;
+            };
+            let part = node.kind.archetype_part()?.label().to_owned();
+            Some((part, function.placement.scene_id()))
         })
         .collect();
     assert_eq!(
@@ -1693,7 +1698,9 @@ fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
     let plan = plan_owned_nodes(&graph, &resolved, &scenes, None).unwrap();
     let failed: Vec<NodeId> = plan.errors.iter().map(|(node, _)| *node).collect();
     assert_eq!(failed, vec![pair_id]);
-    let placed: Vec<SceneId> = plan.placed.iter().map(|owned| owned.scene).collect();
+    let placed: Vec<SceneId> = (plan.nested.iter())
+        .map(|(_, _, nested)| nested.scene)
+        .collect();
     assert!(placed.contains(&CHECKERBOARD_ID) && placed.contains(&RADIAL_GRADIENT_ID));
 }
 
@@ -1766,7 +1773,9 @@ fn a_function_computing_a_colour_in_a_runtime_space_is_converted_on_its_wire() {
 fn a_default_places_nothing_into_the_arguments_its_reader_passes() {
     let graph = shown_last(vec![ui_node(GLOWING_ID, "glowing")], vec![]).graph;
     let plan = plan_owned_nodes(&graph, &BTreeMap::new(), &glowing_scenes(), None).unwrap();
-    let placed: Vec<SceneId> = plan.placed.iter().map(|owned| owned.scene).collect();
+    let placed: Vec<SceneId> = (plan.nested.iter())
+        .map(|(_, _, nested)| nested.scene)
+        .collect();
     assert_eq!(placed, vec![COLOR_RAMP_ID]);
 }
 

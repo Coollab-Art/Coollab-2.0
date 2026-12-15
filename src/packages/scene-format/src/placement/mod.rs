@@ -10,7 +10,7 @@ pub use place::{
     outputs_stored_at, plug_render_size, scaled_render_size,
 };
 pub use scene_placement::{
-    Arrivals, InlineSource, Placed, PlacingIn, ScenePlacement, ScenePlacementId,
+    Arrivals, InlineSource, NestedPlacement, Placed, PlacingIn, ScenePlacement, ScenePlacementId,
 };
 pub use wiring::{
     PlacementWiring, Target, Wire, connect_and_plug, converted_producer, plug_unwired, read_member,

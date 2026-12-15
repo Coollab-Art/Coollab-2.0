@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     BrickText, BuiltInSource, ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes,
 };
-use crate::{PlacedScene, own_ui_node_value_key, shipped_modules};
+use crate::{CompileTimeValues, PlacedScene, own_ui_node_value_key, shipped_modules};
 use compiler::hir_graph::HirNode;
 use compiler::ir::UpdateRate;
 use compiler::ir::{HirBundle, HirBundleMember};
@@ -11,7 +11,7 @@ use compiler::{CompileDebugOptions, compile_root};
 use isf::IsfSource;
 use runtime::operations::Executable;
 use runtime::{AuthoredId, ValueKey};
-use scene_format::{Scene, SceneHashes};
+use scene_format::{Placed, Scene, SceneHashes};
 use shader_utils::NAGA_STACK_SIZE;
 use slots::prelude::FrequencyValue;
 use slots::{Bundle, SlotType};
@@ -241,15 +241,25 @@ fn ui_node_of(kind: StoredKind, label: &str) -> UiNode {
     UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
 }
 
-/// A UiNode of `scene` labelled `label`, owned by `owner` as the function of its input
-/// `input`: picked for it.
-fn owned_by(owner: &UiNode, input: &str, scene: SceneId, label: &str) -> UiNode {
-    let mut owned = ui_node(scene, label);
-    owned.owner = Some(Owner::Input {
-        node: owner.id(),
-        input: SlotId::new(input).unwrap(),
-    });
-    owned
+/// `owner`, a placement of `scene` labelled `label` nested in its input `input`, fed from its
+/// output `output`: picked for it.
+fn nesting(mut owner: UiNode, input: &str, scene: SceneId, label: &str, output: &str) -> UiNode {
+    let id = owned_id(owner.id(), &SlotId::new(input).unwrap(), scene);
+    let placement = Placement::new(
+        id.into(),
+        label,
+        Placed::Scene(scene),
+        CompileTimeValues::new(),
+    );
+    let nested = Nested {
+        output: SlotId::new(output).unwrap(),
+        placement,
+    };
+    let owner_placement = owner.placement_mut().unwrap();
+    owner_placement
+        .nested
+        .insert(SlotId::new(input).unwrap(), nested);
+    owner
 }
 
 /// A wire from the only output of the UiNode at `from`, an image, into

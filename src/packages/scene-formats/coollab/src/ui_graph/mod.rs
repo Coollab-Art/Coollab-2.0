@@ -50,9 +50,9 @@ mod wiring;
 pub use bridges::{BridgedWire, bridge_step_id, bridge_step_pins};
 pub use compiler::particles::ColumnOverride;
 pub use owned::{
-    DefaultToPlace, ImplicitRenderer, OwnedNode, OwnedNodesView, OwnedPlan, UiNodeView,
-    defaults_to_place, implicit_renderer_id, output_feeding, owned_id, place_owned_defaults,
-    placed_table, places_a_renderer, plan_owned_nodes,
+    DefaultToPlace, ImplicitRenderer, NestedToPlace, OwnedNode, OwnedNodesView, OwnedPlan,
+    UiNodeView, defaults_to_place, implicit_renderer_id, output_feeding, owned_id,
+    place_owned_defaults, placed_table, places_a_renderer, plan_owned_nodes,
 };
 pub use particles::{
     INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff,
@@ -65,7 +65,7 @@ pub(crate) use particles::{
 };
 
 use crate::ui_node_kind::{split_hashes, value_encoding};
-use crate::{AuthoredSceneKind, OutputDeclaration, Placement, StoredKind, UiNodeKind};
+use crate::{AuthoredSceneKind, Nested, OutputDeclaration, Placement, StoredKind, UiNodeKind};
 use bridges::routed_through_bridges;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
@@ -115,10 +115,9 @@ pub struct UiNode {
     /// rest wired is plugged as an unwired input is. One its scene no longer
     /// declares, or no longer as a Bundle, is read as not split.
     pub split_inputs: BTreeSet<SlotPath>,
-    /// An Input's: the default set on it, which its graph's interface gives
-    /// the UiNodes placing it; `None` for any other, and for an Input
-    /// whose type no value sets.
-    pub input_default: Option<Value>,
+    /// An Input's: what it gives shown on its own; `None` for any other, and for an Input of a
+    /// value whose type no value sets, or of an image no function stands in for.
+    pub input_default: Option<InputDefault>,
     /// Whether it takes part: a disabled rule or Table of particles is left
     /// out of its particle system, kept with its wiring. Every other UiNode
     /// is enabled.
@@ -127,10 +126,30 @@ pub struct UiNode {
     /// Which particles a rule's stages run on, or a renderer draws, its sources by the UiNode
     /// placing each in its particle scene: every particle for any other UiNode.
     pub filter: ParticleFilter<NodeId>,
-    /// The input it feeds as the function placed there, a default or one picked: placed by its
-    /// owner, which its role inputs inherit from (a renderer's particle shape), hidden from the
-    /// canvas, and deleted, copied and undone with it. `None` for a UiNode the user placed.
+    /// What placed it, hidden from the canvas; `None` for a UiNode the user placed. The function
+    /// placed into an input is no UiNode, but a placement nested in its owner's
+    /// ([`scene_format::ScenePlacement::nested`]).
     pub owner: Option<Owner>,
+}
+
+/// What an Input UiNode gives shown on its own ([`UiNode::input_default`]).
+#[derive(Debug, Clone)]
+pub enum InputDefault {
+    /// The value set on it, which its graph's interface gives the UiNodes placing it.
+    Value(Value),
+    /// The function standing in for its image input ([`crate::DEFAULT_FUNCTION_INPUT`]): its
+    /// default function, or one the user picked.
+    Function(Nested),
+}
+
+impl InputDefault {
+    /// The value set on it; `None` for a function.
+    pub fn value(&self) -> Option<&Value> {
+        match self {
+            InputDefault::Value(value) => Some(value),
+            InputDefault::Function(_) => None,
+        }
+    }
 }
 
 /// What placed an owned UiNode ([`UiNode::owner`]).
@@ -139,10 +158,6 @@ pub struct UiNode {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Owner {
-    /// The UiNode `node`, whose input `input` it feeds: the input's default function, or one
-    /// the user picked or collapsed into it, alike. Never a wire of the user's: a wire reading
-    /// its owner as a function takes the input as an argument, ignoring it.
-    Input { node: NodeId, input: SlotId },
     /// The particle scene holding it: the renderer drawing its particles while it places none
     /// of its own ([`implicit_renderer_id`]).
     Scene,
@@ -156,20 +171,11 @@ pub enum Owner {
 }
 
 impl Owner {
-    /// The UiNode whose input it feeds, and that input; `None` for the scene's own, and for one a
-    /// wire is routed through.
-    pub fn fed(&self) -> Option<(NodeId, &SlotId)> {
-        match self {
-            Owner::Input { node, input, .. } => Some((*node, input)),
-            Owner::Scene | Owner::Wire { .. } => None,
-        }
-    }
-
-    /// The UiNode its id is derived from: its owner, or the target of the wire owning it; `None`
-    /// for the scene's own.
+    /// The UiNode its id is derived from: the target of the wire owning it; `None` for the
+    /// scene's own.
     pub fn node(&self) -> Option<NodeId> {
         match self {
-            Owner::Input { node, .. } | Owner::Wire { node, .. } => Some(*node),
+            Owner::Wire { node, .. } => Some(*node),
             Owner::Scene => None,
         }
     }
@@ -178,17 +184,16 @@ impl Owner {
     /// scene's own, which is no derived id.
     pub fn derived_id(&self, node: NodeId, scene: SceneId) -> Option<NodeId> {
         match self {
-            Owner::Input { input, .. } => Some(owned_id(node, input, scene)),
             Owner::Wire { input, hop, .. } => Some(bridge_step_id(node, input, *hop, scene)),
             Owner::Scene => None,
         }
     }
 
-    /// Whether lowering its owner places it: what feeds an input, and the scene's own renderer;
-    /// never one a wire is routed through, placed as any other UiNode.
+    /// Whether lowering its owner places it: the scene's own renderer; never one a wire is routed
+    /// through, placed as any other UiNode.
     pub fn is_placed_by_its_owner(&self) -> bool {
         match self {
-            Owner::Input { .. } | Owner::Scene => true,
+            Owner::Scene => true,
             Owner::Wire { .. } => false,
         }
     }
@@ -260,13 +265,25 @@ impl UiNode {
         } = self;
         (self.id(), split_inputs).hash(compiled);
         (enabled, filter, owner).hash(compiled);
-        if let Some(placement) = self.placement() {
+        let function = match input_default {
+            Some(InputDefault::Function(function)) => Some(function),
+            Some(InputDefault::Value(_)) | None => None,
+        };
+        if let Some(function) = function {
+            function.output.hash(compiled);
+            function.placement.hash_compiled(compiled);
+        }
+        let placements =
+            (self.placement().into_iter()).chain(function.map(|function| &function.placement));
+        for placement in placements.flat_map(Placement::placements) {
+            placement.id.hash(compiled);
             for (slot, value) in &placement.values {
                 slot.hash(compiled);
                 hash_value(value, compiled);
             }
         }
-        kind.hash_split(input_default.as_ref(), compiled, interface_only);
+        let own_value = input_default.as_ref().and_then(InputDefault::value);
+        kind.hash_split(own_value, compiled, interface_only);
     }
 }
 
@@ -607,7 +624,7 @@ pub(crate) fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode>
 /// The UiNodes `wanted` depend on, dependency-first (a post-order walk up
 /// the wires). Errors on a cycle, which a `HirGraph` cannot express. A UiNode
 /// its owner places ([`Owner::is_placed_by_its_owner`]) is left out, unless
-/// wanted, and its producers count as its owner's.
+/// wanted, and its producers count as its owner's: a function nested in an input is no UiNode.
 pub(crate) fn upstream_of(ui_graph: &UiGraph, wanted: &[UiNodeIndex]) -> Result<Vec<UiNodeIndex>> {
     let (order, cycle_at) = utils::producers_first(wanted.iter().copied(), |index| {
         let mut producers = Vec::new();

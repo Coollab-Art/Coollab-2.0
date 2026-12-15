@@ -872,8 +872,16 @@ impl Document {
     /// edit, wherever it is placed. `None` for a UiNode intrinsic to its scene, or none of that id.
     pub fn placement(&self, id: NodeId) -> Option<(&Placement, PlacementAt)> {
         let scene = self.scene_of(id)?;
-        let (placement, _) = self.node(id)?.payload.kind().placement()?;
-        Some((placement, PlacementAt::OnCanvas { scene }))
+        let node = &self.node(id)?.payload;
+        let (placement, _) = node.kind().placement()?;
+        let at = match node.owner().and_then(Owner::fed) {
+            Some((owner, input)) => PlacementAt::Nested {
+                owner,
+                input: input.clone(),
+            },
+            None => PlacementAt::OnCanvas { scene },
+        };
+        Some((placement, at))
     }
 
     /// The values to set on the inputs of a UiNode becoming one of `kind`,
@@ -1154,7 +1162,14 @@ mod tests {
         let ui_graph = document
             .to_ui_graph(document.scene_of(post).unwrap())
             .unwrap();
-        assert_eq!(ui_graph.connections.len(), document.graph().wires().len());
+        // A wire from a UiNode nested in its input is no connection: the placement is nested.
+        let canvas_wires = (document.graph().wires().iter())
+            .filter(|wire| {
+                let from = document.node(wire.from.node).unwrap();
+                from.payload.owner().and_then(Owner::fed).is_none()
+            })
+            .count();
+        assert_eq!(ui_graph.connections.len(), canvas_wires);
 
         update_copy(
             &mut document,

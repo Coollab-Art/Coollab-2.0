@@ -58,7 +58,7 @@ pub use particle_scene::{
 };
 pub use ui_node_kind::{
     AuthoredSceneKind, CompileTimeValues, DEFAULT_FUNCTION_INPUT, EntryToPlace, GRAPH_UI_NODE_PIN,
-    InheritedInputDeclaration, InlineScene, InputDeclaration, IntrinsicUiNodeEntry,
+    InheritedInputDeclaration, InlineScene, InputDeclaration, IntrinsicUiNodeEntry, Nested,
     OutputDeclaration, PinsFrom, PlacedAs, PlacedScene, Placement, PlacementTarget, RuleCall,
     ShownValueType, StoredKind, TableOfParticlesDeclaration, TableUse, UiNodeKind, VALUE_INPUT,
     ValueDeclaration, inherited_input_name, intrinsic_ui_node_entries, intrinsic_ui_node_entry,
