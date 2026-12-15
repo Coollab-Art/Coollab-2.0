@@ -273,22 +273,9 @@ impl AuthoredUiNode {
         }
     }
 
-    /// The kind of the UiNode `id` it authors, labelled `label` where it places a scene, its
-    /// placement holding the values set on it; and the values set on a UiNode intrinsic to its
-    /// scene. Also its split pins, whether it is enabled, its filter and its owner.
-    pub(super) fn into_kind(
-        self,
-        id: NodeId,
-        label: String,
-    ) -> (
-        (UiNodeKind, BTreeMap<InputId, Value>),
-        (
-            BTreeSet<PinAddress>,
-            bool,
-            ParticleFilter<NodeId>,
-            Option<Owner>,
-        ),
-    ) {
+    /// The UiNode `id` it authors, labelled `label` where it places a scene: its placement
+    /// holding the values set on it, or the values set on a UiNode intrinsic to its scene its own.
+    pub(super) fn into_ui_node(self, id: NodeId, label: String) -> UiNode {
         let AuthoredUiNode {
             kind,
             slot_values,
@@ -317,7 +304,14 @@ impl AuthoredUiNode {
             placement.quality = quality;
             placement.values_set_by_owner = values_set_by_owner;
         }
-        ((kind, own_values), (split_pins, enabled, filter, owner))
+        UiNode {
+            kind,
+            own_values,
+            split_pins,
+            enabled,
+            filter,
+            owner,
+        }
     }
 }
 
@@ -333,16 +327,7 @@ impl UiNode {
         id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) -> (Self, DerivedPins) {
-        let ((kind, own_values), (split_pins, enabled, filter, owner)) =
-            authored.into_kind(id, String::new());
-        let mut node = Self {
-            kind,
-            own_values,
-            split_pins,
-            enabled,
-            filter,
-            owner,
-        };
+        let mut node = authored.into_ui_node(id, String::new());
         let mut derived = DerivedPins::pending();
         node.refresh_from_entries(&mut derived, entries, id, placed_in);
         (node, derived)

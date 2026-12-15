@@ -1113,7 +1113,7 @@ fn rule_of(
             Some((entry.rule()?.declaration.clone(), entry.version_hash()))
         }
         Placing::Scene(SceneToRun::Scene(id)) => {
-            let derived = document.entries().rules.get(&*id)?;
+            let derived = document.entries().rules.get(id)?;
             let rule = derived.rule.as_ref().ok()?;
             Some((rule.declaration.clone(), derived.source_hash()))
         }

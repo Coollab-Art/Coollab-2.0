@@ -63,6 +63,10 @@ pub struct PerformanceBadges<'a> {
 }
 
 impl<'a> GraphContent<'a> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent handles the canvas reads, no one of them a setting of another"
+    )]
     pub fn new(
         document: &'a Document,
         outdated: &'a BTreeMap<SceneId, Origin>,

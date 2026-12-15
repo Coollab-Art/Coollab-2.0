@@ -797,8 +797,14 @@ impl GraphSource {
                 })?;
                 // Its label is derived from the entries, read again when its pins are.
                 let label = existing.payload.label(id).into_owned();
-                let ((kind, own_values), (split_pins, enabled, filter, owner)) =
-                    authored.into_kind(id, label);
+                let UiNode {
+                    kind,
+                    own_values,
+                    split_pins,
+                    enabled,
+                    filter,
+                    owner,
+                } = authored.into_ui_node(id, label);
                 let slot_values = match kind.placement() {
                     Some((placement, _)) => &placement.values.slot_values,
                     None => &own_values,

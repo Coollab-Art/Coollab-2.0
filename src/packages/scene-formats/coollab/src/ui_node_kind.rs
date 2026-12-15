@@ -326,7 +326,7 @@ impl EntryToPlace<'_> {
         scene_kind: AuthoredSceneKind,
     ) -> Result<StoredKind> {
         Ok(if self.is_placed_as_rule_in(scene_kind)? {
-            StoredKind::Rule(RuleCall { entry: entry })
+            StoredKind::Rule(RuleCall { entry })
         } else {
             StoredKind::Scene(PlacedScene::new(entry))
         })

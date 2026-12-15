@@ -317,9 +317,7 @@ impl Lower for HirSwitcher {
             }),
             None => None,
         };
-        let mut clock_pin = |role| -> Result<_> {
-            Ok(codegen.resolve_pin(self.clock_input(role)?)?)
-        };
+        let mut clock_pin = |role| -> Result<_> { codegen.resolve_pin(self.clock_input(role)?) };
         let clock = ReceivedClock {
             current_time: InputPin::new(clock_pin(ClockRole::CurrentTime)?),
             frame_delta: InputPin::new(clock_pin(ClockRole::FrameDelta)?),
