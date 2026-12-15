@@ -11,14 +11,15 @@ use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{
-    AuthoredSceneKind, GRAPH_UI_NODE_PIN, PinsFrom, RuleCall, inherited_input_name,
-    picker_defaults_arriving, sort_in_interface_order,
+    AuthoredSceneKind, GRAPH_UI_NODE_PIN, PinsFrom, PlacedAs, RuleId, picker_defaults_arriving,
+    sort_in_interface_order,
 };
-pub use coollab_formats::{PlacedScene, UiNodeKind};
+pub use coollab_formats::{PlacedScene, StoredKind};
 use coollab_scenes::{group_of, grouped_name};
 use egui_noodle::{Graph, InPin, InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
+use scene_format::Placed;
 pub use scene_format::QualityTrade;
 use slots::prelude::{BoolValue, Value};
 use slots::{
@@ -32,34 +33,48 @@ use strum::IntoEnumIterator;
 use table::AuthoredTable;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
+/// What the user set on the inputs of the scene a UiNode places, as the document holds it.
+/// Beside what its kind compiles to: setting one never recompiles - but on a compile-time input
+/// ([`UiNode::compile_time_values`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlacementValues {
+    /// The values set on its value inputs, keyed by input: where the user set one, and where
+    /// placing an authored scene copied the default of each of its Inputs
+    /// (`Document::defaults_copied_onto`), so a later change of that default leaves the UiNode as
+    /// it was. The preview's value store is written from these, see
+    /// `210-Authored and Live Values.md`. A value whose input is gone after a reload stays, like
+    /// a wire into a missing input.
+    pub slot_values: BTreeMap<InputId, Value>,
+    /// The tables it holds for its Table inputs, read while nothing is wired into them (a
+    /// Keyframes' keys), by input: one for each, from the moment it is placed
+    /// (`Document::edits_holding_node_tables`). Editing one never recompiles, the executable
+    /// reads it by its version (`TableAt::NodeInput`).
+    pub tables: BTreeMap<SlotPath, AuthoredTable>,
+}
+
+/// What a UiNode is, a placement holding the values set on its inputs.
+pub type UiNodeKind = coollab_formats::UiNodeKind<PlacementValues>;
+
+/// A scene placed by a UiNode, holding the values set on its inputs.
+pub type Placement = coollab_formats::Placement<PlacementValues>;
+
 /// A UiNode the user placed: what kind it is and what they authored on it,
 /// and its slots, drawn as its pins. The document's record of what
-/// `coollab_formats::ui_graph::UiNode` is to the graph format.
+/// `coollab_formats::ui_graph::UiNode` is to the graph format: the canvas's box around a
+/// placement, or a UiNode intrinsic to its scene.
 #[derive(Clone, Debug)]
 pub struct UiNode {
+    /// What it is: a placement is the one holder of what is set on it.
     pub(super) kind: UiNodeKind,
-    /// The values set on the UiNode's value inputs, keyed by input: where
-    /// the user set one, and where placing an authored scene copied the default
-    /// of each of its Inputs (`Document::defaults_copied_onto`), so a later
-    /// change of that default leaves the UiNode as it was. A Value's value
-    /// and an Input's default are among them, set on their input no wire
-    /// feeds. Beside `kind` rather than in it: setting one changes nothing
-    /// the UiNode compiles to, so it never recompiles - but on a
-    /// compile-time input ([`Self::compile_time_values`]). The preview's value
-    /// store is written from these, see `210-Authored and Live Values.md`. A
-    /// value whose input is gone after a reload stays, like a wire into a
-    /// missing input.
-    pub(super) slot_values: BTreeMap<InputId, Value>,
+    /// The values set on a UiNode intrinsic to its scene, keyed by input: a Value's value and an
+    /// Input's default, set on their input no wire feeds ([`own_value_input`]). A placement holds
+    /// its own ([`PlacementValues`]).
+    pub(super) own_values: BTreeMap<InputId, Value>,
     /// The Bundle pins the user split, each drawn with its members' pins
     /// under it. Beside `kind`, in a map of its own in the document, so
     /// two people splitting two pins both keep theirs. A split whose pin is
     /// gone after a reload stays, like a wire into a missing input.
     pub(super) split_pins: BTreeSet<PinAddress>,
-    /// The tables it holds for its Table inputs, read while nothing is wired into them (a
-    /// Keyframes' keys), by input: one for each, from the moment it is placed
-    /// (`Document::edits_holding_node_tables`). Beside `kind`, like `slot_values`: editing one never
-    /// recompiles, the executable reads it by its version (`TableAt::NodeInput`).
-    pub(super) tables: BTreeMap<SlotPath, AuthoredTable>,
     /// Whether it takes part in its scene: a disabled rule or Table of
     /// particles is left out of its particle system, kept with its wiring
     /// and shown disabled. Beside `kind`, since it is meant for every UiNode, which
@@ -69,15 +84,10 @@ pub struct UiNode {
     /// particle for any other UiNode. Beside `kind`, like `enabled`.
     /// Recompiles when it changes.
     pub(super) filter: ParticleFilter<NodeId>,
-    /// Beside `kind`, like `enabled`. Recompiles when it changes.
-    pub(super) quality: QualityTrade,
     /// The input of another UiNode it feeds as the function placed there - its default, or a
     /// scene picked (`ui_graph::UiNode::owner`) -, which the canvas hides it inside; `None` for a
     /// UiNode the user placed. Recompiles when it changes.
     pub(super) owner: Option<Owner>,
-    /// The values its owner's default sets on its inputs: what an input it holds no value of
-    /// takes, in place of its scene's default.
-    pub(super) values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     /// The slots of the scene it places, of the rule it places, or an
     /// Input's or Output's own (`UiNodeKind::own_interface`). Derived, never
     /// edited: taken from the same `Scene` compilation places - the
@@ -104,9 +114,6 @@ pub struct UiNode {
     /// nothing is wired into it (`coollab_formats::picker_defaults_arriving`, which the compile places
     /// it with): what its placement binds such an input to, unwired. Set with `interface`.
     pub(super) picker_defaults: BTreeMap<SlotId, Arriving>,
-    /// What errors and profiles call it: its name and its id. Display only;
-    /// what keys its unwired inputs' values is its id. Set with `interface`.
-    pub(super) instance_label: String,
     /// What it is to the system of the particle scene it is placed in: a
     /// pack's pins are a rule's (`coollab_formats::ParticleScene::pack_pins`),
     /// a renderer's particles an input its scene feeds while no wire does
@@ -215,7 +222,7 @@ pub enum PinKind {
 
 /// What the user authored on a UiNode, as the document stores it: what [`UiNode::new`] takes.
 pub struct AuthoredUiNode {
-    pub kind: UiNodeKind,
+    pub kind: StoredKind,
     pub slot_values: BTreeMap<InputId, Value>,
     pub split_pins: BTreeSet<PinAddress>,
     pub tables: BTreeMap<SlotPath, AuthoredTable>,
@@ -229,7 +236,7 @@ pub struct AuthoredUiNode {
 impl AuthoredUiNode {
     /// A UiNode of `kind` as it is placed: nothing set on it, enabled, running on every particle,
     /// owned by none.
-    pub fn placing(kind: UiNodeKind) -> Self {
+    pub fn placing(kind: StoredKind) -> Self {
         Self {
             kind,
             slot_values: BTreeMap::new(),
@@ -241,6 +248,53 @@ impl AuthoredUiNode {
             owner: None,
             values_set_by_owner: BTreeMap::new(),
         }
+    }
+
+    /// The kind of the UiNode `id` it authors, labelled `label` where it places a scene, its
+    /// placement holding the values set on it; and the values set on a UiNode intrinsic to its
+    /// scene. Also its split pins, whether it is enabled, its filter and its owner.
+    pub(super) fn into_kind(
+        self,
+        id: NodeId,
+        label: String,
+    ) -> (
+        (UiNodeKind, BTreeMap<InputId, Value>),
+        (
+            BTreeSet<PinAddress>,
+            bool,
+            ParticleFilter<NodeId>,
+            Option<Owner>,
+        ),
+    ) {
+        let AuthoredUiNode {
+            kind,
+            slot_values,
+            split_pins,
+            tables,
+            enabled,
+            filter,
+            quality,
+            owner,
+            values_set_by_owner,
+        } = self;
+        let places_a_scene = kind.intrinsic::<PlacementValues>().is_none();
+        let (values, own_values) = if places_a_scene {
+            (
+                PlacementValues {
+                    slot_values,
+                    tables,
+                },
+                BTreeMap::new(),
+            )
+        } else {
+            (PlacementValues::default(), slot_values)
+        };
+        let mut kind = kind.into_kind(id, label, values);
+        if let Some(placement) = kind.placement_mut() {
+            placement.quality = quality;
+            placement.values_set_by_owner = values_set_by_owner;
+        }
+        ((kind, own_values), (split_pins, enabled, filter, owner))
     }
 }
 
@@ -255,34 +309,21 @@ impl UiNode {
         id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) -> Self {
-        let AuthoredUiNode {
-            kind,
-            slot_values,
-            split_pins,
-            tables,
-            enabled,
-            filter,
-            quality,
-            owner,
-            values_set_by_owner,
-        } = authored;
+        let ((kind, own_values), (split_pins, enabled, filter, owner)) =
+            authored.into_kind(id, String::new());
         let mut node = Self {
             kind,
-            slot_values,
+            own_values,
             split_pins,
-            tables,
             enabled,
             filter,
-            quality,
             owner,
-            values_set_by_owner,
             // Read just below.
             interface: InterfaceState::Pending,
             placed_in_dimension: None,
             placed_in_kind: AuthoredSceneKind::Graph,
             binding: Binding::default(),
             picker_defaults: BTreeMap::new(),
-            instance_label: String::new(),
             particle_role: ParticleRole::Ordinary,
             function_arguments: BTreeSet::new(),
             users_wires: UsersWires::default(),
@@ -291,7 +332,7 @@ impl UiNode {
         node
     }
 
-    /// Reads its interface and instance label again, from the scene or the
+    /// Reads its interface and its placement's label again, from the scene or the
     /// rule it places as `entries` now derives it, or from its own kind, and
     /// what of it a scene such as `placed_in` feeds itself. An Input or
     /// Output whose pins cannot be drawn (a Bundle) fails, saying why.
@@ -301,13 +342,16 @@ impl UiNode {
         id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) {
-        self.instance_label = format!("{} #{}", self.name(entries), id);
+        let label = self.label_in(entries, id);
+        if let Some(placement) = self.kind.placement_mut() {
+            placement.label = label;
+        }
         let role = match placed_in.kind() {
             AuthoredSceneKind::Particles => entries.particle_role(&self.kind),
             AuthoredSceneKind::Graph => ParticleRole::Ordinary,
         };
-        let placed_in_dimension = match (&self.kind, placed_in) {
-            (UiNodeKind::Rule(_), AuthoredSceneSpec::Particles(settings)) => {
+        let placed_in_dimension = match (self.kind.placement(), placed_in) {
+            (Some((_, PlacedAs::Rule)), AuthoredSceneSpec::Particles(settings)) => {
                 Some(settings.dimension)
             }
             _ => None,
@@ -316,7 +360,7 @@ impl UiNode {
             // A pack's pins are a rule's, not its scene's: failing when its scene's Inputs collide
             // with them.
             (ParticleRole::Pack(scene), _) => scene.pack_pins().cloned().into(),
-            (_, PinsFrom::Scene(call)) => match entries.scenes.get(call.scene) {
+            (_, PinsFrom::Scene(scene)) => match entries.scenes.get(scene) {
                 // While pending, its last interface: its pins do not flicker.
                 Ok(scene) => scene.latest_interface().cloned(),
                 // Two sessions merged: one removed the scene the other placed.
@@ -325,7 +369,7 @@ impl UiNode {
                         .fix("delete the node"),
                 ),
             },
-            (_, PinsFrom::Rule(call)) => rule_interface(entries, call, placed_in_dimension),
+            (_, PinsFrom::Rule(rule)) => rule_interface(entries, rule, placed_in_dimension),
             (_, PinsFrom::Own(own)) => own.map(Arc::new).into(),
         };
         self.placed_in_dimension = placed_in_dimension;
@@ -364,9 +408,9 @@ impl UiNode {
     /// Reads again what its pickers place while nothing is wired into them, as `entries`
     /// now derives the scenes: their defaults.
     fn refresh_picker_defaults(&mut self, entries: &DerivedEntries) {
-        self.picker_defaults = match &self.kind {
-            UiNodeKind::Scene(call) if self.interface().is_some() => {
-                picker_defaults_arriving(&entries.scenes, &call.scene, &mut Vec::new())
+        self.picker_defaults = match self.kind.scene() {
+            Some(scene) if self.interface().is_some() => {
+                picker_defaults_arriving(&entries.scenes, &scene, &mut Vec::new())
                     // A default missing or not loading places none: its pins show the types its
                     // scene declares, and the compile of this UiNode reports the same error.
                     .unwrap_or_else(|_| BTreeMap::new())
@@ -391,24 +435,20 @@ impl UiNode {
     /// a Transition ("Blend (Multiply)"), the label of an Input, an Output or a Value, what an
     /// inherited input reads, a Math Expression's code, or "Audio Levels".
     pub fn name(&self, entries: &DerivedEntries) -> String {
-        let name_of = |entry| entries.name(entry).unwrap_or("(missing)").to_owned();
-        match &self.kind {
-            UiNodeKind::Scene(PlacedScene { scene, .. }) => {
-                let name = name_of(*scene);
-                match self.interface().and_then(group_of) {
-                    Some(group) => grouped_name(group, &name),
-                    None => name,
-                }
-            }
-            UiNodeKind::Rule(RuleCall { entry }) => name_of(entry.entry()),
-            UiNodeKind::TableOfParticles(table) => table.table_use.name().to_owned(),
-            UiNodeKind::Input(input) => input.label.clone(),
-            UiNodeKind::InheritedInput(input) => inherited_input_name(&input.role),
-            UiNodeKind::Output(output) => output.label.clone(),
-            UiNodeKind::Value(value) => value.label.clone(),
-            UiNodeKind::Expression(expression) => expression.code().trim().to_owned(),
-            UiNodeKind::AudioLevels(_) => "Audio Levels".to_owned(),
+        let name = (self.kind).name(|entry| entries.name(entry).unwrap_or("(missing)").to_owned());
+        let placed_scene = self.kind.placement().is_some_and(|(placement, placed_as)| {
+            matches!(placement.placed, Placed::Scene(_)) && placed_as != PlacedAs::Rule
+        });
+        match self.interface().and_then(group_of) {
+            Some(group) if placed_scene => grouped_name(group, &name),
+            Some(_) | None => name,
         }
+    }
+
+    /// What errors and profiles call the UiNode `id`, as `entries` names what it places: its name
+    /// and its id.
+    fn label_in(&self, entries: &DerivedEntries, id: NodeId) -> String {
+        format!("{} #{}", self.name(entries), id)
     }
 
     /// The interface of the scene it places, or its own, in both dimensions: its slots' fields
@@ -421,21 +461,38 @@ impl UiNode {
         &self.interface
     }
 
-    pub fn instance_label(&self) -> &str {
-        &self.instance_label
+    /// What errors and profiles call it, the UiNode `id`: its placement's label, or its name and
+    /// its id.
+    pub fn label(&self, id: NodeId) -> Cow<'_, str> {
+        match self.kind.placement() {
+            Some((placement, _)) => Cow::Borrowed(&placement.label),
+            None => Cow::Owned(format!(
+                "{} #{id}",
+                self.kind.name(|entry| entry.to_string())
+            )),
+        }
     }
 
     pub fn kind(&self) -> &UiNodeKind {
         &self.kind
     }
 
-    /// The value set on `input`; `None` when it is at its default.
-    pub fn slot_value(&self, input: InputId) -> Option<&Value> {
-        self.slot_values.get(&input)
+    /// The scene it places, with what is set on it; `None` for a UiNode intrinsic to its scene.
+    pub fn placement(&self) -> Option<&Placement> {
+        Some(self.kind.placement()?.0)
     }
 
+    /// The value set on `input`; `None` when it is at its default.
+    pub fn slot_value(&self, input: InputId) -> Option<&Value> {
+        self.slot_values().get(&input)
+    }
+
+    /// The values set on its inputs: its placement's, or its own.
     pub fn slot_values(&self) -> &BTreeMap<InputId, Value> {
-        &self.slot_values
+        match self.placement() {
+            Some(placement) => &placement.values.slot_values,
+            None => &self.own_values,
+        }
     }
 
     pub fn split_pins(&self) -> &BTreeSet<PinAddress> {
@@ -444,7 +501,9 @@ impl UiNode {
 
     /// The tables it holds for its unwired Table inputs, by input.
     pub fn tables(&self) -> &BTreeMap<SlotPath, AuthoredTable> {
-        &self.tables
+        static NONE: BTreeMap<SlotPath, AuthoredTable> = BTreeMap::new();
+        self.placement()
+            .map_or(&NONE, |placement| &placement.values.tables)
     }
 
     pub fn enabled(&self) -> bool {
@@ -455,8 +514,11 @@ impl UiNode {
         &self.filter
     }
 
+    /// Its placement's trade of quality for speed; the default for a UiNode intrinsic to its
+    /// scene.
     pub fn quality(&self) -> QualityTrade {
-        self.quality
+        self.placement()
+            .map_or_else(QualityTrade::default, |placement| placement.quality)
     }
 
     /// Whether it holds a filter it may not (`ParticleRole::may_hold_a_filter`): a rule become a
@@ -476,7 +538,7 @@ impl UiNode {
     /// of its slot values. One whose input is gone, or no longer fits, is left
     /// out: the compile takes the default, as the input does.
     pub fn compile_time_values(&self) -> BTreeMap<SlotId, Value> {
-        self.compile_time_values_of(&self.slot_values)
+        self.compile_time_values_of(self.slot_values())
     }
 
     /// [`Self::compile_time_values`] as they would be with `slot_values` set
@@ -550,7 +612,7 @@ impl UiNode {
         Some(match self.slot_value(input_id(slot.contract.id.as_str())) {
             // What its owner's default declares, read as the scene's default is - one that no
             // longer reads leaves the scene's, and says so.
-            None => match self.values_set_by_owner.get(&slot.contract.id) {
+            None => match self.values_set_by_owner().get(&slot.contract.id) {
                 None => (Cow::Borrowed(default), None),
                 Some(written) => match slot.value_from_written(written) {
                     Ok(declared) => (Cow::Owned(declared), None),
@@ -633,7 +695,9 @@ impl UiNode {
 
     /// The values its owner's default sets on its inputs.
     pub fn values_set_by_owner(&self) -> &BTreeMap<SlotId, serde_json::Value> {
-        &self.values_set_by_owner
+        static NONE: BTreeMap<SlotId, serde_json::Value> = BTreeMap::new();
+        self.placement()
+            .map_or(&NONE, |placement| &placement.values_set_by_owner)
     }
 
     /// Whether its scene's input `id` is an argument of the function every wire out of it passes
@@ -860,15 +924,15 @@ impl UiNode {
     }
 }
 
-/// The pins of a UiNode placing the rule `call` in a particle scene of `dimension`, as `entries`
+/// The pins of a UiNode placing the rule `rule` in a particle scene of `dimension`, as `entries`
 /// holds the rule (`HeldRule::interface_in`).
 fn rule_interface(
     entries: &DerivedEntries,
-    call: &RuleCall,
+    rule: RuleId,
     dimension: Option<Dimension>,
 ) -> InterfaceState {
-    let Some(derived) = entries.rules.get(&call.entry) else {
-        return InterfaceState::Failed(no_rule_error(entries, call.entry.entry()));
+    let Some(derived) = entries.rules.get(&rule) else {
+        return InterfaceState::Failed(no_rule_error(entries, rule.entry()));
     };
     let Some(dimension) = dimension else {
         return InterfaceState::Failed(internal_error!(

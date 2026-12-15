@@ -244,11 +244,7 @@ impl NodeContent for GraphContent<'_> {
             }
             UiNodeKind::Output(_) => NodeShape::PointedPill { tip: Tip::Left },
             UiNodeKind::Value(_) => NodeShape::Pill,
-            UiNodeKind::Scene(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => NodeShape::HeaderBox,
+            UiNodeKind::Placement { .. } | UiNodeKind::TableOfParticles(_) => NodeShape::HeaderBox,
         }
     }
 

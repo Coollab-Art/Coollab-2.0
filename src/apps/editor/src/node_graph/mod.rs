@@ -801,13 +801,10 @@ fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: &
             }
         }
         UiNodeKind::Input(_)
-        | UiNodeKind::Scene(_)
+        | UiNodeKind::Placement { .. }
         | UiNodeKind::InheritedInput(_)
         | UiNodeKind::Output(_)
-        | UiNodeKind::Rule(_)
-        | UiNodeKind::TableOfParticles(_)
-        | UiNodeKind::Expression(_)
-        | UiNodeKind::AudioLevels(_) => {}
+        | UiNodeKind::TableOfParticles(_) => {}
     }
 }
 

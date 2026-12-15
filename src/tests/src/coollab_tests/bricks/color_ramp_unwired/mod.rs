@@ -7,7 +7,7 @@ use crate::Result;
 use crate::coollab_tests::{Project, add_shipped_brick, image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
 use runtime::AuthoredId;
 use runtime::ValueKey;
 use runtime::{AuthoredTables, TableId};
@@ -29,7 +29,7 @@ pub(super) fn red_to_blue_alone(
     (from, to): (f64, f64),
     (as_int, extrapolation): (i64, &str),
 ) -> Result<Project> {
-    let ramp = ui_node("ramp", UiNodeKind::Scene(PlacedScene::new(COLOR_RAMP)));
+    let ramp = ui_node("ramp", StoredKind::Scene(PlacedScene::new(COLOR_RAMP)));
     let named = NamedTable::KeyframeTable(ValueType::Color);
     let keys = serde_json::json!([
         {"position": from, "value": {"r": 1, "g": 0, "b": 0, "a": 1}, "interpolation": "Linear"},

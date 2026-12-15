@@ -280,7 +280,7 @@ mod tests {
     use super::super::test_support::{
         DISK_BRICK, OUTLINE_BRICK, brick_entry, entry_id, location, scene,
     };
-    use super::super::{AuthoredIdMinter, Edit, NewVersion, Origin, UiNodeKind, output_id};
+    use super::super::{AuthoredIdMinter, Edit, NewVersion, Origin, StoredKind, output_id};
     use super::*;
     use coollab_formats::PlacedScene;
     use coollab_scenes::{LibraryEntry, SceneLibrary};
@@ -364,7 +364,7 @@ fn main(p: vec2f) -> f32 {{
         Edit::AddNode {
             id,
             scene: scene(document),
-            kind: UiNodeKind::Scene(PlacedScene::new(entry)),
+            kind: StoredKind::Scene(PlacedScene::new(entry)),
             pos: Pos2::ZERO,
         }
         .apply(document)

@@ -189,13 +189,24 @@ impl AudioBands {
     /// Its pins: per band, its center and its width in, then the floor, the attack and the release,
     /// and the audio heard; a Number out per band.
     pub fn interface(&self) -> Result<Interface> {
-        Ok(self.scene()?.interface().ready_or_error()?.as_ref().clone())
+        Ok(self
+            .made_scene()?
+            .interface()
+            .ready_or_error()?
+            .as_ref()
+            .clone())
     }
 
-    /// The scene a graph places for it. Its id, and what its compiles are cached by, are a hash of
-    /// its bands, for the session: no project stores it, and two UiNodes of the same bands share
-    /// its compile - each keeping its own levels, a state per call.
-    pub fn scene(&self) -> Result<Scene> {
+    /// The scene a graph places for it, identified as `id`: its placement's own. Each
+    /// placement keeps its own levels, a state per call.
+    pub fn scene(&self, id: SceneId) -> Result<Scene> {
+        Ok(self.made_scene()?.with_id(id))
+    }
+
+    /// The scene it makes, made once however many times it is asked for. What its compiles are
+    /// cached by is a hash of its bands, for the session: no project stores it. So is its id,
+    /// which [`Self::scene`] replaces by its placement's.
+    fn made_scene(&self) -> Result<Scene> {
         let made = self.scene.get_or_init(|| {
             let hash = session_hash(self);
             Ok(Scene::from_source(

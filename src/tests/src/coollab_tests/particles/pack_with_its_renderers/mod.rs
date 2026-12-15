@@ -20,7 +20,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, ParticleRules,
-    ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
+    ParticleScenes, PlacedScene, RuleCall, RuleId, StoredKind,
 };
 use glam::DVec2;
 use runtime::AuthoredId;
@@ -30,6 +30,7 @@ use slots::prelude::{BoolValue, NumberValue, Value, Vector2Value};
 use slots::{EditingSpec, SlotId, SlotPath, SlotType, ValueType};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use utils::OptionExt;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const HOST: SceneId = SceneId::from_raw(1);
@@ -47,14 +48,15 @@ pub fn test() -> Result<Project> {
 pub fn project(bring_renderers: bool) -> Result<Project> {
     let (left, right) = (NodeId::new(0, 1), NodeId::new(0, 2));
     let fountain = |counter, label| -> Result<UiNode> {
-        Ok(UiNode {
-            compile_time_values: [(
-                include_renderers_id(),
-                Value::Bool(BoolValue(bring_renderers)),
-            )]
-            .into(),
-            ..ui_node(counter, label, UiNodeKind::pack(FOUNTAIN))
-        })
+        let mut node = ui_node(counter, label, StoredKind::pack(FOUNTAIN));
+        let placement = node
+            .placement_mut()
+            .internal_context("a pack placing no scene")?;
+        (placement.values).insert(
+            include_renderers_id(),
+            Value::Bool(BoolValue(bring_renderers)),
+        );
+        Ok(node)
     };
     let host = UiGraph::new(
         HOST,
@@ -106,12 +108,12 @@ fn fountain_graph() -> Result<UiGraph> {
         vec![
             UiNode {
                 input_default: Some(vector(0.0, -0.8)),
-                ..ui_node(1, "origin", UiNodeKind::Input(origin))
+                ..ui_node(1, "origin", StoredKind::Input(origin))
             },
-            ui_node(2, "spray", UiNodeKind::Rule(RuleCall { entry: SPRAY })),
-            ui_node(3, "gravity", UiNodeKind::Rule(RuleCall { entry: GRAVITY })),
-            ui_node(4, "soft", UiNodeKind::Scene(PlacedScene::new(SPRITES))),
-            ui_node(5, "big", UiNodeKind::Rule(RuleCall { entry: INIT_SIZE })),
+            ui_node(2, "spray", StoredKind::Rule(RuleCall { entry: SPRAY })),
+            ui_node(3, "gravity", StoredKind::Rule(RuleCall { entry: GRAVITY })),
+            ui_node(4, "soft", StoredKind::Scene(PlacedScene::new(SPRITES))),
+            ui_node(5, "big", StoredKind::Rule(RuleCall { entry: INIT_SIZE })),
         ]
         .into_iter()
         .chain(soft_disk()?.nodes)
@@ -134,11 +136,11 @@ fn root() -> Result<UiGraph> {
     Ok(UiGraph::new(
         ROOT,
         vec![
-            ui_node(10, "host", UiNodeKind::Scene(PlacedScene::new(HOST))),
+            ui_node(10, "host", StoredKind::Scene(PlacedScene::new(HOST))),
             ui_node(
                 11,
                 "image",
-                UiNodeKind::Output(OutputDeclaration {
+                StoredKind::Output(OutputDeclaration {
                     id: SlotId::new("image")?,
                     label: "image".to_owned(),
                     slot_type: SlotType::RADIANCE_IMAGE,
@@ -231,6 +233,6 @@ fn vector(x: f64, y: f64) -> Value {
     Value::Vector2(Vector2Value(DVec2::new(x, y)))
 }
 
-fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
+fn ui_node(counter: u64, label: &str, kind: StoredKind) -> UiNode {
     UiNode::new(NodeId::new(0, counter), label, kind)
 }

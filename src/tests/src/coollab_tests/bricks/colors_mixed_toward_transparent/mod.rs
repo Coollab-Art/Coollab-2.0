@@ -10,7 +10,7 @@ use crate::test_definition::Authored;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, ValueDeclaration, own_ui_node_value_key,
+    BrickText, GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, ValueDeclaration, own_ui_node_value_key,
     shipped_modules,
 };
 use runtime::AuthoredId;
@@ -29,8 +29,8 @@ pub fn test() -> Result<Project> {
         slot_type: SlotType::Leaf(LeafType::single(ValueType::Color).with_alpha()),
         editing_spec: EditingSpec::default(),
     };
-    let a = ui_node("a", UiNodeKind::Value(color.clone()));
-    let b = ui_node("b", UiNodeKind::Value(color));
+    let a = ui_node("a", StoredKind::Value(color.clone()));
+    let b = ui_node("b", StoredKind::Value(color));
     let mix = placing("mix", MIX);
     let squares = placing("squares", MIX);
     let values = vec![
@@ -108,5 +108,5 @@ fn scenes() -> Result<Scenes> {
 
 /// A UiNode placing the scene `scene`, labelled `label`.
 fn placing(label: &str, scene: SceneId) -> UiNode {
-    ui_node(label, UiNodeKind::Scene(PlacedScene::new(scene)))
+    ui_node(label, StoredKind::Scene(PlacedScene::new(scene)))
 }

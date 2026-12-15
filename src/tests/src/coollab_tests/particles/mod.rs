@@ -13,7 +13,7 @@ use coollab_formats::ui_graph::{
 };
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleSceneSettings,
-    ParticleScenes, PlacedScene, TableUse, UiNodeKind, shipped_modules,
+    ParticleScenes, PlacedScene, StoredKind, TableUse, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::AuthoredId;
@@ -81,7 +81,7 @@ impl TableParticles {
         let particles = UiGraph::new(
             PARTICLES,
             [
-                ui_node(1, "sizes", UiNodeKind::Scene(PlacedScene::new(SIZES))),
+                ui_node(1, "sizes", StoredKind::Scene(PlacedScene::new(SIZES))),
                 ui_node(2, "particles from table", TableUse::Population.kind()),
             ]
             .into_iter()
@@ -133,12 +133,12 @@ impl TableParticles {
                 ui_node(
                     100,
                     "particles",
-                    UiNodeKind::Scene(PlacedScene::new(PARTICLES)),
+                    StoredKind::Scene(PlacedScene::new(PARTICLES)),
                 ),
                 ui_node(
                     101,
                     "image",
-                    UiNodeKind::Output(OutputDeclaration {
+                    StoredKind::Output(OutputDeclaration {
                         id: SlotId::new("image")?,
                         label: "image".to_owned(),
                         slot_type: SlotType::RADIANCE_IMAGE,
@@ -223,11 +223,11 @@ impl SoftDisk {
         });
         Ok(Self {
             nodes: [
-                UiNode::new(disk, "disk", UiNodeKind::Scene(PlacedScene::new(DISK))),
+                UiNode::new(disk, "disk", StoredKind::Scene(PlacedScene::new(DISK))),
                 UiNode::new(
                     soft_shape,
                     "soft shape",
-                    UiNodeKind::Scene(PlacedScene::new(SOFT_SHAPE)),
+                    StoredKind::Scene(PlacedScene::new(SOFT_SHAPE)),
                 ),
             ],
             values: vec![

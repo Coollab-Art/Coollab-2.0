@@ -13,7 +13,7 @@ use crate::test_definition::Authored;
 use coollab_formats::ui_graph::UiNode;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{BrickText, PlacedScene, shipped_modules};
-use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, StoredKind};
 use scene_format::SceneId;
 use scene_format::{FileFormat, Scene, SceneHashes, Scenes};
 use slots::{ClockRole, InheritedRole};
@@ -30,7 +30,7 @@ pub fn test() -> Result<Project> {
     let graph = UiGraph::new(
         ROOT,
         vec![
-            ui_node("time", UiNodeKind::InheritedInput(time)),
+            ui_node("time", StoredKind::InheritedInput(time)),
             placing("sine", SINE),
             placing("disk", DISK),
             image_output_node()?,
@@ -70,5 +70,5 @@ fn scenes(bricks: &[(SceneId, &str, PathBuf)]) -> Result<Scenes> {
 
 /// A UiNode placing the scene `scene`, labelled `label`.
 fn placing(label: &str, scene: SceneId) -> UiNode {
-    ui_node(label, UiNodeKind::Scene(PlacedScene::new(scene)))
+    ui_node(label, StoredKind::Scene(PlacedScene::new(scene)))
 }

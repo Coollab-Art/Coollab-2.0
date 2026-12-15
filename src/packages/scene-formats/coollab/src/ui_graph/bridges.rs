@@ -83,7 +83,7 @@ pub(crate) fn routed_through_bridges<'a>(
             let node = &ui_graph.nodes[step_node.0];
             let interface = interface_of(&node.kind, scenes)?;
             let (input, output) = bridge_step_pins(&interface)
-                .with_context(|| format!("routing a wire through '{}'", node.instance_label))?;
+                .with_context(|| format!("routing a wire through '{}'", node.label()))?;
             connections.push(UiConnection {
                 from: from_node,
                 from_output,

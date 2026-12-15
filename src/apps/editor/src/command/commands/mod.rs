@@ -44,7 +44,7 @@ use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
     AssetFile, AssetId, AssetPlan, AuthoredIdMinter, Document, Edit, NewVersion, NodeId,
     PortableAsset, PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId,
-    UiNodeKind, ValueAddress, input_id, new_scene_id,
+    StoredKind, ValueAddress, input_id, new_scene_id,
 };
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::{PlacedAs, intrinsic_ui_node_entry};
@@ -350,9 +350,12 @@ impl Placing {
 
 /// The pins of the UiNode intrinsic to a scene of the id `id`; `None` for no such UiNode.
 fn intrinsic_interface(id: &str) -> Option<Arc<Interface>> {
-    (intrinsic_ui_node_entry(id)?.kind.own_interface()?)
-        .ok()
-        .map(Arc::new)
+    (intrinsic_ui_node_entry(id)?
+        .kind
+        .unplaced()
+        .own_interface()?)
+    .ok()
+    .map(Arc::new)
 }
 
 /// Unavailable when it is gone, or when the scene `into` may not hold it -
@@ -371,13 +374,17 @@ fn require_placeable_in(placing: &Placing, ctx: &CommandContext, into: SceneId) 
                     .map(|_| ())
             })
         }
-        Placing::Scene(SceneToRun::Scene(entry)) => (document.kind_placing(*entry, into))
-            .and_then(|kind| document.verify_may_place(into, &kind, &document.placements())),
+        Placing::Scene(SceneToRun::Scene(entry)) => {
+            (document.kind_placing(*entry, into)).and_then(|kind| {
+                document.verify_may_place(into, &kind.unplaced(), &document.placements())
+            })
+        }
         Placing::Pack(packed) => {
-            document.verify_may_place(into, &UiNodeKind::pack(*packed), &document.placements())
+            let pack = StoredKind::pack(*packed).unplaced();
+            document.verify_may_place(into, &pack, &document.placements())
         }
         Placing::Intrinsic(id) => match intrinsic_ui_node_entry(id) {
-            Some(entry) => document.verify_may_hold(into, &entry.kind),
+            Some(entry) => document.verify_may_hold(into, &entry.kind.unplaced()),
             None => Ok(()),
         },
     };
@@ -434,7 +441,7 @@ fn add_copy(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
 /// project, or placing a particle rule, or a UiNode intrinsic to the scene, an
 /// Input or an Output declaring an id no other of `scene` declares. A user
 /// error on what a scene of its kind may not hold (`UiNodeKind::may_be_placed_in`).
-fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> Result<UiNodeKind> {
+fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> Result<StoredKind> {
     let kind = match placing {
         Placing::Scene(to_run) => {
             if !to_run.is_placeable(ctx) {
@@ -447,7 +454,7 @@ fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> R
             if ctx.document.pack_pins(*packed).is_none() {
                 return Err(pack_not_loading(*packed));
             }
-            UiNodeKind::pack(*packed)
+            StoredKind::pack(*packed)
         }
         Placing::Intrinsic(id) => {
             let entry = intrinsic_ui_node_entry(id)
@@ -456,10 +463,12 @@ fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> R
                     "pick one in the nodes menu's {} tab",
                     MainTab::InputsAndOutputs.label()
                 ))?;
-            ctx.document.with_slot_id_free_in(scene, entry.kind.clone())
+            (ctx.document
+                .with_slot_id_free_in(scene, entry.kind.unplaced()))
+            .to_stored()
         }
     };
-    ctx.document.verify_may_hold(scene, &kind)?;
+    ctx.document.verify_may_hold(scene, &kind.unplaced())?;
     Ok(kind)
 }
 
@@ -556,20 +565,21 @@ fn add_portable_nodes(
     let mut filters = Vec::new();
     for node in owners_first(nodes.nodes) {
         let id = *(added.get(&node.id)).internal_context("a pasted node given no id")?;
-        let mut kind = node.kind.with_scenes_renamed(rename_scene);
+        let mut kind = node.kind.unplaced().with_scenes_renamed(rename_scene);
         match parts {
             ArchetypeParts::Keep => {}
             ArchetypeParts::Strip => kind.clear_archetype_part(),
         }
         // A pack copied where none may be (a node graph, a particle scene of
         // another dimension) runs its particle scene on its own instead.
-        let is_a_misplaced_pack = (kind.as_placed_scene())
-            .is_some_and(|call| call.placed_as == PlacedAs::Pack)
+        let is_a_misplaced_pack = matches!(kind.placement(), Some((_, PlacedAs::Pack)))
             && ctx.document.verify_may_hold(scene, &kind).is_err();
-        if is_a_misplaced_pack && let UiNodeKind::Scene(call) = &mut kind {
-            call.placed_as = PlacedAs::Scene;
+        if is_a_misplaced_pack
+            && let coollab_formats::UiNodeKind::Placement { placed_as, .. } = &mut kind
+        {
+            *placed_as = PlacedAs::Scene;
         }
-        let kind = ctx.document.with_slot_id_free_in(scene, kind);
+        let kind = ctx.document.with_slot_id_free_in(scene, kind).to_stored();
         // Owned by its owner's copy; one whose owner stays behind is a UiNode of its own.
         let owner = (node.owner).and_then(|owner| match owner {
             Owner::Input { node, input } => Some(Owner::Input {
@@ -733,7 +743,7 @@ fn pasted_ids(
     let mut added = BTreeMap::new();
     let mut owned = Vec::new();
     for node in nodes {
-        match (&node.owner, node.kind.scene()) {
+        match (&node.owner, node.kind.unplaced().scene()) {
             (Some(owner), Some(scene)) if owner.node().is_some_and(is_pasted) => {
                 owned.push((node, owner, scene));
             }

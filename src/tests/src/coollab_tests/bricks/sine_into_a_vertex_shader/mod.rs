@@ -15,7 +15,7 @@ use crate::coollab_tests::{
 };
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, StoredKind};
 use scene_format::{SceneId, Scenes};
 use slots::{ClockRole, InheritedRole};
 
@@ -33,7 +33,7 @@ pub fn test() -> Result<Project> {
     };
     let (time_node, sine, shrink, image) = (0, 1, 2, 3);
     let nodes = vec![
-        ui_node("time", UiNodeKind::InheritedInput(time)),
+        ui_node("time", StoredKind::InheritedInput(time)),
         placing("sine", SINE),
         placing("shrink", SHRINK),
         image_output_node()?,

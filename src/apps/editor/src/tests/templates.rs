@@ -12,7 +12,7 @@ use crate::command::commands::scene::{self, NewScene};
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::output_ui_node_pin;
 use crate::document::test_support::input_ui_node_pin;
-use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
+use crate::document::{NodeId, SceneId, StoredKind, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use coollab_formats::{DEFAULT_FUNCTION_INPUT, GraphTemplate};
@@ -176,7 +176,7 @@ fn owned_scenes(editor: &TestEditor, owner: NodeId) -> BTreeMap<String, SceneId>
     (graph.nodes())
         .filter_map(|(_, node)| {
             let (owned_by, input) = node.payload.owner()?.fed()?;
-            let UiNodeKind::Scene(placed) = node.payload.kind() else {
+            let StoredKind::Scene(placed) = node.payload.kind().to_stored() else {
                 return None;
             };
             (owned_by == owner).then(|| (input.to_string(), placed.scene))

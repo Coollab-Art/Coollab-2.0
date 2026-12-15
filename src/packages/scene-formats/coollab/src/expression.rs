@@ -59,13 +59,23 @@ impl ExpressionDeclaration {
 
     /// Its pins: those of the Brick it makes, one Number input per name its code reads.
     pub fn interface(&self) -> Result<Interface> {
-        Ok(self.scene()?.interface().ready_or_error()?.as_ref().clone())
+        Ok(self
+            .made_scene()?
+            .interface()
+            .ready_or_error()?
+            .as_ref()
+            .clone())
     }
 
-    /// The scene a graph places for it. Its id, and what its compiles are cached by, are a hash
-    /// of its declaration, for the session: no project stores it, and two UiNodes of one
-    /// expression share its compile.
-    pub fn scene(&self) -> Result<Scene> {
+    /// The scene a graph places for it, identified as `id`: its placement's own.
+    pub fn scene(&self, id: SceneId) -> Result<Scene> {
+        Ok(self.made_scene()?.with_id(id))
+    }
+
+    /// The scene it makes, made once however many times it is asked for. What its compiles are
+    /// cached by is a hash of its declaration, for the session: no project stores it. So is its
+    /// id, which [`Self::scene`] replaces by its placement's.
+    fn made_scene(&self) -> Result<Scene> {
         let made = self.scene.get_or_init(|| {
             let hash = session_hash(self);
             let source =

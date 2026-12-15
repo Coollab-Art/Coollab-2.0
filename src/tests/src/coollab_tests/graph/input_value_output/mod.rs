@@ -13,7 +13,7 @@ use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, ValueDeclaration, own_ui_node_value_key,
+    GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, ValueDeclaration, own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -25,12 +25,12 @@ const ROOT: SceneId = SceneId::from_raw(0);
 const DISC: SceneId = SceneId::from_raw(1);
 
 pub fn test() -> Result<Project> {
-    let radius = ui_node("radius", UiNodeKind::Input(number_input("radius")?));
-    let color = ui_node("color", UiNodeKind::Value(color_value()));
-    let disc = ui_node("disc", UiNodeKind::Scene(PlacedScene::new(DISC)));
+    let radius = ui_node("radius", StoredKind::Input(number_input("radius")?));
+    let color = ui_node("color", StoredKind::Value(color_value()));
+    let disc = ui_node("disc", StoredKind::Scene(PlacedScene::new(DISC)));
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+        StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
     );
     let authored = Authored {
         values: vec![

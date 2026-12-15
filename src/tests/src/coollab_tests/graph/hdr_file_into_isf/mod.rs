@@ -11,7 +11,7 @@ use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::SlotType;
@@ -22,14 +22,14 @@ const PHOTO: SceneId = SceneId::from_raw(1);
 const PASS_THROUGH: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let photo = ui_node("photo", UiNodeKind::Scene(PlacedScene::new(PHOTO)));
+    let photo = ui_node("photo", StoredKind::Scene(PlacedScene::new(PHOTO)));
     let pass_through = ui_node(
         "pass through",
-        UiNodeKind::Scene(PlacedScene::new(PASS_THROUGH)),
+        StoredKind::Scene(PlacedScene::new(PASS_THROUGH)),
     );
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+        StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
     );
     let graph = UiGraph::new(
         ROOT,

@@ -2,7 +2,6 @@
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
 use super::{Document, NodeId, SceneId, UiNode, UiNodeKind};
-use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
 use egui_noodle::Node;
 use slots::Side;
@@ -102,15 +101,14 @@ impl Document {
     }
 }
 
-/// The UiNode `id` as `coollab-formats` compiles it.
+/// The UiNode `id` as `coollab-formats` compiles it: its placement setting only the values of its
+/// compile-time inputs.
 fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
+    // TODO(Time) the UiNode's inspector sets its placement's update rate, saved in the document.
+    let kind = (node.payload.kind()).with_values(|_| node.payload.compile_time_values());
     ui_graph::UiNode {
-        instance_label: node.payload.instance_label().to_owned(),
         id,
-        kind: node.payload.kind().clone(),
-        // TODO(Time) the UiNode's inspector sets it, saved in the
-        // document.
-        update_rate: UpdateRate::EveryFrame,
+        kind,
         split_inputs: node
             .payload
             .split_pins()
@@ -123,20 +121,14 @@ fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
                 .payload
                 .own_value()
                 .map(|(default, _)| default.into_owned()),
-            UiNodeKind::Scene(_)
+            UiNodeKind::Placement { .. }
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => None,
+            | UiNodeKind::TableOfParticles(_) => None,
         },
         enabled: node.payload.enabled(),
-        compile_time_values: node.payload.compile_time_values(),
         filter: node.payload.filter().clone(),
         owner: node.payload.owner().cloned(),
-        values_set_by_owner: node.payload.values_set_by_owner().clone(),
-        quality: node.payload.quality(),
     }
 }

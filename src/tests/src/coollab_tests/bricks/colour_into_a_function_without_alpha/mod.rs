@@ -9,7 +9,7 @@ use crate::coollab_tests::{Project, copied_scene, image_output_node, ui_node, wi
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, ValueDeclaration, own_ui_node_value_key,
+    GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, ValueDeclaration, own_ui_node_value_key,
 };
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{ColorValue, Value};
@@ -24,7 +24,7 @@ pub fn test() -> Result<Project> {
         slot_type: SlotType::Leaf(LeafType::single(ValueType::Color).with_alpha()),
         editing_spec: EditingSpec::default(),
     };
-    let orange = ui_node("orange", UiNodeKind::Value(color));
+    let orange = ui_node("orange", StoredKind::Value(color));
     let values = vec![(
         own_ui_node_value_key(ROOT, orange.id),
         Value::Color(ColorValue::new(1.0, 0.45, 0.0, 0.5)),
@@ -33,7 +33,7 @@ pub fn test() -> Result<Project> {
         ROOT,
         vec![
             orange,
-            ui_node("glow", UiNodeKind::Scene(PlacedScene::new(GLOW))),
+            ui_node("glow", StoredKind::Scene(PlacedScene::new(GLOW))),
             image_output_node()?,
         ],
         vec![

@@ -22,7 +22,7 @@ use crate::document::test_support::{
     SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, location, rule_entry,
 };
 use crate::document::{
-    NodeId, PinKind, PortableNode, PortableNodes, SceneId, TableAt, UiNodeKind, input_id, output_id,
+    NodeId, PinKind, PortableNode, PortableNodes, SceneId, StoredKind, TableAt, input_id, output_id,
 };
 use crate::errors::StatusKey;
 use crate::placeable;
@@ -107,10 +107,15 @@ fn a_particle_scene_holds_its_rule_across_a_restart() {
         document.scene(particles).unwrap().authored_kind(),
         Some(AuthoredSceneKind::Particles)
     );
-    assert!(matches!(
-        document.node(spray).unwrap().payload.kind(),
-        UiNodeKind::Rule(_)
-    ));
+    assert!(
+        document
+            .node(spray)
+            .unwrap()
+            .payload
+            .kind()
+            .rule()
+            .is_some()
+    );
     assert_eq!(document.authored_scene_count(), 2);
 }
 
@@ -347,7 +352,14 @@ fn an_edited_rule_file_updates_its_copy() {
     editor.settle();
     assert_eq!(input_names(&editor, spray), ["speed", "drive_velocity"]);
 
-    let UiNodeKind::Rule(rule) = editor.document().node(spray).unwrap().payload.kind() else {
+    let StoredKind::Rule(rule) = editor
+        .document()
+        .node(spray)
+        .unwrap()
+        .payload
+        .kind()
+        .to_stored()
+    else {
         panic!("a rule");
     };
     let copy = rule.entry.entry();
@@ -391,7 +403,7 @@ fn a_rule_file_dropped_on_a_particle_scene_places_a_rule() {
     let (rule, node) = (document.scene_graph(particles).unwrap().nodes())
         .find(|(_, node)| node.payload.owner().is_none())
         .unwrap();
-    assert!(matches!(node.payload.kind(), UiNodeKind::Rule(_)));
+    assert!(node.payload.kind().rule().is_some());
     assert_eq!(input_names(&editor, rule), ["speed", "drive_velocity"]);
 }
 
@@ -690,14 +702,14 @@ fn a_particle_scene_is_placed_in_another_as_a_scene_or_a_pack_but_never_in_one_i
 fn an_input_is_never_minted_the_id_of_the_minimum_rate() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
-    let input = UiNodeKind::Input(InputDeclaration {
+    let input = StoredKind::Input(InputDeclaration {
         id: SlotId::new(MIN_RATE_INPUT).unwrap(),
         label: MIN_RATE_INPUT.to_owned(),
         slot_type: SlotType::single(ValueType::Frequency),
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     });
-    let minted = editor.document().with_slot_id_free_in(particles, input);
+    let minted = (editor.document()).with_slot_id_free_in(particles, input.unplaced());
     assert_ne!(minted.slot_id().map(SlotId::as_str), Some(MIN_RATE_INPUT));
 }
 
@@ -743,10 +755,7 @@ fn an_exported_particle_scene_is_imported_as_one() {
     let held = (document.nodes()).find(|(id, node)| {
         document.scene_of(*id) == Some(imported) && node.payload.owner().is_none()
     });
-    assert!(matches!(
-        held.map(|(_, node)| node.payload.kind()),
-        Some(UiNodeKind::Rule(_))
-    ));
+    assert!(held.is_some_and(|(_, node)| node.payload.kind().rule().is_some()));
 }
 
 /// A render error is located on the UiNode whose call failed, as a compile
@@ -1332,9 +1341,14 @@ fn a_pack_pasted_in_a_node_graph_runs_on_its_own() {
         })
         .unwrap();
     let pasted = (editor.document().scene_graph(graph).unwrap().nodes())
-        .find_map(|(_, node)| node.payload.kind().as_placed_scene().cloned())
+        .find_map(|(_, node)| {
+            node.payload
+                .kind()
+                .placement()
+                .map(|(_, placed_as)| placed_as)
+        })
         .unwrap();
-    assert_eq!(pasted.placed_as, PlacedAs::Scene);
+    assert_eq!(pasted, PlacedAs::Scene);
 }
 
 /// Gives birth to particles moving by `offset`, a Displacement of the scene's dimension.
@@ -1420,7 +1434,13 @@ fn paste_rule_holding(
     held: &Value,
     scene: SceneId,
 ) -> NodeId {
-    let kind = editor.document().node(node).unwrap().payload.kind().clone();
+    let kind = editor
+        .document()
+        .node(node)
+        .unwrap()
+        .payload
+        .kind()
+        .to_stored();
     let nodes = PortableNodes {
         nodes: vec![PortableNode {
             id: "1:0".parse().unwrap(),

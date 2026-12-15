@@ -14,7 +14,7 @@ use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use compiler::image::KeepPixelsBy;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
+use coollab_formats::{BuiltInSource, PlacedScene, StoredKind};
 use coollab_scenes::SceneCopySource;
 use runtime::AuthoredId;
 use runtime::ValueKey;
@@ -29,9 +29,9 @@ const IMAGE_PIXELS: SceneId = SceneId::from_raw(2);
 const SPRITES: SceneId = SceneId::from_raw(3);
 
 pub fn test() -> Result<Project> {
-    let pattern = ui_node("pattern", UiNodeKind::Scene(PlacedScene::new(PATTERN)));
-    let pixels = ui_node("pixels", UiNodeKind::Scene(PlacedScene::new(IMAGE_PIXELS)));
-    let sprites = ui_node("sprites", UiNodeKind::Scene(PlacedScene::new(SPRITES)));
+    let pattern = ui_node("pattern", StoredKind::Scene(PlacedScene::new(PATTERN)));
+    let pixels = ui_node("pixels", StoredKind::Scene(PlacedScene::new(IMAGE_PIXELS)));
+    let sprites = ui_node("sprites", StoredKind::Scene(PlacedScene::new(SPRITES)));
     let brightness = EnumValue::from_option(&EnumOption {
         as_int: 0,
         as_string: KeepPixelsBy::Brightness.label().to_owned(),

@@ -25,7 +25,7 @@ fn wrapped_generator() -> GraphScene {
         WRAPPED_GENERATOR_ID,
         vec![
             ui_node(GENERATOR_ID, "generator"),
-            ui_node_of(UiNodeKind::Output(output), "image output"),
+            ui_node_of(StoredKind::Output(output), "image output"),
         ],
         vec![wire(0, 1, GRAPH_UI_NODE_PIN)],
     );
@@ -494,7 +494,8 @@ fn producers(types: &[Typed]) -> Vec<Wired> {
                 Producer::CodeFunction => (ui_node(producer_id(index, true), "producer"), "main"),
                 Producer::DataFunction => {
                     let mut producer = ui_node(producer_id(index, true), "producer");
-                    producer.quality.resolution_scale = ResolutionScale::new(0.5).unwrap();
+                    producer.placement_mut().unwrap().quality.resolution_scale =
+                        ResolutionScale::new(0.5).unwrap();
                     (producer, "main")
                 }
                 Producer::DataValue => {
@@ -507,7 +508,7 @@ fn producers(types: &[Typed]) -> Vec<Wired> {
                         editing_spec: EditingSpec::default(),
                     };
                     (
-                        ui_node_of(UiNodeKind::Value(value), "producer"),
+                        ui_node_of(StoredKind::Value(value), "producer"),
                         GRAPH_UI_NODE_PIN,
                     )
                 }
@@ -541,7 +542,7 @@ fn reads(types: &[Typed]) -> Vec<Read> {
         Read {
             label: "an image Output".to_owned(),
             reader: ui_node_of(
-                UiNodeKind::Output(OutputDeclaration {
+                StoredKind::Output(OutputDeclaration {
                     id: SlotId::new("image").unwrap(),
                     label: "image".to_owned(),
                     slot_type: SlotType::RADIANCE_IMAGE,

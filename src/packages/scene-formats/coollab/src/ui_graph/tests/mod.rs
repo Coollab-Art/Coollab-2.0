@@ -4,6 +4,7 @@ use crate::{
 };
 use crate::{PlacedScene, own_ui_node_value_key, shipped_modules};
 use compiler::hir_graph::HirNode;
+use compiler::ir::UpdateRate;
 use compiler::ir::{HirBundle, HirBundleMember};
 use compiler::particles::{Dimension, ParticleRule, ParticleShape};
 use compiler::{CompileDebugOptions, compile_root};
@@ -12,6 +13,7 @@ use runtime::operations::Executable;
 use runtime::{AuthoredId, ValueKey};
 use scene_format::{Scene, SceneHashes};
 use shader_utils::NAGA_STACK_SIZE;
+use slots::prelude::FrequencyValue;
 use slots::{Bundle, SlotType};
 use std::path::Path;
 use std::sync::Arc;
@@ -31,7 +33,7 @@ pub(super) const PACK: SceneId = SceneId::from_raw(20);
 pub(super) fn with_pack(
     scenes: Scenes,
     rules: &ParticleRules,
-    kinds: Vec<UiNodeKind>,
+    kinds: Vec<StoredKind>,
 ) -> (Scenes, ParticleScenes) {
     with_pack_of(scenes, rules, UiGraph::of_kinds(PACK, kinds))
 }
@@ -231,31 +233,18 @@ fn build_preview(previewed: &Previewed, scenes: &Scenes) -> Result<(HirGraph, Ve
     build_preview_graph(&graph, previewed.shown, scenes)
 }
 
-fn ui_node(scene: SceneId, instance_label: &str) -> UiNode {
-    ui_node_of(UiNodeKind::Scene(PlacedScene::new(scene)), instance_label)
+fn ui_node(scene: SceneId, label: &str) -> UiNode {
+    ui_node_of(StoredKind::Scene(PlacedScene::new(scene)), label)
 }
 
-fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
-    UiNode {
-        input_default: None,
-        instance_label: instance_label.into(),
-        id: NodeId::new(0, utils::stable_hash(instance_label)),
-        kind,
-        update_rate: UpdateRate::EveryFrame,
-        split_inputs: BTreeSet::new(),
-        enabled: true,
-        compile_time_values: Default::default(),
-        filter: Default::default(),
-        owner: None,
-        values_set_by_owner: BTreeMap::new(),
-        quality: QualityTrade::default(),
-    }
+fn ui_node_of(kind: StoredKind, label: &str) -> UiNode {
+    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
 }
 
-/// A UiNode of `scene` labelled `instance_label`, owned by `owner` as the function of its input
+/// A UiNode of `scene` labelled `label`, owned by `owner` as the function of its input
 /// `input`: picked for it.
-fn owned_by(owner: &UiNode, input: &str, scene: SceneId, instance_label: &str) -> UiNode {
-    let mut owned = ui_node(scene, instance_label);
+fn owned_by(owner: &UiNode, input: &str, scene: SceneId, label: &str) -> UiNode {
+    let mut owned = ui_node(scene, label);
     owned.owner = Some(Owner::Input {
         node: owner.id,
         input: SlotId::new(input).unwrap(),
@@ -384,8 +373,8 @@ fn unwired_inputs_read(executable: &Executable) -> Vec<(NodeId, String)> {
 #[test]
 fn two_placements_sharing_a_label_keep_separate_unwired_values() {
     let first = ui_node(GENERATOR_ID, "same");
-    let mut second = ui_node(GENERATOR_ID, "same");
-    second.id = NodeId::new(1, 1);
+    let generator = StoredKind::Scene(PlacedScene::new(GENERATOR_ID));
+    let second = UiNode::new(NodeId::new(1, 1), "same", generator);
     let previewed = Previewed {
         graph: UiGraph::new(
             GRAPH_ID,
@@ -411,7 +400,7 @@ fn two_placements_sharing_a_label_keep_separate_unwired_values() {
 fn a_renamed_ui_node_keeps_the_keys_of_its_unwired_inputs() {
     let read_with_label = |label: &str| {
         let mut generator = ui_node(GENERATOR_ID, "generator");
-        generator.instance_label = label.to_owned();
+        generator.placement_mut().unwrap().label = label.to_owned();
         let previewed = Previewed {
             graph: UiGraph::new(GRAPH_ID, vec![generator], vec![]),
             shown: UiNodeIndex(0),
@@ -649,7 +638,8 @@ mod audio;
 fn a_ui_node_at_a_resolution_scale_compiles() {
     let previewed_at = |scale: f64| {
         let mut generator = ui_node(GENERATOR_ID, "generator");
-        generator.quality.resolution_scale = ResolutionScale::new(scale).unwrap();
+        generator.placement_mut().unwrap().quality.resolution_scale =
+            ResolutionScale::new(scale).unwrap();
         Previewed {
             graph: UiGraph::new(
                 GRAPH_ID,
@@ -669,7 +659,8 @@ fn a_ui_node_at_a_resolution_scale_compiles() {
 fn a_scene_at_a_resolution_scale_compiles() {
     let previewed_at = |scene_scale: f64, node_scale: f64| {
         let mut generator = ui_node(GENERATOR_ID, "generator");
-        generator.quality.resolution_scale = ResolutionScale::new(node_scale).unwrap();
+        generator.placement_mut().unwrap().quality.resolution_scale =
+            ResolutionScale::new(node_scale).unwrap();
         Previewed {
             graph: UiGraph {
                 resolution_scale: ResolutionScale::new(scene_scale).unwrap(),

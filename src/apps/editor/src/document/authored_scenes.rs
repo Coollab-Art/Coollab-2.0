@@ -362,7 +362,7 @@ mod tests {
         document: &mut Document,
         minter: &mut AuthoredIdMinter,
         scene: SceneId,
-        kind: UiNodeKind,
+        kind: StoredKind,
     ) -> NodeId {
         let id = minter.mint();
         Edit::AddNode {
@@ -376,8 +376,8 @@ mod tests {
         id
     }
 
-    fn image_input_kind(label: &str) -> UiNodeKind {
-        UiNodeKind::Input(InputDeclaration {
+    fn image_input_kind(label: &str) -> StoredKind {
+        StoredKind::Input(InputDeclaration {
             id: SlotId::new(label).unwrap(),
             label: label.to_owned(),
             slot_type: SlotType::RADIANCE_IMAGE,
@@ -386,8 +386,8 @@ mod tests {
         })
     }
 
-    fn image_output_kind(label: &str) -> UiNodeKind {
-        UiNodeKind::Output(OutputDeclaration {
+    fn image_output_kind(label: &str) -> StoredKind {
+        StoredKind::Output(OutputDeclaration {
             id: SlotId::new(label).unwrap(),
             label: label.to_owned(),
             slot_type: SlotType::RADIANCE_IMAGE,
@@ -455,7 +455,7 @@ mod tests {
             &mut document,
             &mut minter,
             parent,
-            UiNodeKind::Scene(PlacedScene::new(child)),
+            StoredKind::Scene(PlacedScene::new(child)),
         );
         add_wire(&mut document, wire(generator, placed, "source"));
 
@@ -486,19 +486,19 @@ mod tests {
             &mut document,
             &mut minter,
             parent,
-            UiNodeKind::Scene(PlacedScene::new(child)),
+            StoredKind::Scene(PlacedScene::new(child)),
         );
         add_wire(&mut document, wire(generator, placed, "source"));
 
-        let UiNodeKind::Input(mut declaration) =
-            document.node(input).unwrap().payload.kind().clone()
+        let StoredKind::Input(mut declaration) =
+            document.node(input).unwrap().payload.kind().to_stored()
         else {
             panic!("the input is an Input UiNode");
         };
         declaration.label = "Picture".to_owned();
         Edit::SetKind {
             id: input,
-            kind: UiNodeKind::Input(declaration),
+            kind: StoredKind::Input(declaration),
         }
         .apply(&mut document)
         .unwrap();
@@ -521,7 +521,7 @@ mod tests {
         let in_itself = Edit::AddNode {
             id: minter.mint(),
             scene: child,
-            kind: UiNodeKind::Scene(PlacedScene::new(child)),
+            kind: StoredKind::Scene(PlacedScene::new(child)),
             pos: Pos2::ZERO,
         }
         .apply(&mut document);
@@ -531,12 +531,12 @@ mod tests {
             &mut document,
             &mut minter,
             parent,
-            UiNodeKind::Scene(PlacedScene::new(child)),
+            StoredKind::Scene(PlacedScene::new(child)),
         );
         let through_its_child = Edit::AddNode {
             id: minter.mint(),
             scene: child,
-            kind: UiNodeKind::Scene(PlacedScene::new(parent)),
+            kind: StoredKind::Scene(PlacedScene::new(parent)),
             pos: Pos2::ZERO,
         }
         .apply(&mut document);
@@ -545,7 +545,7 @@ mod tests {
         let placements = document.placements();
         let refused = document.verify_may_place(
             child,
-            &UiNodeKind::Scene(PlacedScene::new(parent)),
+            &StoredKind::Scene(PlacedScene::new(parent)).unplaced(),
             &placements,
         );
         assert!(refused.is_err());
@@ -566,13 +566,13 @@ mod tests {
             &mut document,
             &mut minter,
             first,
-            UiNodeKind::Scene(PlacedScene::new(second)),
+            StoredKind::Scene(PlacedScene::new(second)),
         );
         add(
             &mut peer,
             &mut minter,
             second,
-            UiNodeKind::Scene(PlacedScene::new(first)),
+            StoredKind::Scene(PlacedScene::new(first)),
         );
         document.import(&[peer.export()]).unwrap();
 
@@ -607,7 +607,7 @@ mod tests {
             &mut document,
             &mut minter,
             scene,
-            UiNodeKind::Input(declaration.clone()),
+            StoredKind::Input(declaration.clone()),
         );
         let mut peer = Document::new();
         peer.import(&[document.export()]).unwrap();
@@ -618,7 +618,7 @@ mod tests {
         };
         Edit::SetKind {
             id: input,
-            kind: UiNodeKind::Input(relabelled),
+            kind: StoredKind::Input(relabelled),
         }
         .apply(&mut document)
         .unwrap();
@@ -628,13 +628,14 @@ mod tests {
         };
         Edit::SetKind {
             id: input,
-            kind: UiNodeKind::Input(ranged),
+            kind: StoredKind::Input(ranged),
         }
         .apply(&mut peer)
         .unwrap();
         document.import(&[peer.export()]).unwrap();
 
-        let UiNodeKind::Input(merged) = document.node(input).unwrap().payload.kind() else {
+        let StoredKind::Input(merged) = document.node(input).unwrap().payload.kind().to_stored()
+        else {
             panic!("the UiNode is an Input");
         };
         assert_eq!(merged.label, "Speed");
@@ -657,7 +658,7 @@ mod tests {
             &mut document,
             &mut minter,
             child,
-            UiNodeKind::Input(InputDeclaration {
+            StoredKind::Input(InputDeclaration {
                 id: SlotId::new("speed").unwrap(),
                 label: "speed".to_owned(),
                 slot_type: SlotType::single(ValueType::Number),
@@ -679,7 +680,7 @@ mod tests {
             &mut document,
             &mut minter,
             parent,
-            UiNodeKind::Scene(PlacedScene::new(child)),
+            StoredKind::Scene(PlacedScene::new(child)),
         );
         let value_on_placed = |document: &Document| {
             document

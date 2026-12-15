@@ -10,7 +10,7 @@ use crate::coollab_tests::Project;
 use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{Owner, UiGraph, UiNode, UiNodeIndex, owned_id};
-use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, StoredKind};
 use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{Scene, SceneHashes};
@@ -22,9 +22,9 @@ pub fn test() -> Result<Project> {
     let disk_of_a_radius = UiGraph::new(
         DISK_GRAPH,
         vec![
-            ui_node("radius", UiNodeKind::Input(radius_input()?)),
-            ui_node("disk", UiNodeKind::Scene(PlacedScene::new(DISK))),
-            ui_node("shape", UiNodeKind::Output(shape_output()?)),
+            ui_node("radius", StoredKind::Input(radius_input()?)),
+            ui_node("disk", StoredKind::Scene(PlacedScene::new(DISK))),
+            ui_node("shape", StoredKind::Output(shape_output()?)),
         ],
         vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "radius")?,
@@ -37,12 +37,12 @@ pub fn test() -> Result<Project> {
         SceneHashes::of_whole_source(0),
         GraphScene::new(disk_of_a_radius, scenes.clone()),
     ));
-    let outline = ui_node("outline", UiNodeKind::Scene(PlacedScene::new(OUTLINE)));
+    let outline = ui_node("outline", StoredKind::Scene(PlacedScene::new(OUTLINE)));
     let shape = SlotId::new("shape")?;
     let mut picked = UiNode::new(
         owned_id(outline.id, &shape, DISK_GRAPH),
         "disk graph",
-        UiNodeKind::Scene(PlacedScene::new(DISK_GRAPH)),
+        StoredKind::Scene(PlacedScene::new(DISK_GRAPH)),
     );
     picked.owner = Some(Owner::Input {
         node: outline.id,
@@ -58,7 +58,7 @@ pub fn test() -> Result<Project> {
     );
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::IMAGE))?),
+        StoredKind::Output(image_output(SlotType::Leaf(LeafType::IMAGE))?),
     );
     let graph = UiGraph::new(
         ROOT,

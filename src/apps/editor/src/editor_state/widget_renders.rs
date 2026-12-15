@@ -19,7 +19,7 @@ use compiler::CompileDebugOptions;
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BuiltInScene, DrawnBy, PlacedScene, SPECTRUM_OUTPUT, UiNodeKind, spectrum_built_in,
+    BuiltInScene, DrawnBy, PlacedScene, SPECTRUM_OUTPUT, StoredKind, spectrum_built_in,
 };
 use runtime::{DeviceLost, LiveEvaluation, Simulation};
 use scene_format::Scene;
@@ -400,7 +400,7 @@ fn spectrum_compile_key(
     *alone = UiNode::new(
         node,
         spectrum.name(),
-        UiNodeKind::Scene(PlacedScene::new(spectrum.id())),
+        StoredKind::Scene(PlacedScene::new(spectrum.id())),
     );
     add_drawing(&mut ui_graph, node, SPECTRUM_OUTPUT, drawing)?;
     let mut hasher = DefaultHasher::new();
@@ -414,7 +414,7 @@ fn add_drawing(ui_graph: &mut UiGraph, node: NodeId, output: &str, drawing: &Sce
     ui_graph.nodes.push(UiNode::new(
         node.derived(drawing.name()),
         drawing.name(),
-        UiNodeKind::Scene(PlacedScene::new(drawing.id())),
+        StoredKind::Scene(PlacedScene::new(drawing.id())),
     ));
     ui_graph.connections.push(UiConnection::new(
         UiNodeIndex(0),

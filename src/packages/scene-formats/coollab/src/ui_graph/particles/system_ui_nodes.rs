@@ -114,7 +114,7 @@ pub(crate) struct Renderer {
     pub drawn_table: Option<usize>,
 }
 
-/// A particle scene packed in another (`PlacedAs::Pack`), its *host*: a `UiNodeKind::Scene` call inlined rather
+/// A particle scene packed in another (`PlacedAs::Pack`), its *host*: a placement of it inlined rather
 /// than called, behaving like one rule. Its rules, populations, Table spawners and - while its
 /// "include renderers" toggle is on - its renderers join its host's system, their ids enclosed
 /// by its `id`'s UiNodes, its own implicit renderer never; each of its toggles turned off turns off
@@ -758,5 +758,10 @@ fn undriven_roles(inputs: &[InputSlot], node: &UiNode) -> HashSet<ElementRole> {
 fn has_toggle_off(inputs: &[InputSlot], node: &UiNode, id: &SlotId) -> bool {
     (inputs.iter())
         .find(|input| input.contract.id == *id)
-        .is_some_and(|toggle| toggle_is_off(toggle, node.compile_time_values.get(id)))
+        .is_some_and(|toggle| {
+            let set = node
+                .placement()
+                .and_then(|placement| placement.values.get(id));
+            toggle_is_off(toggle, set)
+        })
 }

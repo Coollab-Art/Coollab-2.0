@@ -12,7 +12,7 @@ use crate::document::output_ui_node_pin;
 use crate::document::test_support::input;
 use crate::document::test_support::input_ui_node_pin;
 use crate::document::{
-    NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
+    NodeId, PinKind, PortableNode, PortableNodes, SceneId, StoredKind, input_id, output_id,
     own_value_input,
 };
 use crate::placeable::PlaceAt;
@@ -30,7 +30,7 @@ use slots::{
 };
 
 /// Pastes a UiNode of `kind` into `scene`.
-fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind) {
+fn paste(editor: &mut TestEditor, scene: SceneId, kind: StoredKind) {
     let nodes = PortableNodes {
         nodes: vec![PortableNode {
             id: "1:0".parse().unwrap(),
@@ -101,7 +101,7 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
 /// The Input UiNode of the graph scene `scene`, which holds one.
 fn input_node(editor: &TestEditor, scene: SceneId) -> NodeId {
     (editor.document().scene_graph(scene).unwrap().nodes())
-        .find(|(_, node)| matches!(node.payload.kind(), UiNodeKind::Input(_)))
+        .find(|(_, node)| matches!(node.payload.kind().to_stored(), StoredKind::Input(_)))
         .map(|(id, _)| id)
         .unwrap()
 }
@@ -176,7 +176,7 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     };
-    paste(&mut editor, doubling, UiNodeKind::Input(x));
+    paste(&mut editor, doubling, StoredKind::Input(x));
     let inputs: Vec<String> = editor
         .document()
         .interface(doubling)
@@ -534,7 +534,7 @@ fn converting_a_value_to_an_input_and_back_keeps_its_value_and_wires() {
     editor
         .run_command(ConvertToInput { node: Some(value) })
         .unwrap();
-    assert!(matches!(kind(&editor), UiNodeKind::Input(_)));
+    assert!(matches!(kind(&editor).to_stored(), StoredKind::Input(_)));
     assert_eq!(
         own_value(&editor, value),
         Some(Value::Number(NumberValue(1.5)))
@@ -545,7 +545,7 @@ fn converting_a_value_to_an_input_and_back_keeps_its_value_and_wires() {
     editor
         .run_command(ConvertToLocalValue { node: Some(value) })
         .unwrap();
-    assert!(matches!(kind(&editor), UiNodeKind::Value(_)));
+    assert!(matches!(kind(&editor).to_stored(), StoredKind::Value(_)));
     assert_eq!(
         own_value(&editor, value),
         Some(Value::Number(NumberValue(1.5)))

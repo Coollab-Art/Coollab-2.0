@@ -5,7 +5,7 @@ use crate::ui_graph::UiConnection;
 use crate::ui_graph::tests::{PACK, particle_rule, with_pack, with_pack_of};
 use crate::ui_graph::{ImplicitRenderer, UiGraph, UiNodeIndex, place_owned_defaults};
 use crate::ui_node_kind::graph_ui_node_pin_id;
-use crate::{BrickText, BuiltInScene, PlacedScene, RuleCall, RuleId, TableUse, UiNodeKind};
+use crate::{BrickText, BuiltInScene, PlacedScene, RuleCall, RuleId, StoredKind, TableUse};
 use crate::{built_in_scenes, shipped_modules};
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleShape;
@@ -123,7 +123,7 @@ fn scenes() -> Scenes {
     scenes
 }
 
-fn graph(nodes: Vec<UiNodeKind>) -> UiGraph {
+fn graph(nodes: Vec<StoredKind>) -> UiGraph {
     UiGraph::of_kinds(SCENE, nodes)
 }
 
@@ -193,7 +193,7 @@ static DRAWN_BY_DEFAULT: LazyLock<BTreeMap<LibraryEntryId, SceneId>> = LazyLock:
 /// rate is folded in apart.
 #[test]
 fn a_pool_takes_its_minimum_rate_on_top_of_its_rules() {
-    let ui_graph = graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]);
+    let ui_graph = graph(vec![StoredKind::Rule(RuleCall { entry: SPRAY })]);
     let interface = interface(&ui_graph).unwrap();
     let min_rate = interface.input(MIN_RATE_INPUT).unwrap();
     assert_eq!(
@@ -220,7 +220,7 @@ fn a_pool_takes_its_minimum_rate_on_top_of_its_rules() {
 /// all its defaults: the scene gives an image, which its preview shows.
 #[test]
 fn a_scene_with_no_renderer_draws_its_particles_as_sprites() {
-    let ui_graph = graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]);
+    let ui_graph = graph(vec![StoredKind::Rule(RuleCall { entry: SPRAY })]);
     let interface = interface(&ui_graph).unwrap();
     let image = (interface.outputs.iter()).find(|output| output.contract.id.as_str() == "image");
     assert!(
@@ -267,8 +267,8 @@ fn compile(graph: HirGraph) -> runtime::operations::Executable {
 #[test]
 fn a_renderer_draws_the_particles_unwired_and_gives_its_image() {
     let ui_graph = graph(vec![
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::Scene(PlacedScene::new(SPRITES)),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::Scene(PlacedScene::new(SPRITES)),
     ]);
     let interface = interface(&ui_graph).unwrap();
     assert!((interface.outputs.iter()).any(|output| output.contract.id.as_str() == "image"));
@@ -295,9 +295,9 @@ fn a_renderer_draws_the_particles_unwired_and_gives_its_image() {
 #[test]
 fn only_an_unwired_renderer_draws_the_particles() {
     let mut ui_graph = graph(vec![
-        UiNodeKind::Scene(PlacedScene::new(WORDS)),
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::Scene(PlacedScene::new(SPRITES)),
+        StoredKind::Scene(PlacedScene::new(WORDS)),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::Scene(PlacedScene::new(SPRITES)),
     ]);
     let (scenes, rules, packs) = (scenes(), rules(), ParticleScenes::new());
     let renderers = |ui_graph: &UiGraph| {
@@ -327,9 +327,9 @@ fn only_an_unwired_renderer_draws_the_particles() {
 #[test]
 fn two_filtered_renderers_draw_into_one_image() {
     let mut ui_graph = graph(vec![
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::Scene(PlacedScene::new(SPRITES)),
-        UiNodeKind::Scene(PlacedScene::new(SPRITES)),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::Scene(PlacedScene::new(SPRITES)),
+        StoredKind::Scene(PlacedScene::new(SPRITES)),
     ]);
     for (index, condition) in [(1, "position.x < 0.0"), (2, "position.x >= 0.0")] {
         ui_graph.nodes[index].filter.condition = Some(condition.to_owned());
@@ -360,8 +360,8 @@ fn two_filtered_renderers_draw_into_one_image() {
 
 /// `nodes` after a Table of words, wired into each population and Table
 /// spawner among them.
-fn graph_of_words(nodes: Vec<UiNodeKind>) -> UiGraph {
-    let mut kinds = vec![UiNodeKind::Scene(PlacedScene::new(WORDS))];
+fn graph_of_words(nodes: Vec<StoredKind>) -> UiGraph {
+    let mut kinds = vec![StoredKind::Scene(PlacedScene::new(WORDS))];
     kinds.extend(nodes);
     let mut ui_graph = graph(kinds);
     ui_graph.connections = (ui_graph.nodes.iter().enumerate())
@@ -377,7 +377,7 @@ fn graph_of_words(nodes: Vec<UiNodeKind>) -> UiGraph {
     ui_graph
 }
 
-fn population() -> UiNodeKind {
+fn population() -> StoredKind {
     TableUse::Population.kind()
 }
 
@@ -396,7 +396,7 @@ fn two_populations_are_refused() {
 fn a_spawner_beside_a_population_is_refused() {
     let ui_graph = graph_of_words(vec![
         population(),
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
     ]);
     let error = interface(&ui_graph).unwrap_err();
     assert_eq!(error.kind(), utils::ErrorKind::User);
@@ -411,7 +411,7 @@ fn a_spawner_beside_a_population_is_refused() {
 fn a_disabled_population_is_left_out() {
     let mut ui_graph = graph_of_words(vec![
         population(),
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
     ]);
     ui_graph.nodes[1].enabled = false;
     let interface = interface(&ui_graph).unwrap();
@@ -460,8 +460,8 @@ fn a_filter_reads_a_table_spawner_s_columns() {
     let rules = rules_with(PUSH, PUSH_RULE);
     let mut ui_graph = graph_of_words(vec![
         table_spawner(),
-        UiNodeKind::Rule(RuleCall { entry: PUSH }),
-        UiNodeKind::Scene(PlacedScene::new(SPRITES)),
+        StoredKind::Rule(RuleCall { entry: PUSH }),
+        StoredKind::Scene(PlacedScene::new(SPRITES)),
     ]);
     for index in [2, 3] {
         ui_graph.nodes[index].filter.condition = Some("weight > 1.0".to_owned());
@@ -489,7 +489,7 @@ fn a_table_spawner_beside_a_population_is_refused() {
     assert!(error.find::<AuthoredId>().is_some());
 }
 
-fn table_spawner() -> UiNodeKind {
+fn table_spawner() -> StoredKind {
     TableUse::Spawner.kind()
 }
 
@@ -511,7 +511,7 @@ fn an_init_rule_overrides_the_population_s_column_and_says_so() {
     let rules = rules_with(SPHERE, INIT_POSITION_RULE);
     let ui_graph = graph_of_words(vec![
         population(),
-        UiNodeKind::Rule(RuleCall { entry: SPHERE }),
+        StoredKind::Rule(RuleCall { entry: SPHERE }),
     ]);
     let (scenes, packs) = (scenes(), ParticleScenes::new());
     let parts = parts(&ui_graph, &scenes, &rules, &packs);
@@ -569,9 +569,9 @@ fn a_pack_s_ids_differ_between_placements_and_stay_across_a_relabel() {
     let (scenes, packs) = with_pack(
         scenes(),
         &rules,
-        vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })],
+        vec![StoredKind::Rule(RuleCall { entry: SPRAY })],
     );
-    let mut ui_graph = graph(vec![UiNodeKind::pack(PACK), UiNodeKind::pack(PACK)]);
+    let mut ui_graph = graph(vec![StoredKind::pack(PACK), StoredKind::pack(PACK)]);
     let ids = |ui_graph: &UiGraph| -> Vec<UiNodePath> {
         (ParticleSystemUiNodes::of(parts(ui_graph, &scenes, &rules, &packs)).rules())
             .map(|instance| instance.id.clone())
@@ -580,7 +580,9 @@ fn a_pack_s_ids_differ_between_placements_and_stay_across_a_relabel() {
     let placed = ids(&ui_graph);
     assert_eq!(placed, [packed(1, 1), packed(2, 1)]);
     for node in &mut ui_graph.nodes {
-        node.instance_label = format!("{} renamed", node.instance_label);
+        if let Some(placement) = node.placement_mut() {
+            placement.label = format!("{} renamed", placement.label);
+        }
     }
     assert_eq!(ids(&ui_graph), placed);
     assert_eq!(
@@ -601,7 +603,7 @@ fn a_pack_placing_its_host_is_refused() {
     // The host's scene, as a scene placed in the pack would have it.
     let mut scenes = scenes();
     let host = Arc::new(ParticleScene::new(
-        graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]),
+        graph(vec![StoredKind::Rule(RuleCall { entry: SPRAY })]),
         disks(),
         scenes.clone(),
         rules.clone(),
@@ -615,7 +617,7 @@ fn a_pack_placing_its_host_is_refused() {
         host.clone(),
     ));
     let pack = Arc::new(ParticleScene::new(
-        UiGraph::of_kinds(PACK, vec![UiNodeKind::pack(SCENE)]),
+        UiGraph::of_kinds(PACK, vec![StoredKind::pack(SCENE)]),
         disks(),
         scenes.clone(),
         rules.clone(),
@@ -630,8 +632,8 @@ fn a_pack_placing_its_host_is_refused() {
     ));
     let packs = ParticleScenes::from([(PACK, pack)]);
     let ui_graph = graph(vec![
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::pack(PACK),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::pack(PACK),
     ]);
     let error = scene_interface(parts(&ui_graph, &scenes, &rules, &packs)).unwrap_err();
     assert_eq!(error.kind(), utils::ErrorKind::User);
@@ -654,8 +656,8 @@ fn a_scene_that_does_not_load_is_an_error_on_its_ui_node() {
         user_error!("the scene 'pack' places itself").fix("remove one of the nodes"),
     ));
     let ui_graph = graph(vec![
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::pack(PACK),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::pack(PACK),
     ]);
     let error =
         scene_interface(parts(&ui_graph, &scenes, &rules(), &ParticleScenes::new())).unwrap_err();
@@ -675,8 +677,8 @@ fn a_pack_s_toggles_reach_its_rules_and_renderers() {
         scenes(),
         &rules,
         vec![
-            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-            UiNodeKind::Scene(PlacedScene::new(SPRITES)),
+            StoredKind::Rule(RuleCall { entry: SPRAY }),
+            StoredKind::Scene(PlacedScene::new(SPRITES)),
         ],
     );
     let pins = packs[&PACK].pack_pins().unwrap();
@@ -686,13 +688,13 @@ fn a_pack_s_toggles_reach_its_rules_and_renderers() {
     assert_eq!(ids, ["drive_velocity", INCLUDE_RENDERERS]);
     assert!(pins.outputs.is_empty());
 
-    let mut ui_graph = graph(vec![UiNodeKind::pack(PACK)]);
+    let mut ui_graph = graph(vec![StoredKind::pack(PACK)]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     assert_eq!(system.renderers().count(), 1);
     assert!(system.sources().unwrap().rules[0].undriven.is_empty());
 
     let off = Value::Bool(BoolValue(false));
-    let values = &mut ui_graph.nodes[0].compile_time_values;
+    let values = &mut ui_graph.nodes[0].placement_mut().unwrap().values;
     values.insert(drive_toggle_id(ElementRole::Velocity), off.clone());
     values.insert(include_renderers_id(), off);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
@@ -717,11 +719,11 @@ fn a_particle_scene_drives_the_roles_of_its_enabled_rules_and_packs() {
     let (scenes, packs) = with_pack(
         scenes(),
         &rules,
-        vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })],
+        vec![StoredKind::Rule(RuleCall { entry: SPRAY })],
     );
     let mut ui_graph = graph(vec![
-        UiNodeKind::Rule(RuleCall { entry: SPHERE }),
-        UiNodeKind::pack(PACK),
+        StoredKind::Rule(RuleCall { entry: SPHERE }),
+        StoredKind::pack(PACK),
     ]);
     let driven = |ui_graph: &UiGraph| {
         let scene = ParticleScene::new(
@@ -737,7 +739,7 @@ fn a_particle_scene_drives_the_roles_of_its_enabled_rules_and_packs() {
         driven(&ui_graph),
         [ElementRole::Position, ElementRole::Velocity]
     );
-    (ui_graph.nodes[0].compile_time_values).insert(
+    (ui_graph.nodes[0].placement_mut().unwrap().values).insert(
         drive_toggle_id(ElementRole::Position),
         Value::Bool(BoolValue(false)),
     );
@@ -757,15 +759,15 @@ fn a_pack_counts_as_one_source_and_filters_its_rules_and_renderers() {
         scenes(),
         &rules,
         vec![
-            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-            UiNodeKind::Rule(RuleCall { entry: PUSH }),
-            UiNodeKind::Scene(PlacedScene::new(SPRITES)),
+            StoredKind::Rule(RuleCall { entry: SPRAY }),
+            StoredKind::Rule(RuleCall { entry: PUSH }),
+            StoredKind::Scene(PlacedScene::new(SPRITES)),
         ],
     );
     let mut ui_graph = graph(vec![
-        UiNodeKind::pack(PACK),
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::Rule(RuleCall { entry: PUSH }),
+        StoredKind::pack(PACK),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::Rule(RuleCall { entry: PUSH }),
     ]);
     ui_graph.nodes[0].filter.condition = Some("age > 1.0".to_owned());
     ui_graph.nodes[2].filter.sources = vec![NodeId::new(0, 1)];
@@ -804,15 +806,15 @@ fn a_conflict_names_a_pack_once() {
         scenes(),
         &rules,
         vec![
-            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-            UiNodeKind::Rule(RuleCall {
+            StoredKind::Rule(RuleCall { entry: SPRAY }),
+            StoredKind::Rule(RuleCall {
                 entry: INIT_VELOCITY,
             }),
         ],
     );
     let ui_graph = graph(vec![
-        UiNodeKind::pack(PACK),
-        UiNodeKind::Rule(RuleCall {
+        StoredKind::pack(PACK),
+        StoredKind::Rule(RuleCall {
             entry: INIT_VELOCITY,
         }),
     ]);
@@ -840,15 +842,15 @@ fn an_init_rule_in_a_pack_joins_only_its_pack_s_spawner() {
         scenes(),
         &rules,
         vec![
-            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-            UiNodeKind::Rule(RuleCall {
+            StoredKind::Rule(RuleCall { entry: SPRAY }),
+            StoredKind::Rule(RuleCall {
                 entry: INIT_POSITION,
             }),
         ],
     );
     let ui_graph = graph(vec![
-        UiNodeKind::pack(PACK),
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::pack(PACK),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
     ]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     let plan = HirParticleSystem::plan_of(Dimension::Two, &system.sources().unwrap()).unwrap();
@@ -870,11 +872,11 @@ fn an_error_on_a_member_is_located_on_the_ui_node_placing_it() {
     let (scenes, packs) = with_pack(
         scenes(),
         &rules,
-        vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })],
+        vec![StoredKind::Rule(RuleCall { entry: SPRAY })],
     );
     let ui_graph = graph(vec![
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::pack(PACK),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::pack(PACK),
     ]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     let located_at = |id: UiNodePath| {
@@ -897,11 +899,11 @@ fn two_placements_of_a_pack_bring_two_renderers() {
         scenes(),
         &rules,
         vec![
-            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-            UiNodeKind::Scene(PlacedScene::new(SPRITES)),
+            StoredKind::Rule(RuleCall { entry: SPRAY }),
+            StoredKind::Scene(PlacedScene::new(SPRITES)),
         ],
     );
-    let ui_graph = graph(vec![UiNodeKind::pack(PACK), UiNodeKind::pack(PACK)]);
+    let ui_graph = graph(vec![StoredKind::pack(PACK), StoredKind::pack(PACK)]);
     let (graph, warnings) =
         build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
@@ -933,7 +935,7 @@ fn two_placements_of_a_pack_bring_two_renderers() {
 fn two_placements_of_a_pack_place_the_scene_it_reads_twice() {
     let rules = rules();
     let (scenes, packs) = with_pack_of(scenes(), &rules, graph_of_words(vec![table_spawner()]));
-    let ui_graph = graph(vec![UiNodeKind::pack(PACK), UiNodeKind::pack(PACK)]);
+    let ui_graph = graph(vec![StoredKind::pack(PACK), StoredKind::pack(PACK)]);
     let (graph, _) =
         build_particle_preview_graph(parts(&ui_graph, &scenes, &rules, &packs)).unwrap();
     let sites: Vec<UiNodePath> = (graph.nodes().iter())
@@ -952,7 +954,7 @@ fn two_placements_of_a_pack_place_the_scene_it_reads_twice() {
 /// left out with an internal error on its UiNode.
 #[test]
 fn a_spawner_holding_a_filter_is_an_internal_error() {
-    let mut ui_graph = graph(vec![UiNodeKind::Rule(RuleCall { entry: SPRAY })]);
+    let mut ui_graph = graph(vec![StoredKind::Rule(RuleCall { entry: SPRAY })]);
     ui_graph.nodes[0].filter.condition = Some("age < 1.0".to_owned());
     let (scenes, rules, packs) = (scenes(), rules(), ParticleScenes::new());
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
@@ -976,11 +978,11 @@ fn a_pack_with_no_source_reaches_its_host_s_sources() {
     let (scenes, packs) = with_pack(
         scenes(),
         &rules,
-        vec![UiNodeKind::Rule(RuleCall { entry: PUSH })],
+        vec![StoredKind::Rule(RuleCall { entry: PUSH })],
     );
     let ui_graph = graph(vec![
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-        UiNodeKind::pack(PACK),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::pack(PACK),
     ]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     let push = (system.rules()).find(|instance| instance.id == packed(2, 1));
@@ -996,13 +998,13 @@ fn a_force_rule_in_a_pack_reaches_its_pack_s_source_only() {
         scenes(),
         &rules,
         vec![
-            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-            UiNodeKind::Rule(RuleCall { entry: PUSH }),
+            StoredKind::Rule(RuleCall { entry: SPRAY }),
+            StoredKind::Rule(RuleCall { entry: PUSH }),
         ],
     );
     let ui_graph = graph(vec![
-        UiNodeKind::pack(PACK),
-        UiNodeKind::Rule(RuleCall { entry: SPRAY }),
+        StoredKind::pack(PACK),
+        StoredKind::Rule(RuleCall { entry: SPRAY }),
     ]);
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     let push = (system.rules()).find(|instance| instance.id == packed(1, 2));
@@ -1062,8 +1064,8 @@ fn an_unwired_function_input_of_a_rule_places_its_default() {
     rules.insert(ATTRACTOR, Ok(particle_rule(ATTRACTOR_RULE).into()));
     let built = |scenes: &Scenes| {
         let ui_graph = graph(vec![
-            UiNodeKind::Rule(RuleCall { entry: SPRAY }),
-            UiNodeKind::Rule(RuleCall { entry: ATTRACTOR }),
+            StoredKind::Rule(RuleCall { entry: SPRAY }),
+            StoredKind::Rule(RuleCall { entry: ATTRACTOR }),
         ]);
         build_particle_preview_graph(parts(&ui_graph, scenes, &rules, &ParticleScenes::new()))
     };

@@ -5,7 +5,7 @@
 
 use super::{
     Asset, AssetId, AudioSource, AuthoredSceneSpec, ControllerMapping, Dependencies, Document,
-    MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId, TableAt, UiNodeKind,
+    MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId, StoredKind, TableAt,
     store,
 };
 use compiler::BakeSetting;
@@ -179,7 +179,7 @@ pub enum Edit {
     AddNode {
         id: NodeId,
         scene: SceneId,
-        kind: UiNodeKind,
+        kind: StoredKind,
         pos: Pos2,
     },
     /// A UiNode `owner` holds as the function of its input `input`, from its output `output`:
@@ -190,7 +190,7 @@ pub enum Edit {
         owner: NodeId,
         input: SlotId,
         output: OutputId,
-        kind: UiNodeKind,
+        kind: StoredKind,
         values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     },
     /// With those it owns, and every wire touching it, those the graph hides included - into an
@@ -227,7 +227,7 @@ pub enum Edit {
     /// others, the scene it is in.
     SetKind {
         id: NodeId,
-        kind: UiNodeKind,
+        kind: StoredKind,
     },
     /// The value of one of the UiNode's inputs; `None` puts it back to its
     /// default. Recompiles nothing - a slot value is not part of what the
@@ -574,10 +574,11 @@ impl Edit {
                         "adding node {id}, which the document already holds"
                     ));
                 }
-                document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
-                document.verify_may_hold(scene, &kind)?;
+                let placing = kind.unplaced();
+                document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
+                document.verify_may_hold(scene, &placing)?;
                 store::insert_node(loro, scene, id, &kind, pos)?;
-                for (input, default) in document.defaults_copied_onto(&kind, None) {
+                for (input, default) in document.defaults_copied_onto(&placing, None) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
             }
@@ -596,8 +597,9 @@ impl Edit {
                         "adding node {id}, which the document already holds"
                     ));
                 }
-                document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
-                document.verify_may_hold(scene, &kind)?;
+                let placing = kind.unplaced();
+                document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
+                document.verify_may_hold(scene, &placing)?;
                 store::insert_owned(
                     loro,
                     scene,
@@ -608,7 +610,7 @@ impl Edit {
                     &kind,
                     &values_set_by_owner,
                 )?;
-                for (input, default) in document.defaults_copied_onto(&kind, None) {
+                for (input, default) in document.defaults_copied_onto(&placing, None) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
             }
@@ -699,10 +701,11 @@ impl Edit {
             }
             Edit::SetKind { id, kind } => {
                 let scene = scene_of(id, "editing")?;
-                document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
-                document.verify_may_hold(scene, &kind)?;
+                let placing = kind.unplaced();
+                document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
+                document.verify_may_hold(scene, &placing)?;
                 let placed = document.node(id).map(|node| &node.payload);
-                for (input, default) in document.defaults_copied_onto(&kind, placed) {
+                for (input, default) in document.defaults_copied_onto(&placing, placed) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
                 store::set_kind(loro, scene, id, &kind)?;
@@ -1431,7 +1434,7 @@ mod tests {
         Edit::AddNode {
             id: levels,
             scene,
-            kind: UiNodeKind::AudioLevels(AudioBands::default()),
+            kind: StoredKind::AudioLevels(AudioBands::default()),
             pos: Pos2::ZERO,
         }
         .apply(&mut first)
@@ -1463,7 +1466,7 @@ mod tests {
             let bands = edit(&bands_of(peer, levels)).unwrap();
             Edit::SetKind {
                 id: levels,
-                kind: UiNodeKind::AudioLevels(bands),
+                kind: StoredKind::AudioLevels(bands),
             }
             .apply(peer)
             .unwrap();
@@ -1491,7 +1494,7 @@ mod tests {
         Edit::AddNode {
             id: levels,
             scene,
-            kind: UiNodeKind::AudioLevels(AudioBands::default()),
+            kind: StoredKind::AudioLevels(AudioBands::default()),
             pos: Pos2::ZERO,
         }
         .apply(&mut document)
@@ -1509,7 +1512,7 @@ mod tests {
             history.begin_entry(&mut document, None, 0.0).unwrap();
             Edit::SetKind {
                 id: levels,
-                kind: UiNodeKind::AudioLevels(edit(&before).unwrap()),
+                kind: StoredKind::AudioLevels(edit(&before).unwrap()),
             }
             .apply(&mut document)
             .unwrap();
@@ -1529,10 +1532,12 @@ mod tests {
     type BandsEdit<'a> = dyn Fn(&AudioBands) -> Result<AudioBands> + 'a;
 
     fn bands_of(document: &Document, node: NodeId) -> AudioBands {
-        let UiNodeKind::AudioLevels(bands) = document.node(node).unwrap().payload.kind() else {
+        let StoredKind::AudioLevels(bands) =
+            document.node(node).unwrap().payload.kind().to_stored()
+        else {
             panic!("node {node} is no Audio Levels node");
         };
-        bands.clone()
+        bands
     }
 
     /// A removed column's cells stay in the rows, ignored, and come back
@@ -1597,7 +1602,7 @@ mod tests {
     /// The value set on the input `slot` of a new UiNode of the kind `kind` gives - by a peer, by
     /// hand - as it is read, and whether it was outside the input's domain.
     fn read_value_set_on(
-        kind: impl FnOnce(&mut Document) -> UiNodeKind,
+        kind: impl FnOnce(&mut Document) -> StoredKind,
         slot: &str,
         value: Value,
     ) -> (Value, bool) {

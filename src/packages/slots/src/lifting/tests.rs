@@ -358,7 +358,7 @@ fn a_value_wired_into_the_input_taking_the_argument_is_refused() {
     let sine = sine();
     let passable = PassableScene {
         interface: &sine,
-        label: "Sine",
+        label: "Sine".into(),
         users_wires: &UsersWires::new([(id("x"), number.clone())]),
     };
     let Err(refusal) = passable.read_by(&curve_reader().contract).unwrap() else {

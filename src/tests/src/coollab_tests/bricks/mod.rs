@@ -13,13 +13,14 @@ use crate::test_definition::Authored;
 use compiler::BakeSetting;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, PlacedScene, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, PlacedScene, StoredKind};
 use glam::DVec2;
 use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, Position2DValue, Value};
 use slots::{ClockRole, InheritedRole, SlotId, SlotPath};
+use utils::OptionExt;
 
 coollab_tests!(
     angular_gradient,
@@ -178,7 +179,7 @@ fn into_dithering_offset(offset_brick: &str, timed: Option<&str>) -> Result<Proj
             role: InheritedRole::Clock(ClockRole::CurrentTime),
         };
         connections.push(wire(nodes.len(), GRAPH_UI_NODE_PIN, offset, timed)?);
-        nodes.push(ui_node("time", UiNodeKind::InheritedInput(time)));
+        nodes.push(ui_node("time", StoredKind::InheritedInput(time)));
     }
     Ok(Project {
         graph: UiGraph::new(ROOT, nodes, connections),
@@ -259,7 +260,7 @@ fn placing(label: &str, scene: SceneId) -> UiNode {
     UiNode::new(
         NodeId::new(0, utils::stable_hash(label)),
         label,
-        UiNodeKind::Scene(PlacedScene::new(scene)),
+        StoredKind::Scene(PlacedScene::new(scene)),
     )
 }
 
@@ -298,7 +299,11 @@ fn pattern_through(modifiers: &[Modifier]) -> Result<Project> {
             }
         };
         let mut node = placing(&format!("{} {index}", modifier.brick), brick_id(brick));
-        node.quality.bake_setting = modifier.bake_setting;
+        (node
+            .placement_mut()
+            .internal_context("a modifier places no scene")?
+            .quality)
+            .bake_setting = modifier.bake_setting;
         let output = if index == 0 { "image" } else { "main" };
         connections.push(wire(
             nodes.len() - 1,

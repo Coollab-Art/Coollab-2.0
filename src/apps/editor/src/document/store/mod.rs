@@ -8,7 +8,7 @@
 //! its conversion both keep theirs. A UiNode is a map
 //! of what it is, its position and, created with it, a map of its slot
 //! values and one of its split pins, keyed by `PinAddress::key`. What it is
-//! (`UiNodeKind`) is a map of its variant's name, under `kind`, and of each
+//! (`StoredKind`) is a map of its variant's name, under `kind`, and of each
 //! of the variant's fields, which an edit writes only when they change, so
 //! two peers editing two fields of one UiNode both keep theirs. An Audio
 //! Levels UiNode's bands are held as a table's rows are, below. A format
@@ -102,7 +102,7 @@ const SOURCE: &str = "source";
 const ORIGIN: &str = "origin";
 pub(in crate::document) const NODES: &str = "nodes";
 pub(in crate::document) const WIRES: &str = "wires";
-/// What a UiNode is (`UiNodeKind`): `StoredNode`'s field of that name, which
+/// What a UiNode is (`StoredKind`): `StoredNode`'s field of that name, which
 /// serde reads by it.
 const NODE_KIND: &str = "kind";
 /// The key of the name of a `NODE_KIND` map's variant (`Scene`, `Input`).
@@ -695,7 +695,7 @@ pub(super) fn from_loro<T: DeserializeOwned>(value: LoroValue) -> Result<T> {
 mod tests {
     use super::nodes::node;
     use super::*;
-    use crate::document::{PlacedScene, QualityTrade, UiNodeKind};
+    use crate::document::{PlacedScene, QualityTrade, StoredKind};
     use egui::Pos2;
 
     /// Never left out: the files it reads would then look unused, and a
@@ -739,7 +739,7 @@ mod tests {
         )
         .unwrap();
         let node_id = "1:1".parse::<NodeId>().unwrap();
-        let kind = UiNodeKind::Scene(PlacedScene::new(SceneId::from_raw(2)));
+        let kind = StoredKind::Scene(PlacedScene::new(SceneId::from_raw(2)));
         insert_node(&doc, id, node_id, &kind, Pos2::ZERO).unwrap();
         scene(&doc, id).unwrap().delete(RESOLUTION_SCALE).unwrap();
         let stored_node = node(&doc, id, node_id).unwrap();

@@ -4,7 +4,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{NodeId, UiNodeKind};
-use coollab_formats::{PlacedAs, PlacedScene};
+use coollab_formats::{PlacedAs, PlacedScene, StoredKind};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{Result, internal_error};
@@ -25,10 +25,19 @@ impl Command for SetPlacedAs {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let placed_as = self.placed_as;
         edit_kind(ctx, self.node, "placing a particle scene", |kind| {
-            let UiNodeKind::Scene(call) = kind else {
+            if kind.scene().is_none() || placed_as == PlacedAs::Rule {
+                return Err(internal_error!(
+                    "node {} places no scene to place as a scene or a pack",
+                    self.node
+                ));
+            }
+            let UiNodeKind::Placement {
+                placed_as: placed, ..
+            } = kind
+            else {
                 return Err(internal_error!("node {} places no scene", self.node));
             };
-            call.placed_as = placed_as;
+            *placed = placed_as;
             Ok(())
         })?;
         Ok(CommandOutput::Nothing.into())
@@ -41,13 +50,19 @@ impl Command for SetPlacedAs {
             Ok(node) => node,
             Err(unavailable) => return unavailable,
         };
-        let UiNodeKind::Scene(call) = kind else {
+        let Some(scene) = kind.scene() else {
             return Availability::unavailable(format!("node {} places no scene", self.node));
         };
-        let placed = UiNodeKind::Scene(PlacedScene {
+        if self.placed_as == PlacedAs::Rule {
+            return Availability::unavailable(
+                "a scene is placed as a particle rule from the nodes menu, not switched to one",
+            );
+        }
+        let placed = StoredKind::Scene(PlacedScene {
+            scene,
             placed_as: self.placed_as,
-            ..call.clone()
-        });
+        })
+        .unplaced();
         match (ctx.document.scene_of(self.node))
             .map(|scene| ctx.document.verify_may_hold(scene, &placed))
         {
@@ -75,6 +90,7 @@ pub fn placed_as_label(placed_as: PlacedAs) -> &'static str {
     match placed_as {
         PlacedAs::Scene => "Image",
         PlacedAs::Pack => "Pack",
+        PlacedAs::Rule => "Rule",
     }
 }
 

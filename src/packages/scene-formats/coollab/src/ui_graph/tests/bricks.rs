@@ -252,7 +252,7 @@ fn a_shape_into_an_image_output_is_baked() {
             GRAPH_ID,
             vec![
                 ui_node(DISK_ID, "disk"),
-                ui_node_of(UiNodeKind::Output(output), "image output"),
+                ui_node_of(StoredKind::Output(output), "image output"),
             ],
             vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
         ),
@@ -368,7 +368,7 @@ fn an_unwired_function_input_no_function_stands_in_for_is_named() {
 #[test]
 fn a_brick_steps_at_its_own_update_rate() {
     let mut disk = ui_node(DISK_ID, "disk");
-    disk.update_rate = UpdateRate::Fixed {
+    disk.placement_mut().unwrap().update_rate = UpdateRate::Fixed {
         rate: FrequencyValue(10.0),
         max_ticks_per_frame: None,
     };
@@ -393,7 +393,7 @@ fn a_shape_into_an_image_output_reaches_the_caller_drawn() {
         CHILD_ID,
         vec![
             ui_node(DISK_ID, "disk"),
-            ui_node_of(UiNodeKind::Output(output), "image output"),
+            ui_node_of(StoredKind::Output(output), "image output"),
         ],
         vec![connection(0, "main", 1, GRAPH_UI_NODE_PIN)],
     );
@@ -431,7 +431,7 @@ fn a_graph_scene_returns_the_function_wired_into_its_output() {
         vec![
             ui_node(DISK_ID, "disk"),
             ui_node(OUTLINE_ID, "outline"),
-            ui_node_of(UiNodeKind::Output(output), "shape output"),
+            ui_node_of(StoredKind::Output(output), "shape output"),
         ],
         vec![
             connection(0, "main", 1, "shape"),
@@ -1048,8 +1048,7 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     let mut owning = previewed.graph.clone();
     place_owned_defaults(&mut owning, &scenes, None).unwrap();
     let keyed = &owning.nodes[1];
-    let declared = keyed
-        .values_set_by_owner
+    let declared = (keyed.placement().unwrap().values_set_by_owner)
         .get(&keys)
         .and_then(|rows| rows.as_array());
     assert_eq!(declared.map(Vec::len), Some(2));
@@ -1207,8 +1206,8 @@ fn radiances_into_mix_colors_are_tonemapped_then_mixed() {
     };
     let previewed = shown_last(
         vec![
-            ui_node_of(UiNodeKind::Value(radiance.clone()), "a"),
-            ui_node_of(UiNodeKind::Value(radiance), "b"),
+            ui_node_of(StoredKind::Value(radiance.clone()), "a"),
+            ui_node_of(StoredKind::Value(radiance), "b"),
             ui_node(MIX_COLORS_ID, "mix colors"),
         ],
         vec![
@@ -1267,8 +1266,8 @@ fn colours_into_a_generic_mix_are_refused() {
     };
     let previewed = shown_last(
         vec![
-            ui_node_of(UiNodeKind::Value(colour.clone()), "a"),
-            ui_node_of(UiNodeKind::Value(colour), "b"),
+            ui_node_of(StoredKind::Value(colour.clone()), "a"),
+            ui_node_of(StoredKind::Value(colour), "b"),
             ui_node(MIX_ID, "mix"),
         ],
         vec![
@@ -1294,7 +1293,7 @@ fn a_time_point_into_a_generic_add_is_read_as_a_number() {
     };
     let previewed = shown_last(
         vec![
-            ui_node_of(UiNodeKind::Value(time), "time"),
+            ui_node_of(StoredKind::Value(time), "time"),
             ui_node(ADD_ID, "add"),
         ],
         vec![connection(0, GRAPH_UI_NODE_PIN, 1, "a")],
@@ -1345,7 +1344,7 @@ fn number_input(id: &str) -> UiNode {
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     };
-    ui_node_of(UiNodeKind::Input(input), id)
+    ui_node_of(StoredKind::Input(input), id)
 }
 
 /// The Output UiNode of a graph of a number, `y`.
@@ -1356,7 +1355,7 @@ fn number_output() -> UiNode {
         slot_type: SlotType::single(ValueType::Number),
         archetype_part: None,
     };
-    ui_node_of(UiNodeKind::Output(output), "y")
+    ui_node_of(StoredKind::Output(output), "y")
 }
 
 /// [`lifting_scenes`], with Smooth, Double x, and the graph of `child` wired by `connections` as
@@ -1535,7 +1534,7 @@ fn a_graph_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
     };
     let plotted = shown_last(
         vec![
-            ui_node_of(UiNodeKind::Value(number), "number"),
+            ui_node_of(StoredKind::Value(number), "number"),
             ui_node(CHILD_ID, "child"),
             ui_node(PLOT_ID, "plot"),
         ],
@@ -1591,9 +1590,9 @@ fn transition_defaults() -> (Scenes, BTreeMap<LibraryEntryId, SceneId>) {
 /// functions resolving as `resolved` says.
 fn transition_graph(resolved: &BTreeMap<LibraryEntryId, SceneId>) -> UiGraph {
     let ui_nodes: Vec<UiNode> = (crate::GraphTemplate::ImageTransition.ui_nodes().into_iter())
-        .map(|kind| {
+        .map(|kind: UiNodeKind| {
             let label = kind.archetype_part().map_or("?", |part| part.label());
-            ui_node_of(kind, label)
+            ui_node_of(kind.to_stored(), label)
         })
         .collect();
     let part_at = |part: ArchetypePart| {
@@ -1646,7 +1645,8 @@ fn a_graph_transition_s_image_inputs_shown_alone_read_their_stand_ins() {
         .filter_map(|node| {
             let (owner, _) = node.owner.as_ref()?.fed()?;
             let owner = (graph.nodes.iter()).find(|candidate| candidate.id == owner)?;
-            Some((owner.instance_label.clone(), node.kind.scene()?))
+            let part = owner.kind.archetype_part()?.label().to_owned();
+            Some((part, node.kind.scene()?))
         })
         .collect();
     assert_eq!(
@@ -1684,7 +1684,7 @@ fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     };
-    let pair = ui_node_of(UiNodeKind::Input(pair), "pair");
+    let pair = ui_node_of(StoredKind::Input(pair), "pair");
     let pair_id = pair.id;
     graph.nodes.push(pair);
     let plan = plan_owned_nodes(&graph, &resolved, &scenes, None).unwrap();
@@ -1778,7 +1778,7 @@ fn a_colour_wired_into_a_function_of_a_colour_without_alpha_is_converted() {
     };
     let previewed = shown_last(
         vec![
-            ui_node_of(UiNodeKind::Value(colour), "colour"),
+            ui_node_of(StoredKind::Value(colour), "colour"),
             ui_node(GLOWING_ID, "glowing"),
         ],
         vec![connection(0, GRAPH_UI_NODE_PIN, 1, "color")],
@@ -1851,7 +1851,7 @@ fn a_colour_wired_into_a_colour_without_alpha_is_converted() {
     };
     let previewed = shown_last(
         vec![
-            ui_node_of(UiNodeKind::Value(colour), "colour"),
+            ui_node_of(StoredKind::Value(colour), "colour"),
             ui_node(TINTED_ID, "tinted"),
         ],
         vec![connection(0, GRAPH_UI_NODE_PIN, 1, "tint")],

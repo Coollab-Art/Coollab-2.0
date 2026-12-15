@@ -292,6 +292,12 @@ impl Scene {
         self.id
     }
 
+    /// The same scene, identified as `id`: how a scene only its placement holds is placed
+    /// ([`crate::InlineSource`]). Its compiles are keyed by its id, so it shares none.
+    pub fn with_id(self, id: SceneId) -> Self {
+        Self { id, ..self }
+    }
+
     /// What the UiNodes placing it are called.
     pub fn name(&self) -> &str {
         &self.name

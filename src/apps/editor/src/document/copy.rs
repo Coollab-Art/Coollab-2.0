@@ -472,7 +472,8 @@ impl Document {
                     .with_internal_context(|| format!("updating node {id}, which is not there"))?
                     .payload
                     .kind()
-                    .clone();
+                    .to_stored()
+                    .unplaced();
                 Ok((id, kind))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -495,7 +496,10 @@ impl Document {
         for (id, kind) in kinds {
             let renamed = kind.clone().with_scenes_renamed(|id| split.renamed(id));
             if renamed != kind {
-                edits.push(Edit::SetKind { id, kind: renamed });
+                edits.push(Edit::SetKind {
+                    id,
+                    kind: renamed.to_stored(),
+                });
             }
         }
         split.edits.extend(edits);

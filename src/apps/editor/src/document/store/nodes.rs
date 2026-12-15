@@ -5,7 +5,7 @@ use super::{
     TableFields, VALUES_SET_BY_OWNER, child_map, child_map_or_inserted, from_loro, scene_child,
     to_loro,
 };
-use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, UiNodeKind};
+use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, StoredKind};
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use coollab_formats::ui_graph::Owner;
@@ -24,7 +24,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 #[derive(Deserialize)]
 pub(in crate::document) struct StoredNode {
     #[serde(deserialize_with = "deserialize_stored_kind")]
-    pub kind: UiNodeKind,
+    pub kind: StoredKind,
     /// None nested in its owner ([`StoredOwned`]), which gives it its own.
     #[serde(default)]
     pub pos: Pos2,
@@ -94,7 +94,7 @@ pub(in crate::document) fn insert_node(
     doc: &LoroDoc,
     scene: SceneId,
     id: NodeId,
-    kind: &UiNodeKind,
+    kind: &StoredKind,
     pos: Pos2,
 ) -> Result<()> {
     let node = scene_child(doc, scene, NODES)?
@@ -129,7 +129,7 @@ pub(in crate::document) fn insert_owned(
     input: &SlotId,
     id: NodeId,
     output: OutputId,
-    kind: &UiNodeKind,
+    kind: &StoredKind,
     values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
 ) -> Result<()> {
     let owned = child_map_or_inserted(&node(doc, scene, owner)?, OWNED)?;
@@ -231,7 +231,7 @@ pub(in crate::document) fn set_kind(
     doc: &LoroDoc,
     scene: SceneId,
     id: NodeId,
-    kind: &UiNodeKind,
+    kind: &StoredKind,
 ) -> Result<()> {
     write_kind(&node(doc, scene, id)?, kind)
 }
@@ -326,7 +326,7 @@ fn find_owned(nodes: &LoroMap, id: NodeId) -> Option<(LoroMap, String, LoroMap)>
 /// `kind` as a map of its variant, under [`KIND_VARIANT`], and of each of its
 /// fields, writing only the fields that changed: two peers editing two fields
 /// of one UiNode both keep theirs. An Audio Levels' bands are written apart ([`write_bands`]).
-fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
+fn write_kind(node: &LoroMap, kind: &StoredKind) -> Result<()> {
     let (variant, mut fields) = kind_fields(kind)?;
     let map = match child_map(node, NODE_KIND) {
         Some(map) => map,
@@ -334,7 +334,7 @@ fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
             .insert_container(NODE_KIND, LoroMap::new())
             .internal_context("could not write a node")?,
     };
-    let bands = if let UiNodeKind::AudioLevels(bands) = kind {
+    let bands = if let StoredKind::AudioLevels(bands) = kind {
         fields.remove(BANDS);
         Some(bands.bands())
     } else {
@@ -369,7 +369,7 @@ fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
 }
 
 /// The name of `kind`'s variant, and its fields.
-fn kind_fields(kind: &UiNodeKind) -> Result<(String, serde_json::Map<String, serde_json::Value>)> {
+fn kind_fields(kind: &StoredKind) -> Result<(String, serde_json::Map<String, serde_json::Value>)> {
     let serde_json::Value::Object(variant) =
         serde_json::to_value(kind).internal_context("could not serialize a node's kind")?
     else {
@@ -385,8 +385,8 @@ fn kind_fields(kind: &UiNodeKind) -> Result<(String, serde_json::Map<String, ser
     Ok((name, fields))
 }
 
-/// What [`write_kind`] wrote, as `UiNodeKind` deserializes: `{"Scene": {..}}`.
-fn kind_from_stored(stored: serde_json::Value) -> serde_json::Result<UiNodeKind> {
+/// What [`write_kind`] wrote, as `StoredKind` deserializes: `{"Scene": {..}}`.
+fn kind_from_stored(stored: serde_json::Value) -> serde_json::Result<StoredKind> {
     let serde_json::Value::Object(mut fields) = stored else {
         return Err(serde::de::Error::custom("a node's kind is no map"));
     };
@@ -409,7 +409,7 @@ fn kind_from_stored(stored: serde_json::Value) -> serde_json::Result<UiNodeKind>
 
 fn deserialize_stored_kind<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> std::result::Result<UiNodeKind, D::Error> {
+) -> std::result::Result<StoredKind, D::Error> {
     let stored = serde_json::Value::deserialize(deserializer)?;
     kind_from_stored(stored).map_err(serde::de::Error::custom)
 }
@@ -421,7 +421,7 @@ pub(in crate::document) fn kind_with_field(
     stored: LoroValue,
     key: &str,
     value: LoroValue,
-) -> Result<UiNodeKind> {
+) -> Result<StoredKind> {
     let mut fields: serde_json::Map<String, serde_json::Value> = from_loro(stored)?;
     match value {
         LoroValue::Null => fields.remove(key),

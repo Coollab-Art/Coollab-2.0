@@ -65,19 +65,19 @@ pub(crate) use particles::{
 };
 
 use crate::ui_node_kind::{split_hashes, value_encoding};
-use crate::{AuthoredSceneKind, OutputDeclaration, UiNodeKind};
+use crate::{AuthoredSceneKind, OutputDeclaration, Placement, StoredKind, UiNodeKind};
 use bridges::routed_through_bridges;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirValueFunction, UpdateRate};
+use compiler::ir::HirValueFunction;
 use compiler::particles::ParticleFilter;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 pub(crate) use place::GraphIndex;
 
 use place::SceneLowering;
 use runtime::AuthoredId;
-use scene_format::{QualityTrade, SceneId, Scenes, output_stored_at};
-use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
+use scene_format::{SceneId, ScenePlacementId, Scenes, output_stored_at};
+use slots::prelude::{Value, hash_value};
 use slots::{
     BoundTypes, Conversion, InheritedRole, InputSlot, Interface, LeafType, LibraryEntryId,
     OutputSlot, ResolutionScale, Role, SlotId, SlotPath, SlotType,
@@ -93,6 +93,12 @@ runtime::authored_id_type!(
     NodeId
 );
 
+impl From<NodeId> for ScenePlacementId {
+    fn from(id: NodeId) -> Self {
+        ScenePlacementId(id.0)
+    }
+}
+
 /// Addresses a UiNode within one [`UiGraph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct UiNodeIndex(pub usize);
@@ -100,20 +106,14 @@ pub struct UiNodeIndex(pub usize);
 /// One UiNode the user placed on the canvas.
 #[derive(Debug, Clone)]
 pub struct UiNode {
-    /// What errors and profiles call it. Display only: two UiNodes may
-    /// share one.
-    pub instance_label: String,
     /// Which UiNode it is, across every edit: what its scene's state is kept
     /// under, what the values of its inputs left unwired are keyed by, and
-    /// what its errors and warnings point at.
+    /// what its errors and warnings point at. A placement's id too.
+    // TODO(Formats) a placement holds this id again (`ScenePlacement::id`), so changing one without
+    // the other makes two placements of one id: the canvas box could take its id from its
+    // placement, the UiNodes intrinsic to a scene keeping one of their own.
     pub id: NodeId,
     pub kind: UiNodeKind,
-    /// How often it steps its scene, and at what rate: a constant, which
-    /// placing it wires into its call's rate pin.
-    // TODO(Time) once the rate has its UI, make it a value of the call set
-    // from the UiNode's inspector instead of a constant; the editor sets none
-    // yet.
-    pub update_rate: UpdateRate<FrequencyValue>,
     /// The Bundle inputs, and members of them, the user split into their
     /// members' pins. Each member left unwired takes the rest's, or with no
     /// rest wired is plugged as an unwired input is. One its scene no longer
@@ -128,10 +128,6 @@ pub struct UiNode {
     /// is enabled.
     // TODO(Editor) a disabled UiNode of a graph scene bypassed.
     pub enabled: bool,
-    /// The values set on its compile-time inputs (a rule's `drive_<role>`
-    /// toggles), by slot: compiled into what it compiles to, so changing one
-    /// recompiles. One not set takes its slot's default.
-    pub compile_time_values: BTreeMap<SlotId, Value>,
     /// Which particles a rule's stages run on, or a renderer draws, its sources by the UiNode
     /// placing each in its particle scene: every particle for any other UiNode.
     pub filter: ParticleFilter<NodeId>,
@@ -139,11 +135,6 @@ pub struct UiNode {
     /// owner, which its role inputs inherit from (a renderer's particle shape), hidden from the
     /// canvas, and deleted, copied and undone with it. `None` for a UiNode the user placed.
     pub owner: Option<Owner>,
-    /// The values its owner's default function sets on its inputs
-    /// ([`slots::DefaultInput::Value`]): what an input left unwired reads until edited, in place
-    /// of its scene's default.
-    pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
-    pub quality: QualityTrade,
 }
 
 /// What placed an owned UiNode ([`UiNode::owner`]).
@@ -208,57 +199,66 @@ impl Owner {
 }
 
 impl UiNode {
-    /// The UiNode `id` of `kind`, labelled `instance_label`, as placed: stepped every frame,
-    /// enabled, nothing split nor set on it, owned by no UiNode.
-    pub fn new(id: NodeId, instance_label: impl Into<String>, kind: UiNodeKind) -> Self {
+    /// The UiNode `id` of `kind`, labelled `label` where it places a scene, as placed: stepped
+    /// every frame, enabled, nothing split nor set on it, owned by no UiNode.
+    pub fn new(id: NodeId, label: impl Into<String>, kind: StoredKind) -> Self {
+        Self::of_kind(id, kind.into_kind(id, label, BTreeMap::new()))
+    }
+
+    /// As [`Self::new`], of a kind already placed.
+    pub fn of_kind(id: NodeId, kind: UiNodeKind) -> Self {
         UiNode {
-            instance_label: instance_label.into(),
             id,
             kind,
-            update_rate: UpdateRate::EveryFrame,
             split_inputs: BTreeSet::new(),
             input_default: None,
             enabled: true,
-            compile_time_values: BTreeMap::new(),
             filter: ParticleFilter::default(),
             owner: None,
-            values_set_by_owner: BTreeMap::new(),
-            quality: QualityTrade::default(),
         }
     }
 
+    /// What errors and profiles call it: its placement's label, or its name and its id.
+    pub fn label(&self) -> Cow<'_, str> {
+        match self.kind.placement() {
+            Some((placement, _)) => Cow::Borrowed(&placement.label),
+            None => Cow::Owned(format!(
+                "{} #{}",
+                self.kind.name(|entry| entry.to_string()),
+                self.id
+            )),
+        }
+    }
+
+    /// The scene it places; `None` for a UiNode intrinsic to the scene.
+    pub fn placement(&self) -> Option<&Placement> {
+        Some(self.kind.placement()?.0)
+    }
+
+    /// As [`Self::placement`], to edit.
+    pub fn placement_mut(&mut self) -> Option<&mut Placement> {
+        self.kind.placement_mut()
+    }
+
     /// As [`UiNodeKind::hash_split`], its default only read by its graph's
-    /// interface.
+    /// interface, and the values set on its placement's compile-time inputs compiled.
     fn hash_split(&self, compiled: &mut impl Hasher, interface_only: &mut impl Hasher) {
         let UiNode {
-            instance_label,
             id,
             kind,
-            update_rate,
             split_inputs,
             input_default,
             enabled,
-            compile_time_values,
             filter,
             owner,
-            values_set_by_owner,
-            quality,
         } = self;
-        (
-            instance_label,
-            id,
-            update_rate.map(|_| ()),
-            split_inputs,
-            quality,
-        )
-            .hash(compiled);
-        (enabled, filter, owner, values_set_by_owner).hash(compiled);
-        for (slot, value) in compile_time_values {
-            slot.hash(compiled);
-            hash_value(value, compiled);
-        }
-        if let Some(rate) = update_rate.rate() {
-            hash_value(ValueRef::Frequency(rate), compiled);
+        (id, split_inputs).hash(compiled);
+        (enabled, filter, owner).hash(compiled);
+        if let Some(placement) = self.placement() {
+            for (slot, value) in &placement.values {
+                slot.hash(compiled);
+                hash_value(value, compiled);
+            }
         }
         kind.hash_split(input_default.as_ref(), compiled, interface_only);
     }
@@ -332,8 +332,8 @@ impl UiGraph {
 #[cfg(test)]
 impl UiGraph {
     /// The graph of `scene` holding a UiNode of each of `kinds`, the n-th of
-    /// id `0:n` labelled "node n", unwired.
-    pub(crate) fn of_kinds(scene: SceneId, kinds: Vec<UiNodeKind>) -> Self {
+    /// id `0:n`, a placement labelled "node n", unwired.
+    pub(crate) fn of_kinds(scene: SceneId, kinds: Vec<StoredKind>) -> Self {
         UiGraph::new(
             scene,
             (kinds.into_iter().zip(1..))
@@ -572,11 +572,7 @@ pub(crate) fn interface_of<'a>(
     scenes: &'a Scenes,
 ) -> Result<Cow<'a, Interface>> {
     // A rule's is the Brick of the entry holding it, as a scene: its inputs read by its code.
-    let scene = match kind {
-        UiNodeKind::Rule(call) => Some(call.entry.entry()),
-        _ => kind.scene(),
-    };
-    match scene {
+    match kind.scene_or_rule_entry() {
         Some(scene) => Ok(Cow::Borrowed(
             scenes.get(scene)?.interface().ready_or_error()?.as_ref(),
         )),
@@ -590,7 +586,7 @@ pub(crate) fn interface_of<'a>(
 pub(crate) fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
     move |error: Error| {
         error
-            .context(format!("the node '{}'", node.instance_label))
+            .context(format!("the node '{}'", node.label()))
             .attach(AuthoredId::from(node.id))
     }
 }
@@ -630,7 +626,7 @@ pub(crate) fn upstream_of(ui_graph: &UiGraph, wanted: &[UiNodeIndex]) -> Result<
         producers
     });
     if let Some(index) = cycle_at {
-        let name = node_at(ui_graph, index).map_or("?", |node| &node.instance_label);
+        let name = node_at(ui_graph, index).map_or(Cow::Borrowed("?"), UiNode::label);
         return Err(
             user_error!("the nodes form a cycle, passing through '{name}'")
                 .fix("remove one of the wires in the loop"),

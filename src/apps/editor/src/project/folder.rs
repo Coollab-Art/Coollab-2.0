@@ -46,8 +46,8 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 ///   integer nanoseconds, refuses. An older project's nanoseconds are read as seconds.
 /// - 6: a function type's parameters written as their ValueTypes alone (`["Position2D"]`), where
 ///   an older build requires each named (`{id, type}`): an image Input or Output UiNode's type.
-/// - 7: `UiNodeKind::Expression`, a Math Expression UiNode: a variant an older build refuses.
-/// - 8: `UiNodeKind::AudioLevels`, an Audio Levels UiNode: a variant an older build refuses.
+/// - 7: `StoredKind::Expression`, a Math Expression UiNode: a variant an older build refuses.
+/// - 8: `StoredKind::AudioLevels`, an Audio Levels UiNode: a variant an older build refuses.
 /// - 9: no build wrote it.
 /// - 10: a wire's `wire_reading` `NumberToAngle`.
 /// - 11: the `audio` root map, the project's audio source. An older build - a format 10 one

@@ -13,7 +13,7 @@ use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, StoredKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{EditingSpec, SlotId, SlotType};
@@ -27,10 +27,10 @@ pub fn test() -> Result<Project> {
     let child = UiGraph::new(
         CHILD,
         vec![
-            ui_node("source", UiNodeKind::Input(image_input()?)),
+            ui_node("source", StoredKind::Input(image_input()?)),
             ui_node(
                 "child image",
-                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+                StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
         vec![wire(0, GRAPH_UI_NODE_PIN, 1, GRAPH_UI_NODE_PIN)?],
@@ -38,11 +38,11 @@ pub fn test() -> Result<Project> {
     let root = UiGraph::new(
         ROOT,
         vec![
-            ui_node("photo", UiNodeKind::Scene(PlacedScene::new(PHOTO))),
-            ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
+            ui_node("photo", StoredKind::Scene(PlacedScene::new(PHOTO))),
+            ui_node("child", StoredKind::Scene(PlacedScene::new(CHILD))),
             ui_node(
                 "image",
-                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+                StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
         vec![

@@ -9,7 +9,7 @@ use crate::coollab_tests::Project;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::UiNode;
-use coollab_formats::{PlacedScene, UiNodeKind};
+use coollab_formats::{PlacedScene, StoredKind};
 use scene_format::Scenes;
 
 pub fn test() -> Result<Project> {
@@ -18,7 +18,7 @@ pub fn test() -> Result<Project> {
         nodes: vec![UiNode::new(
             NodeId::new(0, 3),
             "sprites",
-            UiNodeKind::Scene(PlacedScene::new(SPRITES)),
+            StoredKind::Scene(PlacedScene::new(SPRITES)),
         )],
         connections: Vec::new(),
         scenes: Scenes::new(),

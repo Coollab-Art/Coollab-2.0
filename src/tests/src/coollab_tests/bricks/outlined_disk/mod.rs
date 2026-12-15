@@ -19,7 +19,7 @@ use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, PlacedScene, UiNodeKind,
+    BrickText, GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, PlacedScene, StoredKind,
 };
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, SlotId, SlotType, ValueType};
@@ -32,11 +32,11 @@ pub(super) const OUTLINE: SceneId = SceneId::from_raw(2);
 pub(super) const DISK_GRAPH: SceneId = SceneId::from_raw(3);
 
 pub fn test_wired() -> Result<Project> {
-    let disk = ui_node("disk", UiNodeKind::Scene(PlacedScene::new(DISK)));
-    let outline = ui_node("outline", UiNodeKind::Scene(PlacedScene::new(OUTLINE)));
+    let disk = ui_node("disk", StoredKind::Scene(PlacedScene::new(DISK)));
+    let outline = ui_node("outline", StoredKind::Scene(PlacedScene::new(OUTLINE)));
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::IMAGE))?),
+        StoredKind::Output(image_output(SlotType::Leaf(LeafType::IMAGE))?),
     );
     let graph = UiGraph::new(
         ROOT,
@@ -55,10 +55,10 @@ pub fn test_wired() -> Result<Project> {
 }
 
 pub fn test_unwired() -> Result<Project> {
-    let outline = ui_node("outline", UiNodeKind::Scene(PlacedScene::new(OUTLINE)));
+    let outline = ui_node("outline", StoredKind::Scene(PlacedScene::new(OUTLINE)));
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::IMAGE))?),
+        StoredKind::Output(image_output(SlotType::Leaf(LeafType::IMAGE))?),
     );
     let graph = UiGraph::new(
         ROOT,
@@ -78,8 +78,8 @@ pub fn test_through_a_graph_scene() -> Result<Project> {
     let returning_the_disk = UiGraph::new(
         DISK_GRAPH,
         vec![
-            ui_node("disk", UiNodeKind::Scene(PlacedScene::new(DISK))),
-            ui_node("shape", UiNodeKind::Output(shape_output()?)),
+            ui_node("disk", StoredKind::Scene(PlacedScene::new(DISK))),
+            ui_node("shape", StoredKind::Output(shape_output()?)),
         ],
         vec![wire(0, "main", 1, GRAPH_UI_NODE_PIN)?],
     );
@@ -91,12 +91,12 @@ pub fn test_through_a_graph_scene() -> Result<Project> {
     ));
     let disk = ui_node(
         "disk graph",
-        UiNodeKind::Scene(PlacedScene::new(DISK_GRAPH)),
+        StoredKind::Scene(PlacedScene::new(DISK_GRAPH)),
     );
-    let outline = ui_node("outline", UiNodeKind::Scene(PlacedScene::new(OUTLINE)));
+    let outline = ui_node("outline", StoredKind::Scene(PlacedScene::new(OUTLINE)));
     let image = ui_node(
         "image",
-        UiNodeKind::Output(image_output(SlotType::Leaf(LeafType::IMAGE))?),
+        StoredKind::Output(image_output(SlotType::Leaf(LeafType::IMAGE))?),
     );
     let graph = UiGraph::new(
         ROOT,

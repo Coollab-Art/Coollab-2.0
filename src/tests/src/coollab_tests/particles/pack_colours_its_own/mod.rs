@@ -17,7 +17,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
-    RuleCall, RuleId, UiNodeKind,
+    RuleCall, RuleId, StoredKind,
 };
 use glam::DVec2;
 use runtime::AuthoredId;
@@ -41,7 +41,7 @@ pub fn test() -> Result<Project> {
         vec![
             ui_node(1, "left spray", rule(SPRAY)),
             ui_node(2, "gravity", rule(GRAVITY)),
-            ui_node(3, "red fountain", UiNodeKind::pack(FOUNTAIN)),
+            ui_node(3, "red fountain", StoredKind::pack(FOUNTAIN)),
         ],
         Vec::new(),
     );
@@ -78,11 +78,11 @@ fn root() -> Result<UiGraph> {
     Ok(UiGraph::new(
         ROOT,
         vec![
-            ui_node(10, "host", UiNodeKind::Scene(PlacedScene::new(HOST))),
+            ui_node(10, "host", StoredKind::Scene(PlacedScene::new(HOST))),
             ui_node(
                 11,
                 "image",
-                UiNodeKind::Output(OutputDeclaration {
+                StoredKind::Output(OutputDeclaration {
                     id: SlotId::new("image")?,
                     label: "image".to_owned(),
                     slot_type: SlotType::RADIANCE_IMAGE,
@@ -173,10 +173,10 @@ fn vector(x: f64, y: f64) -> Value {
     Value::Vector2(Vector2Value(DVec2::new(x, y)))
 }
 
-fn rule(entry: RuleId) -> UiNodeKind {
-    UiNodeKind::Rule(RuleCall { entry })
+fn rule(entry: RuleId) -> StoredKind {
+    StoredKind::Rule(RuleCall { entry })
 }
 
-fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
+fn ui_node(counter: u64, label: &str, kind: StoredKind) -> UiNode {
     UiNode::new(NodeId::new(0, counter), label, kind)
 }

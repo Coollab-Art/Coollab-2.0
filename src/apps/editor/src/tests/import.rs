@@ -7,7 +7,7 @@ use super::library_copies::render;
 use super::undo;
 use crate::command::commands::{project, scene, user_settings};
 use crate::document::test_support::input;
-use crate::document::{ASSETS_FOLDER, AssetFile, AudioSource, NodeId, SceneId, UiNodeKind};
+use crate::document::{ASSETS_FOLDER, AssetFile, AudioSource, NodeId, SceneId};
 use crate::errors::StatusKey;
 use crate::placeable::{DanglingWire, PlaceAt};
 use crate::project::ImportMode;
@@ -328,9 +328,7 @@ fn a_dropped_file_is_placed_where_it_lands() {
     let placed = editor
         .shown_graph()
         .nodes()
-        .find(|(_, node)| {
-            matches!(node.payload.kind(), UiNodeKind::Scene(node) if node.scene == image)
-        })
+        .find(|(_, node)| node.payload.kind().scene() == Some(image))
         .unwrap();
     assert_eq!(placed.1.pos, Pos2::new(100.0, 50.0));
 }

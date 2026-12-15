@@ -12,7 +12,7 @@ use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{PlacedScene, UiNodeKind};
+use coollab_formats::{PlacedScene, StoredKind};
 use coollab_scenes::SceneCopySource;
 use runtime::{AuthoredTables, ColumnId, TableId};
 use scene_format::{FileFormat, FileOnDisk, Scene, SceneHashes, SceneId, Scenes};
@@ -58,7 +58,7 @@ fn placing_words() -> UiGraph {
         vec![UiNode::new(
             NodeId::new(0, 0),
             "words",
-            UiNodeKind::Scene(PlacedScene::new(WORDS)),
+            StoredKind::Scene(PlacedScene::new(WORDS)),
         )],
         Vec::new(),
     )

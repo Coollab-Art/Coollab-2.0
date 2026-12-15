@@ -18,7 +18,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings,
-    ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
+    ParticleScenes, PlacedScene, RuleCall, RuleId, StoredKind,
 };
 use runtime::AuthoredId;
 use runtime::{AuthoredTables, ValueKey};
@@ -74,12 +74,12 @@ fn root() -> Result<UiGraph> {
             ui_node(
                 10,
                 "particles",
-                UiNodeKind::Scene(PlacedScene::new(PARTICLES)),
+                StoredKind::Scene(PlacedScene::new(PARTICLES)),
             ),
             ui_node(
                 11,
                 "image",
-                UiNodeKind::Output(OutputDeclaration {
+                StoredKind::Output(OutputDeclaration {
                     id: SlotId::new("image")?,
                     label: "image".to_owned(),
                     slot_type: SlotType::RADIANCE_IMAGE,
@@ -152,10 +152,10 @@ fn brick_scene(
     )
 }
 
-fn rule(entry: RuleId) -> UiNodeKind {
-    UiNodeKind::Rule(RuleCall { entry })
+fn rule(entry: RuleId) -> StoredKind {
+    StoredKind::Rule(RuleCall { entry })
 }
 
-fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
+fn ui_node(counter: u64, label: &str, kind: StoredKind) -> UiNode {
     UiNode::new(NodeId::new(0, counter), label, kind)
 }

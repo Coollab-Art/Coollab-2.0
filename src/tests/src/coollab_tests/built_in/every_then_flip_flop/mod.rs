@@ -8,7 +8,7 @@ use crate::coollab_tests::ui_node;
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNodeIndex};
-use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
+use coollab_formats::{BuiltInSource, PlacedScene, StoredKind};
 use coollab_scenes::SceneCopySource;
 use runtime::AuthoredId;
 use runtime::ValueKey;
@@ -21,8 +21,8 @@ const EVERY: SceneId = SceneId::from_raw(1);
 const FLIP_FLOP: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let every = ui_node("every", UiNodeKind::Scene(PlacedScene::new(EVERY)));
-    let flip_flop = ui_node("flip flop", UiNodeKind::Scene(PlacedScene::new(FLIP_FLOP)));
+    let every = ui_node("every", StoredKind::Scene(PlacedScene::new(EVERY)));
+    let flip_flop = ui_node("flip flop", StoredKind::Scene(PlacedScene::new(FLIP_FLOP)));
     let period = (
         ValueKey::AuthoredValue {
             scene: ROOT,

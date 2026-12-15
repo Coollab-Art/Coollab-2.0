@@ -9,7 +9,7 @@ use crate::coollab_tests::{ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
+use coollab_formats::{BuiltInSource, PlacedScene, StoredKind};
 use coollab_scenes::SceneCopySource;
 use runtime::AuthoredId;
 use runtime::ValueKey;
@@ -23,10 +23,10 @@ const WORDS: SceneId = SceneId::from_raw(1);
 const KEEP_FIRST_ROWS: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let words = ui_node("words", UiNodeKind::Scene(PlacedScene::new(WORDS)));
+    let words = ui_node("words", StoredKind::Scene(PlacedScene::new(WORDS)));
     let first_rows = ui_node(
         "first rows",
-        UiNodeKind::Scene(PlacedScene::new(KEEP_FIRST_ROWS)),
+        StoredKind::Scene(PlacedScene::new(KEEP_FIRST_ROWS)),
     );
     let count = (
         pin_key(&first_rows, "count")?,

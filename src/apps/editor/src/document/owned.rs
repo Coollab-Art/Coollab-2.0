@@ -5,7 +5,9 @@
 //! history ([`Document::converge_owned_nodes_and_tables`]).
 
 use super::scene::GraphSource;
-use super::{Document, Edit, NodeId, PlacedScene, UiNodeKind, input_id, output_id};
+use super::{
+    Document, Edit, NodeId, PlacedScene, PlacementValues, StoredKind, input_id, output_id,
+};
 use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{
@@ -82,7 +84,7 @@ impl Document {
         steps.into_iter().map(|(_, step)| step).collect()
     }
 
-    /// The interface of the entry `node` places, as a scene ([`UiNodeKind::scene_or_rule_entry`]):
+    /// The interface of the entry `node` places, as a scene ([`coollab_formats::UiNodeKind::scene_or_rule_entry`]):
     /// what says which of its inputs place a function. A rule's own pins, reflected for its
     /// kernels, keep none of its Brick's carriers. `None` for an intrinsic UiNode, or one not
     /// ready.
@@ -308,7 +310,7 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
         .collect();
     let mut positions = BTreeMap::new();
     for owned in plan.placed {
-        let kind = UiNodeKind::Scene(PlacedScene::new(owned.scene));
+        let kind = StoredKind::Scene(PlacedScene::new(owned.scene));
         if let (Owner::Input { node, input }, Some(output)) = (&owned.owner, owned.output) {
             edits.push(Edit::AddOwned {
                 id: owned.id,
@@ -346,14 +348,15 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
 }
 
 impl OwnedNodesView for GraphSource {
-    fn ui_nodes(&self) -> Vec<UiNodeView<'_>> {
+    type Values = PlacementValues;
+
+    fn ui_nodes(&self) -> Vec<UiNodeView<'_, PlacementValues>> {
         (self.graph.nodes())
             .map(|(id, node)| UiNodeView {
                 id,
                 kind: node.payload.kind(),
                 owner: node.payload.owner(),
                 enabled: node.payload.enabled(),
-                values_set_by_owner: node.payload.values_set_by_owner(),
             })
             .collect()
     }

@@ -15,7 +15,7 @@ use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{Owner, UiGraph, UiNodeIndex};
 use coollab_formats::{
-    BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, PlacedScene, UiNodeKind,
+    BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, PlacedScene, StoredKind,
     own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
@@ -31,7 +31,7 @@ const X_GREATER_THAN_Y: SceneId = SceneId::from_raw(3);
 const PAST_A_HALF: SceneId = SceneId::from_raw(4);
 
 pub fn test() -> Result<Project> {
-    let half = ui_node("half", UiNodeKind::Value(number_value("half")));
+    let half = ui_node("half", StoredKind::Value(number_value("half")));
     let half_value = (
         own_ui_node_value_key(PAST_A_HALF, half.id),
         Value::Number(NumberValue(0.5)),
@@ -39,13 +39,13 @@ pub fn test() -> Result<Project> {
     let past_a_half = UiGraph::new(
         PAST_A_HALF,
         vec![
-            ui_node("x", UiNodeKind::Input(number_input("x")?)),
+            ui_node("x", StoredKind::Input(number_input("x")?)),
             half,
             ui_node(
                 "x greater than y",
-                UiNodeKind::Scene(PlacedScene::new(X_GREATER_THAN_Y)),
+                StoredKind::Scene(PlacedScene::new(X_GREATER_THAN_Y)),
             ),
-            ui_node("keep", UiNodeKind::Output(bool_output("keep")?)),
+            ui_node("keep", StoredKind::Output(bool_output("keep")?)),
         ],
         vec![
             wire(0, GRAPH_UI_NODE_PIN, 2, "x")?,
@@ -54,11 +54,11 @@ pub fn test() -> Result<Project> {
         ],
     );
 
-    let filtered = ui_node("filtered", UiNodeKind::Scene(PlacedScene::new(FILTER)));
+    let filtered = ui_node("filtered", StoredKind::Scene(PlacedScene::new(FILTER)));
     // Picked for its predicate: a UiNode it owns, wired into it.
     let mut predicate = ui_node(
         "predicate",
-        UiNodeKind::Scene(PlacedScene::new(PAST_A_HALF)),
+        StoredKind::Scene(PlacedScene::new(PAST_A_HALF)),
     );
     predicate.owner = Some(Owner::Input {
         node: filtered.id,
@@ -68,7 +68,7 @@ pub fn test() -> Result<Project> {
         graph: UiGraph::new(
             ROOT,
             vec![
-                ui_node("rows", UiNodeKind::Scene(PlacedScene::new(ROWS))),
+                ui_node("rows", StoredKind::Scene(PlacedScene::new(ROWS))),
                 filtered,
                 predicate,
             ],

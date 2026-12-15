@@ -18,7 +18,7 @@ use compiler::SharedModuleResolver;
 use compiler::particles::{ParticleRule, RuleDeclaration};
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
 use coollab_formats::{
-    HeldRule, ParticleRules, ParticleScene, ParticleScenes, RuleId, RuleReflection, UiNodeKind,
+    HeldRule, ParticleRules, ParticleScene, ParticleScenes, RuleId, RuleReflection,
 };
 use coollab_scenes::{CopySource, EntrySpot, LoadableScene, SceneCopySource, entry_spots};
 use derivative::Derivative;
@@ -507,7 +507,10 @@ impl DerivedEntries {
     }
 
     /// What a UiNode of `kind` placed in a particle scene is to its system.
-    pub fn particle_role(&self, kind: &UiNodeKind) -> ParticleRole<&ParticleScene> {
+    pub fn particle_role<A>(
+        &self,
+        kind: &coollab_formats::UiNodeKind<A>,
+    ) -> ParticleRole<&ParticleScene> {
         let rules = self.particle_rules(kind.rule());
         particle_role(kind, &self.scenes, &rules, &self.particle_scenes)
     }

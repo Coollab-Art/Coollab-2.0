@@ -19,7 +19,7 @@ use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{
     CLICK, SPHERE_FARTHER, SPRAY, SPRAY_POSITIONED, entry_id, rule_entry,
 };
-use crate::document::{NodeId, SceneId, UiNodeKind, input_id, output_id};
+use crate::document::{NodeId, SceneId, StoredKind, input_id, output_id};
 use crate::errors::StatusKey;
 use crate::placeable::DanglingWire;
 use crate::placeable::PlaceAt;
@@ -117,15 +117,8 @@ fn placing_an_init_rule_turns_the_spawners_toggles_off_in_its_undo_entry() {
     assert!(!drives_position(&editor, second));
     assert!(drives_position(&editor, sphere));
     let notice = last_notice(&editor);
-    let label = |node: NodeId| {
-        (editor
-            .document()
-            .node(node)
-            .unwrap()
-            .payload
-            .instance_label())
-        .to_owned()
-    };
+    let label =
+        |node: NodeId| (editor.document().node(node).unwrap().payload.label(node)).into_owned();
     assert!(notice.contains(&label(first)) && notice.contains(&label(second)));
 
     let notices = editor.notices().len();
@@ -342,13 +335,7 @@ fn placing_an_init_rule_beside_a_pack_turns_the_pack_s_toggle_off() {
     let sphere = place(&mut editor, host, "sphere.clbbrick");
     assert!(!drives_position(&editor, pack));
     assert!(drives_position(&editor, sphere));
-    let label = (editor
-        .document()
-        .node(pack)
-        .unwrap()
-        .payload
-        .instance_label())
-    .to_owned();
+    let label = (editor.document().node(pack).unwrap().payload.label(pack)).into_owned();
     assert!(last_notice(&editor).contains(&label));
     assert!(drives_position(&editor, click));
 
@@ -408,11 +395,12 @@ fn a_particle_scene_of_another_dimension_is_no_pack() {
     });
     assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
     let placements = editor.document().placements();
-    let may_place =
-        |kind: UiNodeKind| (editor.document()).verify_may_place(host, &kind, &placements);
-    let packed = may_place(UiNodeKind::pack(three));
+    let may_place = |kind: StoredKind| {
+        (editor.document()).verify_may_place(host, &kind.unplaced(), &placements)
+    };
+    let packed = may_place(StoredKind::pack(three));
     assert_eq!(packed.unwrap_err().kind(), utils::ErrorKind::User);
-    may_place(UiNodeKind::Scene(PlacedScene::new(three))).unwrap();
+    may_place(StoredKind::Scene(PlacedScene::new(three))).unwrap();
 }
 
 /// A rule file changed on disk while the project is open is the most recent
@@ -451,7 +439,14 @@ fn an_undo_after_a_user_file_rule_update_restores_the_toggles_it_changed() {
     reload_entry(&mut editor, (entry, warnings));
     editor.settle();
     assert!(drives_position(&editor, sphere));
-    let UiNodeKind::Rule(rule) = editor.document().node(spray).unwrap().payload.kind() else {
+    let StoredKind::Rule(rule) = editor
+        .document()
+        .node(spray)
+        .unwrap()
+        .payload
+        .kind()
+        .to_stored()
+    else {
         panic!("a rule");
     };
     let copy = rule.entry.entry();
@@ -520,7 +515,14 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     forget_library_files(&mut editor, [entry.location().clone()]);
     reload_entry(&mut editor, (entry, warnings));
     editor.settle();
-    let UiNodeKind::Rule(rule) = editor.document().node(sphere).unwrap().payload.kind() else {
+    let StoredKind::Rule(rule) = editor
+        .document()
+        .node(sphere)
+        .unwrap()
+        .payload
+        .kind()
+        .to_stored()
+    else {
         panic!("a rule");
     };
     let copy = rule.entry.entry();
@@ -530,8 +532,8 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     editor.settle();
     assert!(filter(&editor).lets_every_particle_pass());
     assert_eq!(editor.notices().len(), notices + 1);
-    let label = (editor.document().node(sphere).unwrap().payload).instance_label();
-    assert!(last_notice(&editor).contains(label));
+    let label = (editor.document().node(sphere).unwrap().payload).label(sphere);
+    assert!(last_notice(&editor).contains(&*label));
 
     editor.run_command(history::Undo).unwrap();
     editor.settle();

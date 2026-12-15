@@ -10,7 +10,7 @@ use crate::coollab_tests::{copied_scene, image_output_node, shipped_brick, ui_no
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, ValueDeclaration, own_ui_node_value_key,
+    GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, ValueDeclaration, own_ui_node_value_key,
 };
 use runtime::AuthoredId;
 use runtime::ValueKey;
@@ -25,14 +25,14 @@ const PATTERN: SceneId = SceneId::from_raw(2);
 pub fn test() -> Result<Project> {
     let transparent = ui_node(
         "transparent",
-        UiNodeKind::Value(ValueDeclaration {
+        StoredKind::Value(ValueDeclaration {
             label: "color".to_owned(),
             slot_type: SlotType::Leaf(LeafType::single(ValueType::Color).with_alpha()),
             editing_spec: EditingSpec::default(),
         }),
     );
-    let mix = ui_node("mix", UiNodeKind::Scene(PlacedScene::new(MIX)));
-    let pattern = ui_node("pattern", UiNodeKind::Scene(PlacedScene::new(PATTERN)));
+    let mix = ui_node("mix", StoredKind::Scene(PlacedScene::new(MIX)));
+    let pattern = ui_node("pattern", StoredKind::Scene(PlacedScene::new(PATTERN)));
     let values = vec![
         (
             own_ui_node_value_key(ROOT, transparent.id),

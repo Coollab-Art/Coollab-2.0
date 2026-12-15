@@ -34,13 +34,10 @@ impl Command for SetEditingSpec {
             match kind {
                 UiNodeKind::Value(value) => value.editing_spec = editing_spec,
                 UiNodeKind::Input(input) => input.editing_spec = editing_spec,
-                UiNodeKind::Scene(_)
+                UiNodeKind::Placement { .. }
                 | UiNodeKind::InheritedInput(_)
                 | UiNodeKind::Output(_)
-                | UiNodeKind::Rule(_)
-                | UiNodeKind::TableOfParticles(_)
-                | UiNodeKind::Expression(_)
-                | UiNodeKind::AudioLevels(_) => {
+                | UiNodeKind::TableOfParticles(_) => {
                     return Err(internal_error!(
                         "setting the editing spec of node {node}, which has none"
                     ));

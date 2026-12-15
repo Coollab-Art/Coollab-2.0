@@ -22,12 +22,13 @@ use crate::widgets::{self, Enabled};
 use compiler::BakeDecisions;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
-    AuthoredSceneKind, ExpressionDeclaration, PlacedAs, PlacedScene, TableUse, places_a_function,
+    AuthoredSceneKind, ExpressionDeclaration, InlineScene, PlacedAs, PlacedScene, TableUse,
+    places_a_function,
 };
 use coollab_scenes::{SceneLibrary, group_of};
 use egui::{Label, RichText, Sense, Ui};
 use egui_noodle::{InPin, InputId};
-use scene_format::InterfaceState;
+use scene_format::{InterfaceState, Placed};
 use slots::prelude::{FrequencyValue, Value};
 use slots::{ArchetypePart, SlotId};
 use std::collections::BTreeSet;
@@ -64,11 +65,46 @@ pub(super) fn show_node(
         filter_editor(ui, document, id, node, commands);
     }
     match node.kind() {
-        UiNodeKind::Scene(call) => {
-            implementation_dropdown(ui, context, (id, node), call, commands);
-            placed_as_editor(ui, document, id, call, commands);
-        }
-        UiNodeKind::Rule(_) => {}
+        UiNodeKind::Placement {
+            placement,
+            placed_as,
+        } => match (&placement.placed, placed_as) {
+            (_, PlacedAs::Rule) => {}
+            (Placed::Scene(scene), PlacedAs::Scene | PlacedAs::Pack) => {
+                let call = PlacedScene {
+                    scene: *scene,
+                    placed_as: *placed_as,
+                };
+                implementation_dropdown(ui, context, (id, node), &call, commands);
+                placed_as_editor(ui, document, id, &call, commands);
+            }
+            (Placed::Inline(InlineScene::Expression(expression)), _) => {
+                expression_editor(ui, id, expression, commands)
+            }
+            (Placed::Inline(InlineScene::AudioLevels(bands)), _) => {
+                // Errors only from deriving the bands' slots, the same every frame: shown in
+                // place, where they are looked for. What a gesture failed to do went to `errors`.
+                let hidden = band_editor(
+                    ui,
+                    (id, node),
+                    bands,
+                    wired,
+                    widget_renders,
+                    errors,
+                    commands,
+                )
+                .and_then(|selected| hidden_inputs(bands, selected));
+                match hidden {
+                    Ok(hidden) => {
+                        value_grid(ui, context, (id, node), wired, &hidden, commands);
+                    }
+                    Err(error) => {
+                        show_error_body(ui, &error);
+                    }
+                }
+                return;
+            }
+        },
         UiNodeKind::TableOfParticles(table) => {
             hint(
                 ui,
@@ -120,30 +156,6 @@ pub(super) fn show_node(
                 "An output of the scene: what is wired into it, it gives.",
             );
         }
-        UiNodeKind::Expression(expression) => expression_editor(ui, id, expression, commands),
-        UiNodeKind::AudioLevels(bands) => {
-            // Errors only from deriving the bands' slots, the same every frame: shown in place,
-            // where they are looked for. What a gesture failed to do went to `errors`.
-            let hidden = band_editor(
-                ui,
-                (id, node),
-                bands,
-                wired,
-                widget_renders,
-                errors,
-                commands,
-            )
-            .and_then(|selected| hidden_inputs(bands, selected));
-            match hidden {
-                Ok(hidden) => {
-                    value_grid(ui, context, (id, node), wired, &hidden, commands);
-                }
-                Err(error) => {
-                    show_error_body(ui, &error);
-                }
-            }
-            return;
-        }
         UiNodeKind::InheritedInput(_) => {
             return hint(
                 ui,
@@ -163,7 +175,7 @@ pub(super) fn show_node(
             }
         }
     }
-    if matches!(node.kind(), UiNodeKind::Scene(_)) {
+    if node.kind().scene().is_some() {
         quality_editor(ui, id, node.quality(), context.bake_decisions, commands);
     }
 }

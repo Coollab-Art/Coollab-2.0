@@ -24,7 +24,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
-    RuleCall, RuleId, TableUse, UiNodeKind,
+    RuleCall, RuleId, StoredKind, TableUse,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -41,9 +41,9 @@ pub fn test() -> Result<Project> {
     let particles = UiGraph::new(
         PARTICLES,
         vec![
-            ui_node(1, "words", UiNodeKind::Scene(PlacedScene::new(WORDS))),
+            ui_node(1, "words", StoredKind::Scene(PlacedScene::new(WORDS))),
             ui_node(2, "particles from table", TableUse::Population.kind()),
-            ui_node(3, "gravity", UiNodeKind::Rule(RuleCall { entry: GRAVITY })),
+            ui_node(3, "gravity", StoredKind::Rule(RuleCall { entry: GRAVITY })),
         ],
         vec![wire(0, "table", 1, GRAPH_UI_NODE_PIN)?],
     );
@@ -53,12 +53,12 @@ pub fn test() -> Result<Project> {
             ui_node(
                 5,
                 "particles",
-                UiNodeKind::Scene(PlacedScene::new(PARTICLES)),
+                StoredKind::Scene(PlacedScene::new(PARTICLES)),
             ),
             ui_node(
                 6,
                 "image",
-                UiNodeKind::Output(OutputDeclaration {
+                StoredKind::Output(OutputDeclaration {
                     id: SlotId::new("image")?,
                     label: "image".to_owned(),
                     slot_type: SlotType::RADIANCE_IMAGE,
@@ -119,6 +119,6 @@ fn beside_the_test(file: &str) -> PathBuf {
         .join(file)
 }
 
-fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
+fn ui_node(counter: u64, label: &str, kind: StoredKind) -> UiNode {
     UiNode::new(NodeId::new(0, counter), label, kind)
 }

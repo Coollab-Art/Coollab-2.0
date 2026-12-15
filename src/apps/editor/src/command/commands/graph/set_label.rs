@@ -25,12 +25,9 @@ impl Command for SetLabel {
                 UiNodeKind::Input(input) => &mut input.label,
                 UiNodeKind::Output(output) => &mut output.label,
                 UiNodeKind::Value(value) => &mut value.label,
-                UiNodeKind::Scene(_)
+                UiNodeKind::Placement { .. }
                 | UiNodeKind::InheritedInput(_)
-                | UiNodeKind::Rule(_)
-                | UiNodeKind::TableOfParticles(_)
-                | UiNodeKind::Expression(_)
-                | UiNodeKind::AudioLevels(_) => {
+                | UiNodeKind::TableOfParticles(_) => {
                     return Err(internal_error!(
                         "renaming node {}, which has no label",
                         self.node
@@ -55,12 +52,9 @@ impl Command for SetLabel {
             UiNodeKind::Input(_) | UiNodeKind::Output(_) | UiNodeKind::Value(_) => {
                 Availability::Available
             }
-            UiNodeKind::Scene(_)
+            UiNodeKind::Placement { .. }
             | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => Availability::unavailable(format!(
+            | UiNodeKind::TableOfParticles(_) => Availability::unavailable(format!(
                 "node {id} has no label of its own: only Input, Output and Value nodes do"
             )),
         }

@@ -10,7 +10,7 @@ use crate::coollab_tests::{ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
+use coollab_formats::{BuiltInSource, PlacedScene, StoredKind};
 use coollab_scenes::SceneCopySource;
 use runtime::AuthoredId;
 use runtime::ValueKey;
@@ -24,8 +24,8 @@ const WORDS: SceneId = SceneId::from_raw(1);
 const SORT: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let words = ui_node("words", UiNodeKind::Scene(PlacedScene::new(WORDS)));
-    let sorted = ui_node("sorted", UiNodeKind::Scene(PlacedScene::new(SORT)));
+    let words = ui_node("words", StoredKind::Scene(PlacedScene::new(WORDS)));
+    let sorted = ui_node("sorted", StoredKind::Scene(PlacedScene::new(SORT)));
     let values = vec![
         (
             pin_key(&sorted, "key")?,

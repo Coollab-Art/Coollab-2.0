@@ -547,7 +547,7 @@ impl Document {
     /// The UiNode placing the project's entry `entry` in the authored scene `into`: the call of a
     /// scene, or in a particle scene, the placing of a rule. Errs as [`Self::entry_to_place`]
     /// does, or when `into` is no authored scene.
-    pub fn kind_placing(&self, entry: SceneId, into: SceneId) -> Result<UiNodeKind> {
+    pub fn kind_placing(&self, entry: SceneId, into: SceneId) -> Result<StoredKind> {
         (self.entry_to_place(entry)?).ui_node_placing(entry, self.authored_kind_of(into)?)
     }
 
@@ -579,10 +579,10 @@ impl Document {
     /// one of the project's entries, the reason why not otherwise: what
     /// `Edit::AddNode` refuses, a cycle of placements included, found in
     /// `placements` ([`Self::placements`], built once for many entries).
-    pub fn verify_may_place(
+    pub fn verify_may_place<A>(
         &self,
         into: SceneId,
-        kind: &UiNodeKind,
+        kind: &coollab_formats::UiNodeKind<A>,
         placements: &Placements,
     ) -> Result<()> {
         self.verify_may_hold(into, kind)?;
@@ -600,7 +600,11 @@ impl Document {
     /// none of whose outputs a graph wires placed as a scene. Errs as ours
     /// when `kind` places a scene's entry as a rule, a module, or packs what
     /// is no particle scene.
-    pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
+    pub fn verify_may_hold<A>(
+        &self,
+        scene: SceneId,
+        kind: &coollab_formats::UiNodeKind<A>,
+    ) -> Result<()> {
         let scene_kind = self.authored_kind_of(scene)?;
         if let Some(entry) = kind.scene()
             && self.scene(entry).is_some()
@@ -617,16 +621,16 @@ impl Document {
                 rule.entry()
             ));
         }
-        if let UiNodeKind::Scene(call) = kind
-            && call.placed_as == PlacedAs::Pack
+        if let Some((_, PlacedAs::Pack)) = kind.placement()
+            && let Some(packed) = kind.scene()
         {
-            self.verify_may_pack(scene, scene_kind, call.scene)?;
+            self.verify_may_pack(scene, scene_kind, packed)?;
         }
         if kind.may_be_placed_in(scene_kind) {
             return Ok(());
         }
         Err(match (scene_kind, kind) {
-            (AuthoredSceneKind::Graph, UiNodeKind::TableOfParticles(table)) => {
+            (AuthoredSceneKind::Graph, coollab_formats::UiNodeKind::TableOfParticles(table)) => {
                 user_error!("a node graph holds no '{}'", table.table_use.name())
                     .fix("place it in a particle scene")
             }
@@ -683,7 +687,11 @@ impl Document {
     /// `kind`, the id of an Input or Output minted again when the graph
     /// scene `scene` holds another of that id: a parent's wires name it by
     /// that id, so two in one scene would be one.
-    pub fn with_slot_id_free_in(&self, scene: SceneId, kind: UiNodeKind) -> UiNodeKind {
+    pub fn with_slot_id_free_in<A>(
+        &self,
+        scene: SceneId,
+        kind: coollab_formats::UiNodeKind<A>,
+    ) -> coollab_formats::UiNodeKind<A> {
         kind.with_slot_id_not_in(&self.slot_ids_in(scene))
     }
 
@@ -867,9 +875,9 @@ impl Document {
     /// when `placed` placed that scene already, nor for a UiNode placing a
     /// scene of another format, whose defaults are its interface's. Every
     /// edit placing a scene writes them, so none forgets to.
-    pub(super) fn defaults_copied_onto(
+    pub(super) fn defaults_copied_onto<A>(
         &self,
-        kind: &UiNodeKind,
+        kind: &coollab_formats::UiNodeKind<A>,
         placed: Option<&UiNode>,
     ) -> BTreeMap<InputId, Value> {
         if placed.is_some_and(|placed| placed.scene() == kind.scene()) {
@@ -1170,7 +1178,7 @@ mod tests {
 
     /// Two placements of one scene are told apart where they are shown.
     #[test]
-    fn each_placed_node_gets_its_own_instance_label() {
+    fn each_placed_node_gets_its_own_label() {
         let (mut document, mut minter) = document();
         place(&mut document, &mut minter, "generator.fs");
         let second = place(&mut document, &mut minter, "generator.fs");
@@ -1178,10 +1186,7 @@ mod tests {
         let ui_graph = document
             .to_ui_graph(document.scene_of(second).unwrap())
             .unwrap();
-        assert_ne!(
-            ui_graph.nodes[0].instance_label,
-            ui_graph.nodes[1].instance_label
-        );
+        assert_ne!(ui_graph.nodes[0].label(), ui_graph.nodes[1].label());
     }
 
     /// Merging what the document holds already - a record read again, or
@@ -1269,7 +1274,7 @@ mod tests {
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            kind: UiNodeKind::Scene(PlacedScene::new(image)),
+            kind: StoredKind::Scene(PlacedScene::new(image)),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)

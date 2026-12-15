@@ -12,7 +12,7 @@ use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, GraphScene, PlacedScene, UiNodeKind, own_ui_node_value_key,
+    GRAPH_UI_NODE_PIN, GraphScene, PlacedScene, StoredKind, own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -28,11 +28,11 @@ pub fn test() -> Result<Project> {
     let child = UiGraph::new(
         CHILD,
         vec![
-            ui_node("radius", UiNodeKind::Input(number_input("radius")?)),
-            ui_node("disc", UiNodeKind::Scene(PlacedScene::new(DISC))),
+            ui_node("radius", StoredKind::Input(number_input("radius")?)),
+            ui_node("disc", StoredKind::Scene(PlacedScene::new(DISC))),
             ui_node(
                 "child image",
-                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+                StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
         vec![
@@ -41,7 +41,7 @@ pub fn test() -> Result<Project> {
         ],
     );
 
-    let size = ui_node("size", UiNodeKind::Value(number_value("size")));
+    let size = ui_node("size", StoredKind::Value(number_value("size")));
     let size_value = (
         own_ui_node_value_key(ROOT, size.id),
         Value::Number(NumberValue(0.4)),
@@ -50,10 +50,10 @@ pub fn test() -> Result<Project> {
         ROOT,
         vec![
             size,
-            ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
+            ui_node("child", StoredKind::Scene(PlacedScene::new(CHILD))),
             ui_node(
                 "image",
-                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+                StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
         vec![

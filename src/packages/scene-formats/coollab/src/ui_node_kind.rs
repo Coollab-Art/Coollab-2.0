@@ -14,6 +14,7 @@ use compiler::particles::Dimension;
 use runtime::ValueKey;
 use runtime::operations::prelude::DataType;
 use scene_format::{EntryMetadata, InterfaceState, SceneId};
+use scene_format::{InlineSource, Placed, Scene, ScenePlacement};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
@@ -22,6 +23,7 @@ use slots::{
     InputSlot, InputSlotContract, Interface, LeafType, OutputSlot, OutputSlotContract,
     ProducedEncoding, RadianceParts, Role, SlotId, SlotPath, SlotType, ValueType,
 };
+use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 use strum::IntoEnumIterator;
@@ -29,15 +31,20 @@ use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_er
 
 /// What a UiNode is. Each variant's fields are what the user authored on it:
 /// changing one recompiles the graph holding it, except an editing spec,
-/// which only re-derives its interface ([`Self::interface_only_hash`]). Not the value
+/// which only re-derives its interface ([`Self::interface_only_hash`]), and the values `A` set on
+/// a placement's inputs, which its holder hashes. Not the value
 /// a Value holds, nor an Input's default: each is the value set on an input
 /// of its own no wire feeds ([`VALUE_INPUT`]), kept with the values set on
 /// any UiNode's inputs.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum UiNodeKind {
-    /// Runs a scene of the project: a copy of a library entry, a scene the
-    /// user imported, or another graph.
-    Scene(PlacedScene),
+#[derive(Clone, Debug, PartialEq)]
+pub enum UiNodeKind<A = CompileTimeValues> {
+    /// Places a scene: a scene of the project (a copy of a library entry, a scene the user
+    /// imported, or another graph), or one only it holds (a Math Expression, Audio Levels) - as
+    /// `placed_as` says.
+    Placement {
+        placement: Placement<A>,
+        placed_as: PlacedAs,
+    },
     /// One of its graph's inputs: what a graph placing it wires into the
     /// input, or sets on it. Its one output pin ([`GRAPH_UI_NODE_PIN`]) gives it
     /// to the UiNodes inside; shown on its own, its graph gives the default
@@ -58,9 +65,6 @@ pub enum UiNodeKind {
     /// [`VALUE_INPUT`], which its one output pin ([`GRAPH_UI_NODE_PIN`])
     /// gives: live, never folded into code, so editing it never recompiles.
     Value(ValueDeclaration),
-    /// A particle rule of the project, which a particle scene compiles into
-    /// its system: an entry, but no scene. Only in a particle scene.
-    Rule(RuleCall),
     /// A Table wired into its one input pin ([`GRAPH_UI_NODE_PIN`]) whose
     /// rows are a particle scene's particles, each column playing a role
     /// giving them their starting value of that attribute: a fixed
@@ -69,21 +73,144 @@ pub enum UiNodeKind {
     // TODO(Particles) fireworks in the editor: another particle scene's deaths Table wired into a
     // spawner, once a scene takes a Table input - no Input UiNode holds a Table yet.
     TableOfParticles(TableOfParticlesDeclaration),
+}
+
+/// The values set on the compile-time inputs of a placement (a rule's `drive_<role>` toggles), by
+/// slot: compiled into what it compiles to, so changing one recompiles. One not set takes its
+/// slot's default.
+pub type CompileTimeValues = BTreeMap<SlotId, Value>;
+
+/// A scene placed by a UiNode, setting the values `A` on its inputs.
+pub type Placement<A = CompileTimeValues> = ScenePlacement<InlineScene, A>;
+
+/// A scene only the UiNode placing it holds, made from what the user typed on it.
+#[derive(Clone, Debug, Hash, PartialEq)]
+pub enum InlineScene {
     /// A Math Expression: the WGSL expression typed on it, a Number input per name it reads
-    /// ([`ExpressionDeclaration`]). Placed as the Brick it makes, which no project holds: its own
-    /// interface is that scene's, and it places a scene ([`Self::places_a_scene`]) though it
-    /// names none of the project ([`Self::scene`]).
+    /// ([`ExpressionDeclaration`]), placed as the Brick it makes.
     Expression(ExpressionDeclaration),
     /// Audio Levels: how loud each of its bands of frequencies is, a Number output per band
-    /// ([`AudioBands`]). Placed, as a Math Expression is, as the scene it makes.
+    /// ([`AudioBands`]).
     AudioLevels(AudioBands),
 }
 
+impl InlineSource for InlineScene {
+    fn scene(&self, id: SceneId) -> Result<Scene> {
+        match self {
+            InlineScene::Expression(expression) => expression.scene(id),
+            InlineScene::AudioLevels(bands) => bands.scene(id),
+        }
+    }
+}
+
+impl InlineScene {
+    /// Its pins: those of the scene it makes.
+    pub fn interface(&self) -> Result<Interface> {
+        match self {
+            InlineScene::Expression(expression) => expression.interface(),
+            InlineScene::AudioLevels(bands) => bands.interface(),
+        }
+    }
+
+    /// What the user knows it as.
+    pub fn name(&self) -> String {
+        match self {
+            InlineScene::Expression(expression) => expression.code().trim().to_owned(),
+            InlineScene::AudioLevels(_) => "Audio Levels".to_owned(),
+        }
+    }
+}
+
+/// What a UiNode is, as a document stores it and a menu offers it, before it is placed: the
+/// shape `UiNodeKind` was written in, which the values set on a placement are kept beside.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum StoredKind {
+    Scene(PlacedScene),
+    Input(InputDeclaration),
+    InheritedInput(InheritedInputDeclaration),
+    Output(OutputDeclaration),
+    Value(ValueDeclaration),
+    Rule(RuleCall),
+    TableOfParticles(TableOfParticlesDeclaration),
+    Expression(ExpressionDeclaration),
+    AudioLevels(AudioBands),
+}
+
+impl From<PlacedScene> for StoredKind {
+    fn from(placed: PlacedScene) -> Self {
+        StoredKind::Scene(placed)
+    }
+}
+
+impl StoredKind {
+    /// The particle scene `scene` packed in a particle scene (`PlacedAs::Pack`).
+    pub fn pack(scene: SceneId) -> Self {
+        StoredKind::Scene(PlacedScene::pack(scene))
+    }
+
+    /// The kind of the UiNode `id` it stores, labelled `label` where it places a scene, setting
+    /// `values` on its inputs.
+    pub fn into_kind<A>(self, id: NodeId, label: impl Into<String>, values: A) -> UiNodeKind<A> {
+        let placing = |placed, placed_as| UiNodeKind::Placement {
+            placement: ScenePlacement::new(id.into(), label, placed, values),
+            placed_as,
+        };
+        match self {
+            StoredKind::Scene(PlacedScene { scene, placed_as }) => {
+                placing(Placed::Scene(scene), placed_as)
+            }
+            StoredKind::Rule(RuleCall { entry }) => {
+                placing(Placed::Scene(entry.entry()), PlacedAs::Rule)
+            }
+            StoredKind::Expression(expression) => placing(
+                Placed::Inline(InlineScene::Expression(expression)),
+                PlacedAs::Scene,
+            ),
+            StoredKind::AudioLevels(bands) => placing(
+                Placed::Inline(InlineScene::AudioLevels(bands)),
+                PlacedAs::Scene,
+            ),
+            StoredKind::Input(input) => UiNodeKind::Input(input),
+            StoredKind::InheritedInput(input) => UiNodeKind::InheritedInput(input),
+            StoredKind::Output(output) => UiNodeKind::Output(output),
+            StoredKind::Value(value) => UiNodeKind::Value(value),
+            StoredKind::TableOfParticles(table) => UiNodeKind::TableOfParticles(table),
+        }
+    }
+
+    /// The kind it stores, placed by no UiNode yet: a placement under no id, unlabelled and setting
+    /// no value, to ask what it places or where it may be, or to change it before storing it again
+    /// ([`UiNodeKind::to_stored`]) - never to place.
+    // HACK(Formats) a kind not placed yet has no placement id: the nil one stands in for it, so
+    // that its questions are asked of `UiNodeKind` rather than answered twice.
+    pub fn unplaced(&self) -> UiNodeKind<()> {
+        self.clone().into_kind(NodeId::new(0, 0), String::new(), ())
+    }
+
+    /// The UiNode intrinsic to its scene it stores; `None` for one placing a scene or a rule.
+    pub fn intrinsic<A>(&self) -> Option<UiNodeKind<A>> {
+        Some(match self {
+            StoredKind::Input(input) => UiNodeKind::Input(input.clone()),
+            StoredKind::InheritedInput(input) => UiNodeKind::InheritedInput(input.clone()),
+            StoredKind::Output(output) => UiNodeKind::Output(output.clone()),
+            StoredKind::Value(value) => UiNodeKind::Value(value.clone()),
+            StoredKind::TableOfParticles(table) => UiNodeKind::TableOfParticles(table.clone()),
+            StoredKind::Scene(_)
+            | StoredKind::Rule(_)
+            | StoredKind::Expression(_)
+            | StoredKind::AudioLevels(_) => return None,
+        })
+    }
+}
+
 /// What the pins of a UiNode come from ([`UiNodeKind::pins_from`]).
-pub enum PinsFrom<'a> {
-    Scene(&'a PlacedScene),
-    Rule(&'a RuleCall),
-    /// Its own, one pin each, or why it can have none (a Bundle's).
+pub enum PinsFrom {
+    /// The project's scene it places.
+    Scene(SceneId),
+    /// The project's rule it places.
+    Rule(RuleId),
+    /// Its own, one pin each, or why it can have none (a Bundle's): those of the scene it holds,
+    /// for a placement of one.
     Own(Result<Interface>),
 }
 
@@ -103,6 +230,7 @@ pub const VALUE_INPUT: &str = "own_value";
 /// wired into it. Only that UiNode feeds it (`Feeding::Owned`). See `309-Default Functions.md`.
 pub const DEFAULT_FUNCTION_INPUT: &str = "default_function";
 
+/// A scene placed by a UiNode, as [`StoredKind`] stores it: the shape a project wrote.
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
 pub struct PlacedScene {
     pub scene: SceneId,
@@ -112,7 +240,7 @@ pub struct PlacedScene {
 /// What a UiNode placing a scene makes of it, which the user picks by the
 /// nodes menu's tab they place it from, and switches in the Inspector: a
 /// particle scene runs as a scene of its own anywhere, or joins a particle
-/// scene's system as a pack.
+/// scene's system as a pack; a Brick playing simulation roles joins it as a rule.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlacedAs {
@@ -122,6 +250,9 @@ pub enum PlacedAs {
     /// A particle scene inlined into the system of the particle scene
     /// holding it, which only one of the same dimension may (`Pack`).
     Pack,
+    /// A particle rule, which a particle scene compiles into its system: no scene is called.
+    /// Only in a particle scene. Stored as a [`StoredKind::Rule`].
+    Rule,
 }
 
 /// The kinds of scene a user authors as a graph of UiNodes: what decides
@@ -191,13 +322,13 @@ impl EntryToPlace<'_> {
         &self,
         entry: SceneId,
         scene_kind: AuthoredSceneKind,
-    ) -> Result<UiNodeKind> {
+    ) -> Result<StoredKind> {
         Ok(if self.is_placed_as_rule_in(scene_kind)? {
-            UiNodeKind::Rule(RuleCall {
+            StoredKind::Rule(RuleCall {
                 entry: RuleId::of_entry(entry),
             })
         } else {
-            UiNodeKind::Scene(PlacedScene::new(entry))
+            StoredKind::Scene(PlacedScene::new(entry))
         })
     }
 
@@ -273,8 +404,8 @@ impl TableUse {
     }
 
     /// The UiNode intrinsic to a scene using a Table as this.
-    pub fn kind(self) -> UiNodeKind {
-        UiNodeKind::TableOfParticles(TableOfParticlesDeclaration { table_use: self })
+    pub fn kind(self) -> StoredKind {
+        StoredKind::TableOfParticles(TableOfParticlesDeclaration { table_use: self })
     }
 }
 
@@ -335,25 +466,95 @@ pub struct OutputDeclaration {
     pub archetype_part: Option<ArchetypePart>,
 }
 
-impl UiNodeKind {
-    /// The project's entries it places: the scenes it runs, or its rule.
-    pub fn entries(&self) -> Vec<SceneId> {
+impl<A> UiNodeKind<A> {
+    /// The same UiNode, its placement setting the values `values` makes of what it sets now.
+    pub fn with_values<B>(&self, values: impl FnOnce(&Placement<A>) -> B) -> UiNodeKind<B> {
         match self {
-            UiNodeKind::Rule(rule) => vec![rule.entry.entry()],
-            UiNodeKind::Scene(_)
-            | UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Value(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => self.scene().into_iter().collect(),
+            UiNodeKind::Placement {
+                placement,
+                placed_as,
+            } => UiNodeKind::Placement {
+                placement: placement.with_values(values(placement)),
+                placed_as: *placed_as,
+            },
+            UiNodeKind::Input(input) => UiNodeKind::Input(input.clone()),
+            UiNodeKind::InheritedInput(input) => UiNodeKind::InheritedInput(input.clone()),
+            UiNodeKind::Output(output) => UiNodeKind::Output(output.clone()),
+            UiNodeKind::Value(value) => UiNodeKind::Value(value.clone()),
+            UiNodeKind::TableOfParticles(table) => UiNodeKind::TableOfParticles(table.clone()),
         }
     }
 
-    /// The particle scene `scene` packed in a particle scene (`PlacedAs::Pack`).
-    pub fn pack(scene: SceneId) -> Self {
-        UiNodeKind::Scene(PlacedScene::pack(scene))
+    /// What a document stores of it.
+    pub fn to_stored(&self) -> StoredKind {
+        match self {
+            UiNodeKind::Placement {
+                placement,
+                placed_as,
+            } => match (&placement.placed, placed_as) {
+                (Placed::Scene(entry), PlacedAs::Rule) => StoredKind::Rule(RuleCall {
+                    entry: RuleId::of_entry(*entry),
+                }),
+                (Placed::Scene(scene), PlacedAs::Scene | PlacedAs::Pack) => {
+                    StoredKind::Scene(PlacedScene {
+                        scene: *scene,
+                        placed_as: *placed_as,
+                    })
+                }
+                (Placed::Inline(InlineScene::Expression(expression)), _) => {
+                    StoredKind::Expression(expression.clone())
+                }
+                (Placed::Inline(InlineScene::AudioLevels(bands)), _) => {
+                    StoredKind::AudioLevels(bands.clone())
+                }
+            },
+            UiNodeKind::Input(input) => StoredKind::Input(input.clone()),
+            UiNodeKind::InheritedInput(input) => StoredKind::InheritedInput(input.clone()),
+            UiNodeKind::Output(output) => StoredKind::Output(output.clone()),
+            UiNodeKind::Value(value) => StoredKind::Value(value.clone()),
+            UiNodeKind::TableOfParticles(table) => StoredKind::TableOfParticles(table.clone()),
+        }
+    }
+
+    /// The scene it places, and what it makes of it; `None` for a UiNode intrinsic to the scene.
+    pub fn placement(&self) -> Option<(&Placement<A>, PlacedAs)> {
+        let UiNodeKind::Placement {
+            placement,
+            placed_as,
+        } = self
+        else {
+            return None;
+        };
+        Some((placement, *placed_as))
+    }
+
+    /// As [`Self::placement`], to edit.
+    pub fn placement_mut(&mut self) -> Option<&mut Placement<A>> {
+        let UiNodeKind::Placement { placement, .. } = self else {
+            return None;
+        };
+        Some(placement)
+    }
+
+    /// The scene only it holds, made from what the user typed on it; `None` for any other.
+    pub fn inline(&self) -> Option<&InlineScene> {
+        match &self.placement()?.0.placed {
+            Placed::Inline(inline) => Some(inline),
+            Placed::Scene(_) => None,
+        }
+    }
+
+    /// As [`Self::inline`], to edit.
+    pub fn inline_mut(&mut self) -> Option<&mut InlineScene> {
+        match &mut self.placement_mut()?.placed {
+            Placed::Inline(inline) => Some(inline),
+            Placed::Scene(_) => None,
+        }
+    }
+
+    /// The project's entries it places: the scene it runs, or its rule.
+    pub fn entries(&self) -> Vec<SceneId> {
+        self.scene_or_rule_entry().into_iter().collect()
     }
 
     /// Whether a scene of `kind` may hold it: a rule and a Table of
@@ -361,39 +562,39 @@ impl UiNodeKind {
     /// outputs are its Output UiNodes.
     pub fn may_be_placed_in(&self, kind: AuthoredSceneKind) -> bool {
         match self {
-            UiNodeKind::Scene(_) => true,
-            UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => {
-                kind == AuthoredSceneKind::Particles
+            UiNodeKind::Placement {
+                placed_as: PlacedAs::Rule,
+                ..
             }
+            | UiNodeKind::TableOfParticles(_) => kind == AuthoredSceneKind::Particles,
             UiNodeKind::Output(_) => kind == AuthoredSceneKind::Graph,
-            UiNodeKind::Input(_)
+            UiNodeKind::Placement { .. }
+            | UiNodeKind::Input(_)
             | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Value(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => true,
+            | UiNodeKind::Value(_) => true,
         }
     }
 
     /// The rule it places; `None` for the other kinds.
     pub fn rule(&self) -> Option<RuleId> {
-        let UiNodeKind::Rule(rule) = self else {
-            return None;
-        };
-        Some(rule.entry)
+        match self.placement()? {
+            (placement, PlacedAs::Rule) => match placement.placed {
+                Placed::Scene(entry) => Some(RuleId::of_entry(entry)),
+                Placed::Inline(_) => None,
+            },
+            (_, PlacedAs::Scene | PlacedAs::Pack) => None,
+        }
     }
 
     /// The id of the input or output of its graph it declares; `None` for
     /// a UiNode placing a scene or a rule, reading an inherited input,
-    /// holding a value, a Table of particles, a Math Expression, or Audio Levels.
+    /// holding a value, or a Table of particles.
     pub fn slot_id(&self) -> Option<&SlotId> {
         match self {
-            UiNodeKind::Scene(_)
+            UiNodeKind::Placement { .. }
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => None,
+            | UiNodeKind::TableOfParticles(_) => None,
             UiNodeKind::Input(input) => Some(&input.id),
             UiNodeKind::Output(output) => Some(&output.id),
         }
@@ -403,13 +604,10 @@ impl UiNodeKind {
     /// `taken` holds it: what pasting it beside itself does.
     pub fn with_slot_id_not_in(mut self, taken: &[SlotId]) -> Self {
         let (id, label) = match &mut self {
-            UiNodeKind::Scene(_)
+            UiNodeKind::Placement { .. }
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => {
+            | UiNodeKind::TableOfParticles(_) => {
                 return self;
             }
             UiNodeKind::Input(input) => (&mut input.id, &input.label),
@@ -423,41 +621,31 @@ impl UiNodeKind {
 
     /// The entry whose inputs it takes, the scene it places or its rule's: the one whose defaults
     /// it places into its inputs left unwired, as UiNodes it owns (`ui_graph::defaults_to_place`).
-    /// `None` for a UiNode intrinsic to the scene.
+    /// `None` for a UiNode intrinsic to the scene, and for one placing a scene only it holds.
     pub fn scene_or_rule_entry(&self) -> Option<SceneId> {
-        match self {
-            UiNodeKind::Scene(call) => Some(call.scene),
-            UiNodeKind::Rule(rule) => Some(rule.entry.entry()),
-            UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Value(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => None,
+        match self.placement()?.0.placed {
+            Placed::Scene(entry) => Some(entry),
+            Placed::Inline(_) => None,
         }
     }
 
-    /// The scene it places; `None` for a UiNode intrinsic to the scene.
+    /// The project's scene it places; `None` for a UiNode intrinsic to the scene, one placing a
+    /// rule, and one placing a scene only it holds.
     pub fn scene(&self) -> Option<SceneId> {
-        self.as_placed_scene().map(|call| call.scene)
+        match self.placement()? {
+            (_, PlacedAs::Rule) => None,
+            (placement, PlacedAs::Scene | PlacedAs::Pack) => match placement.placed {
+                Placed::Scene(scene) => Some(scene),
+                Placed::Inline(_) => None,
+            },
+        }
     }
 
-    /// Whether a scene is placed for it: a project's, or the one a Math Expression or Audio Levels
-    /// makes.
+    /// Whether a scene is placed for it, called: a project's, or one only it holds - never for a
+    /// rule, which its particle scene compiles into its system.
     pub fn places_a_scene(&self) -> bool {
-        matches!(
-            self,
-            UiNodeKind::Scene(_) | UiNodeKind::Expression(_) | UiNodeKind::AudioLevels(_)
-        )
-    }
-
-    /// The call it is; `None` for a UiNode intrinsic to the scene.
-    pub fn as_placed_scene(&self) -> Option<&PlacedScene> {
-        let UiNodeKind::Scene(call) = self else {
-            return None;
-        };
-        Some(call)
+        self.placement()
+            .is_some_and(|(_, placed_as)| placed_as != PlacedAs::Rule)
     }
 
     /// The output it declares; `None` for the other kinds.
@@ -471,16 +659,10 @@ impl UiNodeKind {
     /// The same UiNode, placing the entries `rename` maps its own to: what
     /// moving it to another project does, where the entries have other ids.
     pub fn with_scenes_renamed(mut self, rename: impl Fn(SceneId) -> SceneId) -> Self {
-        match &mut self {
-            UiNodeKind::Scene(call) => call.scene = rename(call.scene),
-            UiNodeKind::Rule(rule) => rule.entry = RuleId::of_entry(rename(rule.entry.entry())),
-            UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Value(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => {}
+        if let Some(placement) = self.placement_mut()
+            && let Placed::Scene(scene) = &mut placement.placed
+        {
+            *scene = rename(*scene);
         }
         self
     }
@@ -490,9 +672,9 @@ impl UiNodeKind {
     /// others, each [`GRAPH_UI_NODE_PIN`], the input no wire feeds of a
     /// Value and of an Input of a value ([`VALUE_INPUT`]), the input of an Input of an image the
     /// UiNode it owns feeds ([`DEFAULT_FUNCTION_INPUT`]), and the one input
-    /// pin of a Table of particles, and a Math Expression's, those of the Brick it makes: a
-    /// Number input per name it reads - and Audio Levels', its bands'. `None` for a UiNode placing
-    /// a scene or a rule of the project, whose slots are that scene's or that rule's.
+    /// pin of a Table of particles - and those of a scene only its placement holds. `None` for a
+    /// UiNode placing a scene or a rule of the project, whose slots are that scene's or that
+    /// rule's.
     pub fn own_interface(&self) -> Option<Result<Interface>> {
         match self.pins_from() {
             PinsFrom::Own(interface) => Some(interface),
@@ -502,7 +684,7 @@ impl UiNodeKind {
 
     /// What its pins come from: the scene or the rule it places, or its own interface
     /// ([`Self::own_interface`]).
-    pub fn pins_from(&self) -> PinsFrom<'_> {
+    pub fn pins_from(&self) -> PinsFrom {
         let giving = |value: Option<InputSlot>, output: Result<OutputSlot>| {
             output.map(|output| Interface {
                 inputs: value.into_iter().collect(),
@@ -513,8 +695,18 @@ impl UiNodeKind {
             own_value_slot(label, slot_type, editing_spec).transpose()
         };
         PinsFrom::Own(match self {
-            UiNodeKind::Scene(call) => return PinsFrom::Scene(call),
-            UiNodeKind::Rule(call) => return PinsFrom::Rule(call),
+            UiNodeKind::Placement {
+                placement,
+                placed_as,
+            } => match (&placement.placed, placed_as) {
+                (Placed::Scene(entry), PlacedAs::Rule) => {
+                    return PinsFrom::Rule(RuleId::of_entry(*entry));
+                }
+                (Placed::Scene(scene), PlacedAs::Scene | PlacedAs::Pack) => {
+                    return PinsFrom::Scene(*scene);
+                }
+                (Placed::Inline(inline), _) => inline.interface(),
+            },
             UiNodeKind::TableOfParticles(_) => table_pin().map(|input| Interface {
                 inputs: vec![input],
                 outputs: Vec::new(),
@@ -527,8 +719,6 @@ impl UiNodeKind {
                 inputs: vec![input],
                 outputs: Vec::new(),
             }),
-            UiNodeKind::Expression(expression) => expression.interface(),
-            UiNodeKind::AudioLevels(bands) => bands.interface(),
         })
     }
 
@@ -540,13 +730,10 @@ impl UiNodeKind {
             UiNodeKind::Value(value) => Some(&value.editing_spec),
             UiNodeKind::Input(input) if input.takes_a_value() => Some(&input.editing_spec),
             UiNodeKind::Input(_)
-            | UiNodeKind::Scene(_)
+            | UiNodeKind::Placement { .. }
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Output(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => None,
+            | UiNodeKind::TableOfParticles(_) => None,
         }
     }
 
@@ -554,7 +741,7 @@ impl UiNodeKind {
     /// minted an id none of `taken` is; `None` for the other kinds. Its one
     /// pin keeps its id ([`GRAPH_UI_NODE_PIN`]), so its wires hold, and its
     /// input [`VALUE_INPUT`] too, so the value set on it does.
-    pub fn to_input(&self, taken: &[SlotId]) -> Option<UiNodeKind> {
+    pub fn to_input(&self, taken: &[SlotId]) -> Option<Self> {
         let UiNodeKind::Value(value) = self else {
             return None;
         };
@@ -571,7 +758,7 @@ impl UiNodeKind {
     /// kinds, for an Input with no default (an image), and for a locked one,
     /// which plays its graph's part. Its one pin keeps its id, so its wires
     /// hold, and so does its default.
-    pub fn to_local_value(&self) -> Option<UiNodeKind> {
+    pub fn to_local_value(&self) -> Option<Self> {
         let UiNodeKind::Input(input) = self else {
             return None;
         };
@@ -597,13 +784,10 @@ impl UiNodeKind {
         match self {
             UiNodeKind::Input(input) => input.archetype_part,
             UiNodeKind::Output(output) => output.archetype_part,
-            UiNodeKind::Scene(_)
+            UiNodeKind::Placement { .. }
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => None,
+            | UiNodeKind::TableOfParticles(_) => None,
         }
     }
 
@@ -613,20 +797,33 @@ impl UiNodeKind {
         match self {
             UiNodeKind::Input(input) => input.archetype_part = None,
             UiNodeKind::Output(output) => output.archetype_part = None,
-            UiNodeKind::Scene(_)
+            UiNodeKind::Placement { .. }
             | UiNodeKind::InheritedInput(_)
             | UiNodeKind::Value(_)
-            | UiNodeKind::Rule(_)
-            | UiNodeKind::TableOfParticles(_)
-            | UiNodeKind::Expression(_)
-            | UiNodeKind::AudioLevels(_) => {}
+            | UiNodeKind::TableOfParticles(_) => {}
+        }
+    }
+
+    /// The name a user knows it by, `entry_name` naming the project's entries: the scene or rule
+    /// it places, or what it declares.
+    pub fn name(&self, entry_name: impl Fn(SceneId) -> String) -> String {
+        match self {
+            UiNodeKind::Placement { placement, .. } => match &placement.placed {
+                Placed::Scene(entry) => entry_name(*entry),
+                Placed::Inline(inline) => inline.name(),
+            },
+            UiNodeKind::TableOfParticles(table) => table.table_use.name().to_owned(),
+            UiNodeKind::Input(input) => input.label.clone(),
+            UiNodeKind::InheritedInput(input) => inherited_input_name(&input.role),
+            UiNodeKind::Output(output) => output.label.clone(),
+            UiNodeKind::Value(value) => value.label.clone(),
         }
     }
 }
 
-impl UiNodeKind {
-    /// What of it its graph compiles to, for one session: a change
-    /// recompiles the graph. All of it but what
+impl<A> UiNodeKind<A> {
+    /// What of it its graph compiles to, for one session, but the values set on a placement's
+    /// inputs, which their holder hashes: a change recompiles the graph. All of it but what
     /// [`Self::interface_only_hash`] covers.
     pub fn compile_hash(&self) -> u64 {
         split_hashes(|compiled, interface_only| self.hash_split(None, compiled, interface_only)).0
@@ -646,7 +843,7 @@ impl UiNodeKind {
     /// `interface_only` what only its graph's interface reads: its editing
     /// spec, and an Input's default (`own_value`). The one place each field
     /// is sorted into either: a new field of a declaration hashed whole
-    /// recompiles.
+    /// recompiles. Never the values set on a placement's inputs.
     pub(crate) fn hash_split(
         &self,
         own_value: Option<&Value>,
@@ -655,14 +852,15 @@ impl UiNodeKind {
     ) {
         std::mem::discriminant(self).hash(compiled);
         match self {
-            UiNodeKind::Scene(call) => call.hash(compiled),
-            UiNodeKind::Rule(rule) => rule.hash(compiled),
+            UiNodeKind::Placement {
+                placement,
+                placed_as,
+            } => {
+                placement.hash_compiled(compiled);
+                placed_as.hash(compiled);
+            }
             UiNodeKind::TableOfParticles(table) => table.hash(compiled),
             UiNodeKind::InheritedInput(input) => input.hash(compiled),
-            UiNodeKind::Expression(expression) => expression.hash(compiled),
-            // Whole: a band's name and its default center and width recompile; the values its
-            // UiNode sets on their inputs are in neither.
-            UiNodeKind::AudioLevels(bands) => bands.hash(compiled),
             // The part it plays is only its slot's role in the interface.
             UiNodeKind::Output(OutputDeclaration {
                 id,
@@ -743,7 +941,7 @@ impl PlacedScene {
         }
     }
 
-    /// The particle scene `scene` as a pack (`UiNodeKind::pack`).
+    /// The particle scene `scene` as a pack (`PlacedAs::Pack`).
     pub fn pack(scene: SceneId) -> Self {
         Self {
             placed_as: PlacedAs::Pack,
@@ -997,7 +1195,7 @@ pub struct IntrinsicUiNodeEntry {
     pub id: String,
     /// What the menu shows: "Number", "Image Input", "Time Input".
     pub name: String,
-    pub kind: UiNodeKind,
+    pub kind: StoredKind,
     /// Whether the menu offers it. One it does not is still placed by its id,
     /// and opens where a project placed it.
     pub listed: bool,
@@ -1007,7 +1205,7 @@ pub struct IntrinsicUiNodeEntry {
 
 impl IntrinsicUiNodeEntry {
     /// Listed, with no metadata.
-    fn new(id: impl Into<String>, name: impl Into<String>, kind: UiNodeKind) -> Self {
+    fn new(id: impl Into<String>, name: impl Into<String>, kind: StoredKind) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
@@ -1042,7 +1240,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
             IntrinsicUiNodeEntry::new(
                 format!("value.{}", value_type.id()),
                 value_type.label(),
-                UiNodeKind::Value(ValueDeclaration {
+                StoredKind::Value(ValueDeclaration {
                     label: value_type.label().to_owned(),
                     slot_type: slot_type.clone(),
                     editing_spec: EditingSpec::default(),
@@ -1061,7 +1259,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         entries.push(IntrinsicUiNodeEntry::new(
             format!("input.{id}"),
             format!("{label} Input"),
-            UiNodeKind::Input(InputDeclaration {
+            StoredKind::Input(InputDeclaration {
                 id: SlotId::normalized_from(label),
                 label: label.to_owned(),
                 slot_type,
@@ -1078,7 +1276,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         entries.push(IntrinsicUiNodeEntry::new(
             format!("input.{}", role.slot_id()),
             inherited_input_name(&role),
-            UiNodeKind::InheritedInput(InheritedInputDeclaration { role }),
+            StoredKind::InheritedInput(InheritedInputDeclaration { role }),
         ));
     }
     let outputs = values
@@ -1090,7 +1288,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         entries.push(IntrinsicUiNodeEntry::new(
             format!("output.{id}"),
             format!("{label} Output"),
-            UiNodeKind::Output(OutputDeclaration {
+            StoredKind::Output(OutputDeclaration {
                 id: SlotId::normalized_from(label),
                 label: label.to_owned(),
                 slot_type,
@@ -1101,13 +1299,13 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
     entries.push(IntrinsicUiNodeEntry::new(
         "math.expression",
         "Math Expression",
-        UiNodeKind::Expression(ExpressionDeclaration::new("a + b", ValueType::Number)),
+        StoredKind::Expression(ExpressionDeclaration::new("a + b", ValueType::Number)),
     ));
     entries.push(
         IntrinsicUiNodeEntry::new(
             "audio.levels",
             "Audio Levels",
-            UiNodeKind::AudioLevels(AudioBands::default()),
+            StoredKind::AudioLevels(AudioBands::default()),
         )
         .with_metadata(EntryMetadata {
             keywords: ["bass", "kick", "beat", "volume", "loudness", "band", "frequency", "fft"]
@@ -1230,13 +1428,21 @@ pub(crate) fn value_encoding(leaf: &LeafType) -> Result<Encoding> {
 mod tests {
     use super::*;
 
+    /// The UiNode the menu's entry `id` places.
+    fn placed(id: &str) -> UiNodeKind {
+        let entry = intrinsic_ui_node_entry(id).unwrap();
+        (entry.kind.clone()).into_kind(NodeId::new(0, 1), &entry.name, BTreeMap::new())
+    }
+
     /// Each UiNode the menu offers has its pins, an id and a name of its
     /// own: a value type the graph format cannot declare is not offered.
     #[test]
     fn each_intrinsic_ui_node_entry_has_its_pins_and_an_id_and_a_name_of_its_own() {
         let entries = intrinsic_ui_node_entries();
         for entry in entries {
-            let interface = entry.kind.own_interface().unwrap();
+            let kind: UiNodeKind =
+                (entry.kind.clone()).into_kind(NodeId::new(0, 1), "", BTreeMap::new());
+            let interface = kind.own_interface().unwrap();
             assert!(interface.is_ok(), "{}", entry.name);
             assert_eq!(
                 intrinsic_ui_node_entry(&entry.id).map(|found| &found.kind),
@@ -1266,8 +1472,8 @@ mod tests {
     /// Input of, nor a Value an Input to make a Value of.
     #[test]
     fn each_conversion_goes_one_way() {
-        let value = &intrinsic_ui_node_entry("value.number").unwrap().kind;
-        let input = &intrinsic_ui_node_entry("input.number").unwrap().kind;
+        let value = placed("value.number");
+        let input = placed("input.number");
         assert!(value.to_local_value().is_none());
         assert!(input.to_input(&[]).is_none());
         assert!(value.to_input(&[]).is_some());
@@ -1279,12 +1485,7 @@ mod tests {
     #[test]
     fn a_value_and_an_input_s_default_are_an_input_no_wire_feeds() {
         let held = |id: &str| {
-            let interface = intrinsic_ui_node_entry(id)
-                .unwrap()
-                .kind
-                .own_interface()
-                .unwrap()
-                .unwrap();
+            let interface = placed(id).own_interface().unwrap().unwrap();
             interface.input(VALUE_INPUT).map(|slot| {
                 let has_default = slot.fields(Dimension::Two).default.is_some();
                 (slot.contract.feeding.takes_a_wire(), has_default)
@@ -1293,7 +1494,7 @@ mod tests {
         assert_eq!(held("value.number"), Some((false, true)));
         assert_eq!(held("input.number"), Some((false, true)));
         assert_eq!(held("input.image"), None);
-        let image = &intrinsic_ui_node_entry("input.image").unwrap().kind;
+        let image = placed("input.image");
         assert!(image.to_local_value().is_none());
     }
 }

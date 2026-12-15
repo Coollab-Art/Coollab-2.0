@@ -4,7 +4,7 @@
 //! read, never per frame.
 
 use compiler::particles::{Field, RuleDeclaration};
-use coollab_formats::UiNodeKind;
+use coollab_formats::{StoredKind, UiNodeKind};
 use scene_format::EntryMetadata;
 use slots::{
     Archetype, ArchetypePart, ElementRole, Form, GenericBound, Genericity, InputSlotContract,
@@ -491,29 +491,30 @@ pub fn scene_spots(interface: &Interface, metadata: &EntryMetadata) -> Vec<Entry
 /// Inputs, inherited inputs, Outputs and Values with the Inputs & Outputs, a
 /// particle scene's Tables of particles with the spawners, a Math Expression with the math;
 /// `None` for one placing a scene or a rule.
-pub fn intrinsic_ui_node_spot(kind: &UiNodeKind) -> Option<EntrySpot> {
+pub fn intrinsic_ui_node_spot(kind: &StoredKind) -> Option<EntrySpot> {
     let row = match kind {
-        UiNodeKind::Input(_) => IntrinsicRow::Inputs,
-        UiNodeKind::InheritedInput(_) => IntrinsicRow::InheritedInputs,
-        UiNodeKind::Output(_) => IntrinsicRow::Outputs,
-        UiNodeKind::Value(_) => IntrinsicRow::Values,
-        UiNodeKind::TableOfParticles(_) => {
+        StoredKind::Input(_) => IntrinsicRow::Inputs,
+        StoredKind::InheritedInput(_) => IntrinsicRow::InheritedInputs,
+        StoredKind::Output(_) => IntrinsicRow::Outputs,
+        StoredKind::Value(_) => IntrinsicRow::Values,
+        StoredKind::TableOfParticles(_) => {
             return Some(EntrySpot {
                 main_tab: MainTab::Particles,
                 secondary_tab: None,
                 place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::Spawn)),
             });
         }
-        UiNodeKind::Expression(_) | UiNodeKind::AudioLevels(_) => {
+        StoredKind::Expression(_) | StoredKind::AudioLevels(_) => {
             return Some(EntrySpot {
                 main_tab: MainTab::Math,
                 secondary_tab: None,
                 place: SpotPlace::Flat,
             });
         }
-        UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => return None,
+        StoredKind::Scene(_) | StoredKind::Rule(_) => return None,
     };
-    let interface = kind.own_interface()?.ok()?;
+    let intrinsic: UiNodeKind = kind.intrinsic()?;
+    let interface = intrinsic.own_interface()?.ok()?;
     // Its one pin: an Output's input, any other's output.
     let pin_type = (interface.outputs.first())
         .map(|output| output.contract.slot_type())

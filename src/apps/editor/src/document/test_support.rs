@@ -762,8 +762,8 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
 }
 
 /// A UiNode running the document's copy of `name`, as a command would place.
-pub fn scene_kind(document: &mut Document, name: &str) -> UiNodeKind {
-    UiNodeKind::Scene(PlacedScene::new(copy(document, name)))
+pub fn scene_kind(document: &mut Document, name: &str) -> StoredKind {
+    StoredKind::Scene(PlacedScene::new(copy(document, name)))
 }
 
 /// Every fixture below is an ISF, and an ISF names its output "image".

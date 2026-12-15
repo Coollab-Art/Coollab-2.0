@@ -48,7 +48,7 @@ impl GraphTemplate {
 
     /// The UiNodes it makes, one per part of its archetype, in the order of
     /// its parts: an Input per input part, an Output per output part.
-    pub fn ui_nodes(self) -> Vec<UiNodeKind> {
+    pub fn ui_nodes<A>(self) -> Vec<UiNodeKind<A>> {
         let parts = self.archetype().parts();
         let ids = SlotId::normalized_distinct(parts.iter().map(|part| template_label(*part)), &[]);
         (parts.iter().copied().zip(ids))
@@ -113,9 +113,10 @@ mod tests {
     #[test]
     fn a_template_makes_a_graph_of_its_archetype() {
         for template in GraphTemplate::iter() {
-            let ui_nodes = template.ui_nodes();
+            let ui_nodes: Vec<UiNodeKind> = template.ui_nodes();
             assert!(ui_nodes.iter().all(UiNodeKind::is_locked));
-            let ui_graph = UiGraph::of_kinds(SceneId::from_raw(1), ui_nodes);
+            let stored = ui_nodes.iter().map(UiNodeKind::to_stored).collect();
+            let ui_graph = UiGraph::of_kinds(SceneId::from_raw(1), stored);
             let interface = graph_interface(&ui_graph, &Scenes::new()).unwrap();
             let archetype = interface.signature().archetype();
             assert_eq!(
@@ -131,7 +132,7 @@ mod tests {
     /// of it plays none.
     #[test]
     fn a_locked_input_converts_to_no_value_and_its_copy_is_unlocked() {
-        let ui_nodes = GraphTemplate::ImageTransition.ui_nodes();
+        let ui_nodes: Vec<UiNodeKind> = GraphTemplate::ImageTransition.ui_nodes();
         let progress = (ui_nodes.iter())
             .find(|kind| kind.archetype_part() == Some(ArchetypePart::TransitionProgress))
             .unwrap();

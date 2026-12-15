@@ -10,7 +10,7 @@ use crate::test_definition::Authored;
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    DrawnBy, GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, PlacedScene, UiNodeKind,
+    DrawnBy, GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, PlacedScene, StoredKind,
 };
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 use slots::{SlotId, SlotType, ValueType};
@@ -25,13 +25,13 @@ pub fn test() -> Result<Project> {
     let eased_wave = UiGraph::new(
         SHOWN,
         vec![
-            ui_node("x", UiNodeKind::Input(number_input("x")?)),
-            ui_node("sine", UiNodeKind::Scene(PlacedScene::new(SINE))),
+            ui_node("x", StoredKind::Input(number_input("x")?)),
+            ui_node("sine", StoredKind::Scene(PlacedScene::new(SINE))),
             ui_node(
                 "smoothstep",
-                UiNodeKind::Scene(PlacedScene::new(SMOOTHSTEP)),
+                StoredKind::Scene(PlacedScene::new(SMOOTHSTEP)),
             ),
-            ui_node("y", UiNodeKind::Output(number_output()?)),
+            ui_node("y", StoredKind::Output(number_output()?)),
         ],
         vec![
             wire(0, GRAPH_UI_NODE_PIN, 1, "x")?,
@@ -49,8 +49,8 @@ pub fn test() -> Result<Project> {
     let graph = UiGraph::new(
         ROOT,
         vec![
-            ui_node("eased wave", UiNodeKind::Scene(PlacedScene::new(SHOWN))),
-            ui_node("plot", UiNodeKind::Scene(PlacedScene::new(DRAWING))),
+            ui_node("eased wave", StoredKind::Scene(PlacedScene::new(SHOWN))),
+            ui_node("plot", StoredKind::Scene(PlacedScene::new(DRAWING))),
         ],
         vec![wire(0, "y", 1, DRAWN_FUNCTION_INPUT)?],
     );

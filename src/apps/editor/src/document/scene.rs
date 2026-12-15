@@ -101,7 +101,7 @@ pub fn graph_scene_edits(
         metadata: EntryMetadata::default(),
     }];
     let (mut inputs, mut outputs) = (0.0, 0.0);
-    for kind in template.ui_nodes() {
+    for kind in template.ui_nodes::<()>() {
         let (row, x) = match kind {
             UiNodeKind::Output(_) => (&mut outputs, COLUMN_X),
             _ => (&mut inputs, -COLUMN_X),
@@ -111,7 +111,7 @@ pub fn graph_scene_edits(
         edits.push(Edit::AddNode {
             id: node_ids.mint(),
             scene: id,
-            kind,
+            kind: kind.to_stored(),
             pos,
         });
     }

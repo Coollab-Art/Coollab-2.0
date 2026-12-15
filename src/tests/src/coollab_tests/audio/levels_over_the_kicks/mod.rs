@@ -6,7 +6,7 @@ use crate::Result;
 use crate::coollab_tests::{Project, add_shipped_brick, image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{AudioBands, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
+use coollab_formats::{AudioBands, GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
 use scene_format::{SceneId, Scenes};
 use utils::OptionExt;
 
@@ -24,8 +24,8 @@ pub fn test() -> Result<Project> {
         graph: UiGraph::new(
             ROOT,
             vec![
-                ui_node("levels", UiNodeKind::AudioLevels(bands)),
-                ui_node("disk", UiNodeKind::Scene(PlacedScene::new(DISK))),
+                ui_node("levels", StoredKind::AudioLevels(bands)),
+                ui_node("disk", StoredKind::Scene(PlacedScene::new(DISK))),
                 image_output_node()?,
             ],
             vec![

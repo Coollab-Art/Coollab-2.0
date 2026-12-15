@@ -16,6 +16,7 @@ use crate::{
     PlugEnd, PlugTo, ReadPoint, Refusal, ResolvedValueConversion, Role, Side, Signature, SlotId,
     SlotType, ValueType, plug,
 };
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, user_error};
 
@@ -394,7 +395,7 @@ impl UsersWires {
 pub struct PassableScene<'a> {
     pub interface: &'a Interface,
     /// Its UiNode's, naming it where a reader refuses it.
-    pub label: &'a str,
+    pub label: Cow<'a, str>,
     pub users_wires: &'a UsersWires,
 }
 
@@ -419,7 +420,7 @@ impl PassableScene<'_> {
             ReadAs::Value => Ok(None),
             ReadAs::Function(function) => Ok(Some(*function)),
             ReadAs::Blocked(blocked) => Err(Refusal::NotPassedAs {
-                scene_label: self.label.to_owned(),
+                scene_label: self.label.clone().into_owned(),
                 blocked,
             }),
         })

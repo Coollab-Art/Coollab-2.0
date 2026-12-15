@@ -14,20 +14,24 @@ use super::{
 };
 use crate::default_function::places_a_function;
 use crate::ui_graph::NodeId;
-use crate::{PlacedAs, PlacedScene, UiNodeKind};
+use crate::{CompileTimeValues, PlacedAs, PlacedScene, UiNodeKind};
 use scene_format::{Scene, SceneId, Scenes};
 use slots::{
     DefaultFunction, Dimension, InputSlot, Interface, LibraryEntryId, PassableScene, SlotId,
     SlotPath, TableRows, UsersWires,
 };
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
 use utils::{Error, Result, ResultExt, internal_error, user_error};
 
 /// What [`plan_owned_nodes`] reads of a graph: the editor's document, or a [`UiGraph`].
 pub trait OwnedNodesView {
+    /// The values its placements set on their inputs.
+    type Values;
+
     /// Its UiNodes.
-    fn ui_nodes(&self) -> Vec<UiNodeView<'_>>;
+    fn ui_nodes(&self) -> Vec<UiNodeView<'_, Self::Values>>;
 
     /// The UiNode wired into the input `input` of `node`, hidden wires included.
     fn wired_into(&self, node: NodeId, input: &SlotId) -> Option<NodeId>;
@@ -44,12 +48,18 @@ pub trait OwnedNodesView {
 }
 
 /// What [`plan_owned_nodes`] reads of a UiNode.
-pub struct UiNodeView<'a> {
+pub struct UiNodeView<'a, A> {
     pub id: NodeId,
-    pub kind: &'a UiNodeKind,
+    pub kind: &'a UiNodeKind<A>,
     pub owner: Option<&'a Owner>,
     pub enabled: bool,
-    pub values_set_by_owner: &'a BTreeMap<SlotId, serde_json::Value>,
+}
+
+impl<A> UiNodeView<'_, A> {
+    /// The value its owner's default function sets on its input `input`, if any.
+    fn value_set_by_owner(&self, input: &SlotId) -> Option<&serde_json::Value> {
+        (self.kind.placement()).and_then(|(placement, _)| placement.values_set_by_owner.get(input))
+    }
 }
 
 /// The renderer a particle scene placing none of its own draws its particles with: the scene
@@ -130,7 +140,7 @@ pub fn plan_owned_nodes(
     plan.errors.extend(bridge_errors);
     let has_renderer = places_a_renderer(graph, scenes);
     let implicit_id = implicit.map(|implicit| implicit_renderer_id(implicit.particle_scene));
-    let is_orphan = |node: &UiNodeView| {
+    let is_orphan = |node: &UiNodeView<_>| {
         let Some(owner) = node.owner else {
             return false;
         };
@@ -212,7 +222,7 @@ pub fn plan_owned_nodes(
         let routed_input = (bridge_steps.get(&node.id)).map(|step| &step.routed_input);
         let is_fed = |input: &SlotId| {
             routed_input == Some(input)
-                || node.values_set_by_owner.contains_key(input)
+                || node.value_set_by_owner(input).is_some()
                 || graph.is_function_argument(node.id, input)
                 || (graph.wired_into(node.id, input)).is_some_and(|from| !removed.contains(&from))
         };
@@ -246,7 +256,7 @@ pub fn plan_owned_nodes(
             if graph.holds_table(node.id, &slot) {
                 continue;
             }
-            let set = node.values_set_by_owner.get(&input.contract.id);
+            let set = node.value_set_by_owner(&input.contract.id);
             if let Some(table) = placed_table(input, set).with_context(|| at(node.id))? {
                 plan.tables.push((node.id, slot, table));
             }
@@ -330,13 +340,17 @@ pub fn places_a_renderer(graph: &impl OwnedNodesView, scenes: &Scenes) -> bool {
 
 /// Whether `node` of `graph` is a renderer drawing the particles of the scene holding it: one
 /// enabled, placing a scene with a Table of particles nothing is wired into.
-fn is_renderer(graph: &impl OwnedNodesView, node: &UiNodeView, scenes: &Scenes) -> bool {
-    let Some(placed) = node.kind.as_placed_scene() else {
+fn is_renderer<G: OwnedNodesView>(
+    graph: &G,
+    node: &UiNodeView<G::Values>,
+    scenes: &Scenes,
+) -> bool {
+    let (Some(scene), Some((_, placed_as))) = (node.kind.scene(), node.kind.placement()) else {
         return false;
     };
-    let table = (scenes.interface(placed.scene)).and_then(|it| it.rendered_table_input());
+    let table = (scenes.interface(scene)).and_then(|it| it.rendered_table_input());
     node.enabled
-        && placed.placed_as == PlacedAs::Scene
+        && placed_as == PlacedAs::Scene
         && table.is_some_and(|table| graph.wired_into(node.id, &table.contract.id).is_none())
 }
 
@@ -516,7 +530,7 @@ fn defaults_of(
 fn arguments_passed_by(slot: &InputSlot, name: &str, interface: &Interface) -> Result<Vec<SlotId>> {
     let passable = PassableScene {
         interface,
-        label: name,
+        label: name.into(),
         users_wires: &UsersWires::default(),
     };
     Ok(match passable.read_by(&slot.contract)? {
@@ -563,17 +577,15 @@ pub fn place_owned_defaults(
     if let Some((node, error)) = errors.into_iter().next() {
         let label = (ui_graph.nodes.iter())
             .find(|ui_node| ui_node.id == node)
-            .map_or("?", |ui_node| ui_node.instance_label.as_str());
+            .map_or(Cow::Borrowed("?"), UiNode::label);
         return Err(error.context(format!("the node '{label}'")));
     }
     remove_nodes(ui_graph, &removed);
     for owned in placed {
-        let mut ui_node = UiNode::new(
-            owned.id,
-            owned.name,
-            UiNodeKind::Scene(PlacedScene::new(owned.scene)),
-        );
-        ui_node.values_set_by_owner = owned.values_set_by_owner;
+        let mut ui_node = UiNode::new(owned.id, owned.name, PlacedScene::new(owned.scene).into());
+        if let Some(placement) = ui_node.placement_mut() {
+            placement.values_set_by_owner = owned.values_set_by_owner;
+        }
         let wire = match (owned.owner.fed(), owned.output) {
             (Some((owner, input)), Some(output)) => Some((owner, input.clone(), output)),
             _ => None,
@@ -597,14 +609,15 @@ pub fn place_owned_defaults(
 }
 
 impl OwnedNodesView for UiGraph {
-    fn ui_nodes(&self) -> Vec<UiNodeView<'_>> {
+    type Values = CompileTimeValues;
+
+    fn ui_nodes(&self) -> Vec<UiNodeView<'_, CompileTimeValues>> {
         (self.nodes.iter())
             .map(|node| UiNodeView {
                 id: node.id,
                 kind: &node.kind,
                 owner: node.owner.as_ref(),
                 enabled: node.enabled,
-                values_set_by_owner: &node.values_set_by_owner,
             })
             .collect()
     }

@@ -8,7 +8,7 @@ use crate::ui_graph::{
     node_at, upstream_of,
 };
 use crate::ui_node_kind::graph_ui_node_pin_id;
-use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
+use crate::{OutputDeclaration, PlacedAs, ShownValueType, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::ValueFunctionType;
@@ -93,7 +93,7 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
             let label = ui_graph
                 .nodes
                 .get(index.0)
-                .map_or("?", |node| &node.instance_label);
+                .map_or(Cow::Borrowed("?"), |node| node.label());
             format!("the node '{label}'")
         })?;
         outputs.push(slot);
@@ -203,7 +203,7 @@ fn argument_use_of(
             let reader = node_at(ui_graph, wire.to)?;
             let read_as_data = || {
                 ArgumentUse::Refused(NotAnArgument::ReadAsData {
-                    by: Some(reader.instance_label.clone()),
+                    by: Some(reader.label().into_owned()),
                 })
             };
             if let UiNodeKind::Output(_) = reader.kind {
@@ -440,10 +440,15 @@ fn wired_into_output(
         let node = ui_graph.nodes.get(upstream.0)?;
         let types = match &node.kind {
             // No output: nothing is wired from them.
-            UiNodeKind::Output(_) | UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => {
+            UiNodeKind::Output(_)
+            | UiNodeKind::Placement {
+                placed_as: PlacedAs::Rule,
+                ..
+            }
+            | UiNodeKind::TableOfParticles(_) => {
                 continue;
             }
-            UiNodeKind::Scene(_) | UiNodeKind::Expression(_) | UiNodeKind::AudioLevels(_) => {
+            UiNodeKind::Placement { placement, .. } => {
                 let interface = interface_of(&node.kind, scenes).ok()?;
                 let binding = interface
                     .binding(None, |input| {
@@ -464,7 +469,7 @@ fn wired_into_output(
                         let contract = &output.contract;
                         // A UiNode at a resolution scale of its own stores the images its code
                         // computes (`output_stored_at`).
-                        let stored = !node.quality.resolution_scale.is_one()
+                        let stored = !placement.quality.resolution_scale.is_one()
                             && (slot_type.as_leaf())
                                 .is_some_and(|leaf| is_stored_at_a_resolution_scale(leaf.form()));
                         let carrier = if stored {
@@ -609,10 +614,10 @@ pub(crate) fn inherited_roles(
         if let UiNodeKind::InheritedInput(input) = &node.kind {
             add(input.role.clone());
         }
-        let Some(scene) = node.kind.scene() else {
+        let (Some(scene), Some(placement)) = (node.kind.scene(), node.placement()) else {
             continue;
         };
-        for role in node.update_rate.clock_roles() {
+        for role in placement.update_rate.clock_roles() {
             add(InheritedRole::Clock(role));
         }
         let Some(interface) = scenes.interface(scene) else {

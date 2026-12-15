@@ -16,8 +16,8 @@ pub use set_band_span::SetBandSpan;
 
 use super::graph::{available_node, edit_kind};
 use crate::command::{Availability, CommandContext};
-use crate::document::{NodeId, UiNodeKind};
-use coollab_formats::{AudioBand, AudioBands, BandId};
+use crate::document::NodeId;
+use coollab_formats::{AudioBand, AudioBands, BandId, InlineScene};
 use utils::{Result, internal_error};
 
 /// The bands of the Audio Levels UiNode `node`; unavailable for a UiNode gone or of another kind.
@@ -26,7 +26,7 @@ fn available_bands<'a>(
     node: NodeId,
 ) -> std::result::Result<&'a AudioBands, Availability> {
     let (id, kind) = available_node(ctx, Some(node))?;
-    let UiNodeKind::AudioLevels(bands) = kind else {
+    let Some(InlineScene::AudioLevels(bands)) = kind.inline() else {
         return Err(Availability::unavailable(format!(
             "node {id} is no Audio Levels node"
         )));
@@ -66,7 +66,7 @@ fn edit_bands(
     edit: impl FnOnce(&AudioBands) -> Result<AudioBands>,
 ) -> Result<()> {
     edit_kind(ctx, node, what, |kind| {
-        let UiNodeKind::AudioLevels(bands) = kind else {
+        let Some(InlineScene::AudioLevels(bands)) = kind.inline_mut() else {
             return Err(internal_error!(
                 "{what} of node {node}, which is no Audio Levels node"
             ));

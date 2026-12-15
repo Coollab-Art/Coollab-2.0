@@ -14,7 +14,7 @@ use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, PlacedScene, UiNodeKind,
+    GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, PlacedScene, StoredKind,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -32,14 +32,14 @@ pub fn test() -> Result<Project> {
     let child = UiGraph::new(
         CHILD,
         vec![
-            ui_node("time", UiNodeKind::InheritedInput(time)),
+            ui_node("time", StoredKind::InheritedInput(time)),
             ui_node(
                 "moving disc",
-                UiNodeKind::Scene(PlacedScene::new(MOVING_DISC)),
+                StoredKind::Scene(PlacedScene::new(MOVING_DISC)),
             ),
             ui_node(
                 "child image",
-                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+                StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
         vec![
@@ -50,10 +50,10 @@ pub fn test() -> Result<Project> {
     let root = UiGraph::new(
         ROOT,
         vec![
-            ui_node("child", UiNodeKind::Scene(PlacedScene::new(CHILD))),
+            ui_node("child", StoredKind::Scene(PlacedScene::new(CHILD))),
             ui_node(
                 "image",
-                UiNodeKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
+                StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
             ),
         ],
         vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],

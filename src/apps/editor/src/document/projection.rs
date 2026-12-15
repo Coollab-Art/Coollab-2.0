@@ -551,12 +551,12 @@ impl Document {
                             let payload = &shown.payload;
                             let slot_values_and_split_pins = format!(
                                 "{:?} {:?} {:?} {} {:?} {:?}",
-                                payload.slot_values,
+                                payload.slot_values(),
                                 payload.split_pins,
                                 payload.binding(),
                                 payload.enabled,
                                 payload.filter,
-                                payload.quality
+                                payload.quality()
                             );
                             let has_interface = payload.interface().is_some();
                             (
@@ -749,7 +749,7 @@ impl NodeChange {
 /// it places it as (a pack's pins are a rule's). Else its own interface
 /// (`UiNodeKind::own_interface`), `None` for a kind whose pins cannot be drawn.
 fn pins_of(kind: &UiNodeKind) -> (Option<(SceneId, PlacedAs)>, Option<Interface>) {
-    let placed = (kind.as_placed_scene()).map(|call| (call.scene, call.placed_as));
+    let placed = (kind.placement()).map(|(placement, placed_as)| (placement.scene_id(), placed_as));
     (placed, kind.own_interface().and_then(Result::ok))
 }
 
@@ -773,84 +773,86 @@ impl GraphSource {
         let split_pins = node.split_pins()?;
         let tables = node.take_tables()?;
         let none_held = BTreeMap::new();
-        let held = (self.graph.node(id)).map_or(&none_held, |existing| &existing.payload.tables);
+        let held = (self.graph.node(id)).map_or(&none_held, |existing| existing.payload.tables());
         let changed_tables = (tables.keys().chain(held.keys()))
             .filter(|slot| tables.get(*slot) != held.get(*slot))
             .cloned()
             .collect::<BTreeSet<_>>();
+        let pos = node.pos;
+        let authored = AuthoredUiNode {
+            kind: node.kind,
+            slot_values: node.slot_values,
+            split_pins,
+            tables,
+            enabled: node.enabled,
+            filter: node.filter,
+            quality: node.quality,
+            owner: node.owner,
+            values_set_by_owner: node.values_set_by_owner,
+        };
         Ok(match self.graph.node_mut(id) {
             Some(existing) => {
-                let pins_changed = pins_of(&existing.payload.kind) != pins_of(&node.kind);
-                let compiled_changed =
-                    existing.payload.kind.compile_hash() != node.kind.compile_hash();
+                // Its label is derived from the entries, read again when its pins are.
+                let label = existing.payload.label(id).into_owned();
+                let ((kind, own_values), (split_pins, enabled, filter, owner)) =
+                    authored.into_kind(id, label);
+                let slot_values = match kind.placement() {
+                    Some((placement, _)) => &placement.values.slot_values,
+                    None => &own_values,
+                };
+                let pins_changed = pins_of(&existing.payload.kind) != pins_of(&kind);
+                // A placement's quality and the values its owner sets on it are compiled too.
+                let compiled_changed = existing.payload.kind.compile_hash() != kind.compile_hash();
                 let interface_changed = existing
                     .payload
                     .kind
                     .interface_only_hash(existing.payload.slot_value(own_value_input()))
-                    != node
-                        .kind
-                        .interface_only_hash(node.slot_values.get(&own_value_input()));
+                    != kind.interface_only_hash(own_values.get(&own_value_input()));
                 // What its compile-time inputs take is compiled: read through
                 // the pins it has now, which change only with `Pins`.
                 let compile_time_changed = existing.payload.compile_time_values()
-                    != existing.payload.compile_time_values_of(&node.slot_values);
+                    != existing.payload.compile_time_values_of(slot_values);
                 let change = match (
                     pins_changed || existing.payload.split_pins != split_pins,
                     compiled_changed
                         || interface_changed
                         || compile_time_changed
-                        || existing.payload.enabled != node.enabled
-                        || existing.payload.filter != node.filter
-                        || existing.payload.quality != node.quality
-                        || existing.payload.owner != node.owner
-                        || existing.payload.values_set_by_owner != node.values_set_by_owner,
+                        || existing.payload.enabled != enabled
+                        || existing.payload.filter != filter
+                        || existing.payload.owner != owner,
                 ) {
                     (true, _) => NodeChange::Pins,
                     (false, true) => NodeChange::Graph,
                     // A table it holds is read by its version, as a value is.
                     (false, false)
-                        if existing.payload.kind != node.kind
-                            || existing.payload.slot_values != node.slot_values
+                        if existing.payload.kind != kind
+                            || existing.payload.own_values != own_values
                             || !changed_tables.is_empty() =>
                     {
                         NodeChange::Values
                     }
                     (false, false) => NodeChange::Layout,
                 };
-                existing.payload.kind = node.kind;
+                existing.payload.kind = kind;
+                existing.payload.own_values = own_values;
                 existing.payload.split_pins = split_pins;
-                existing.payload.slot_values = node.slot_values;
-                existing.payload.tables = tables;
-                existing.payload.enabled = node.enabled;
-                existing.payload.filter = node.filter;
-                existing.payload.quality = node.quality;
-                existing.payload.owner = node.owner;
-                existing.payload.values_set_by_owner = node.values_set_by_owner;
+                existing.payload.enabled = enabled;
+                existing.payload.filter = filter;
+                existing.payload.owner = owner;
                 if pins_changed {
                     existing
                         .payload
                         .refresh_from_entries(entries, id, placed_in);
                 }
-                if existing.pos != node.pos {
-                    self.graph.set_pos(id, node.pos);
+                if existing.pos != pos {
+                    self.graph.set_pos(id, pos);
                 }
                 (change, changed_tables)
             }
             None => {
-                let authored = AuthoredUiNode {
-                    kind: node.kind,
-                    slot_values: node.slot_values,
-                    split_pins,
-                    tables,
-                    enabled: node.enabled,
-                    filter: node.filter,
-                    quality: node.quality,
-                    owner: node.owner,
-                    values_set_by_owner: node.values_set_by_owner,
-                };
                 let payload = UiNode::new(entries, authored, id, placed_in);
                 self.graph
-                    .add_node(id, payload, node.pos)
+                    .add_node(id, payload, pos)
                     .map_err(|IdInUse(id)| internal_error!("node {id} was projected twice"))?;
                 (NodeChange::Pins, changed_tables)
             }

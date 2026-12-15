@@ -19,8 +19,9 @@ use crate::run_tests::CheckRun;
 use crate::test_definition::Authored;
 use compiler::BakeSetting;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind, shipped_modules};
+use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, shipped_modules};
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
+use utils::OptionExt;
 
 const HEAVY: SceneId = SceneId::from_raw(1);
 const AVERAGED: SceneId = SceneId::from_raw(2);
@@ -92,13 +93,17 @@ fn project(iterations: u32, side: u32, bake: BakeSetting) -> Result<Project> {
 
 /// [`project`] of the Brick `function`.
 fn project_of(function: String, side: u32, bake: BakeSetting) -> Result<Project> {
-    let mut heavy = ui_node("heavy", UiNodeKind::Scene(PlacedScene::new(HEAVY)));
-    heavy.quality.bake_setting = bake;
+    let mut heavy = ui_node("heavy", StoredKind::Scene(PlacedScene::new(HEAVY)));
+    (heavy
+        .placement_mut()
+        .internal_context("the heavy function places no scene")?
+        .quality)
+        .bake_setting = bake;
     let graph = UiGraph::new(
         SceneId::from_raw(0),
         vec![
             heavy,
-            ui_node("averaged", UiNodeKind::Scene(PlacedScene::new(AVERAGED))),
+            ui_node("averaged", StoredKind::Scene(PlacedScene::new(AVERAGED))),
             image_output_node()?,
         ],
         vec![

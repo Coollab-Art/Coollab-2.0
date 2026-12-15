@@ -68,8 +68,9 @@ pub fn turn_off_in(graph: &mut UiGraph, turn_off: &TurnOff) {
     };
     match turn_off {
         TurnOff::Drive { role, .. } => {
-            node.compile_time_values
-                .insert(drive_toggle_id(*role), Value::Bool(BoolValue(false)));
+            if let Some(placement) = node.placement_mut() {
+                (placement.values).insert(drive_toggle_id(*role), Value::Bool(BoolValue(false)));
+            }
         }
         TurnOff::Disable(_) => node.enabled = false,
     }
@@ -261,7 +262,7 @@ mod tests {
     use super::*;
     use crate::ParticleSceneSettings;
     use crate::ui_graph::tests::{PACK, particle_rule, with_pack};
-    use crate::{ParticleRules, ParticleScenes, RuleCall, RuleId, TableUse, UiNodeKind};
+    use crate::{ParticleRules, ParticleScenes, RuleCall, RuleId, StoredKind, TableUse};
     use compiler::particles::Dimension;
     use compiler::particles::ParticleShape;
     use scene_format::SceneId;
@@ -351,16 +352,16 @@ fn init() -> f32 { return 3.4028235e38; }
         .collect()
     }
 
-    fn rule(entry: RuleId) -> UiNodeKind {
-        UiNodeKind::Rule(RuleCall { entry })
+    fn rule(entry: RuleId) -> StoredKind {
+        StoredKind::Rule(RuleCall { entry })
     }
 
-    fn population() -> UiNodeKind {
+    fn population() -> StoredKind {
         TableUse::Population.kind()
     }
 
     /// A UiNode of each of `kinds`, the n-th of id n.
-    fn graph(kinds: Vec<UiNodeKind>) -> UiGraph {
+    fn graph(kinds: Vec<StoredKind>) -> UiGraph {
         UiGraph::of_kinds(SceneId::from_raw(10), kinds)
     }
 
@@ -441,7 +442,7 @@ fn init() -> f32 { return 3.4028235e38; }
         let mut ui_graph = graph(vec![rule(SPRAY), rule(SPHERE)]);
         turn_off_in(&mut ui_graph, &drive_off(1, ElementRole::Position));
         assert_eq!(resolve(&ui_graph, &[2]), []);
-        ui_graph.nodes[0].compile_time_values.clear();
+        ui_graph.nodes[0].placement_mut().unwrap().values.clear();
         assert_eq!(
             resolve(&ui_graph, &[1]),
             [drive_off(2, ElementRole::Position)]
@@ -492,7 +493,7 @@ fn init() -> f32 { return 3.4028235e38; }
         let (scenes, packs) = with_pack(Scenes::new(), &rules(), vec![rule(SPRAY), rule(CLICK)]);
         let resolve =
             |ui_graph: &UiGraph, winners: &[u64]| resolve_in(ui_graph, &scenes, &packs, winners);
-        let packed = || UiNodeKind::pack(PACK);
+        let packed = || StoredKind::pack(PACK);
         assert_eq!(resolve(&graph(vec![packed()]), &[1]), []);
         assert_eq!(
             resolve(&graph(vec![packed(), rule(SPHERE)]), &[2]),

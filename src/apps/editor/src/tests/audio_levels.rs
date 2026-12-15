@@ -10,7 +10,7 @@ use crate::command::commands::graph::{Connect, Duplicate, SetSlotValue};
 use crate::command::commands::{controllers, virtual_controller};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::{
-    MappingId, NodeId, UiNodeKind, ValueAddress, input_id, output_id, output_ui_node_pin,
+    MappingId, NodeId, StoredKind, ValueAddress, input_id, output_id, output_ui_node_pin,
 };
 use crate::inspector::{ADD_BAND_LABEL, REMOVE_BAND_LABEL, SPECTRUM_LABEL};
 use crate::test_harness::TestEditor;
@@ -417,7 +417,13 @@ fn output_pin(band: BandId) -> String {
 }
 
 fn band_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
-    let UiNodeKind::AudioLevels(bands) = editor.document().node(node).unwrap().payload.kind()
+    let StoredKind::AudioLevels(bands) = editor
+        .document()
+        .node(node)
+        .unwrap()
+        .payload
+        .kind()
+        .to_stored()
     else {
         panic!("node {node} is no Audio Levels node");
     };
@@ -505,7 +511,13 @@ fn number_set(editor: &TestEditor, node: NodeId, slot: &str) -> f64 {
 }
 
 fn bands_of(editor: &TestEditor, node: NodeId) -> Vec<BandId> {
-    let UiNodeKind::AudioLevels(bands) = editor.document().node(node).unwrap().payload.kind()
+    let StoredKind::AudioLevels(bands) = editor
+        .document()
+        .node(node)
+        .unwrap()
+        .payload
+        .kind()
+        .to_stored()
     else {
         panic!("node {node} is no Audio Levels node");
     };

@@ -7,23 +7,21 @@ use crate::ui_graph::NodeId;
 use crate::ui_node_kind::{function_of_a_position_2d_accepts, graph_ui_node_pin_id};
 use crate::{
     AuthoredSceneKind, DEFAULT_FUNCTION_INPUT, GRAPH_UI_NODE_PIN, InputDeclaration,
-    OutputDeclaration, UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
+    OutputDeclaration, PlacedAs, Placement, UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirConstant, HirStored, ValueFunctionType};
+use compiler::ir::{HirStored, ValueFunctionType};
 use compiler::particles::{carried_shape, shape_member_contract};
 use compiler::pin::{
-    InputPinGroup, IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
-    baked_data_type,
+    IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction, baked_data_type,
 };
 use compiler::{BoundFunction, BoundSlots, OutputsAs};
 use runtime::AuthoredId;
+use runtime::EntryDeclaration;
 use runtime::operations::prelude::{DataType, DtyImageSize};
-use runtime::{EntryDeclaration, UiNodePath};
 use scene_format::{
-    ImplicitInput, PlacementWiring, Scene, Scenes, Target, Wire, binding_of, connect_and_plug,
-    converted_producer, outputs_stored_at, plug_render_size, scaled_render_size,
-    unwired_image_data, wired_slot_type,
+    Arrivals, ImplicitInput, PlacingIn, Scene, Scenes, Target, Wire, binding_of,
+    converted_producer, scaled_render_size, unwired_image_data, wired_slot_type,
 };
 use slots::{
     Arriving, Binding, BoundTypes, Dimension, InputSlot, InputSlotContract, Interface, LiftedAlpha,
@@ -204,15 +202,9 @@ impl<'a> SceneLowering<'a> {
     /// The scene `ui_node` places: its project's, or the one a Math Expression or Audio Levels
     /// makes. An error for a UiNode placing none.
     pub(super) fn scene_placed_by(&self, ui_node: &UiNode) -> Result<Cow<'a, Scene>> {
-        match &ui_node.kind {
-            UiNodeKind::Scene(placed) => Ok(Cow::Borrowed(self.scenes.get(placed.scene)?)),
-            UiNodeKind::Expression(expression) => Ok(Cow::Owned(expression.scene()?)),
-            UiNodeKind::AudioLevels(bands) => Ok(Cow::Owned(bands.scene()?)),
-            _ => Err(internal_error!(
-                "'{}' places no scene",
-                ui_node.instance_label
-            )),
-        }
+        let placement = (ui_node.placement())
+            .with_internal_context(|| format!("'{}' places no scene", ui_node.label()))?;
+        placement.scene(self.scenes)
     }
 
     /// The interface of the UiNode at `index`, read to know what it reads of a wire into it;
@@ -239,9 +231,16 @@ impl<'a> SceneLowering<'a> {
         }
         let ui_node = self.ui_node(index)?;
         let (placed, warnings) = match &ui_node.kind {
-            UiNodeKind::Scene(_) | UiNodeKind::Expression(_) | UiNodeKind::AudioLevels(_) => {
-                self.place_scene(graph, index, None, inherited)?
+            // A particle scene lowers them itself (`particles/lowering.rs`).
+            UiNodeKind::Placement {
+                placed_as: PlacedAs::Rule,
+                ..
             }
+            | UiNodeKind::TableOfParticles(_) => {
+                return Err(user_error!("it belongs in a particle scene only")
+                    .fix("delete it, or move it into a particle scene"));
+            }
+            UiNodeKind::Placement { .. } => self.place_scene(graph, index, None, inherited)?,
             UiNodeKind::Input(input) => {
                 let (producer, warnings) = match &self.inputs {
                     InputsFrom::Parameters(parameters) => {
@@ -280,11 +279,6 @@ impl<'a> SceneLowering<'a> {
             UiNodeKind::Output(output) => {
                 let (outputs, warnings) = self.place_output(graph, index, output)?;
                 (Placed::outputs(outputs), warnings)
-            }
-            // A particle scene lowers them itself (`particles/lowering.rs`).
-            UiNodeKind::Rule(_) | UiNodeKind::TableOfParticles(_) => {
-                return Err(user_error!("it belongs in a particle scene only")
-                    .fix("delete it, or move it into a particle scene"));
             }
         };
         self.producers.insert(index, placed);
@@ -476,6 +470,8 @@ impl<'a> SceneLowering<'a> {
         inherited: Option<&Inherited>,
     ) -> Result<(Placed, Vec<Error>)> {
         let ui_node = self.ui_node(index)?;
+        let placement =
+            (ui_node.placement()).internal_context("placing a node placing no scene")?;
         let scene = self.scene_placed_by(ui_node)?;
         let scene = scene.as_ref();
         let interface = scene.interface().ready_or_error()?;
@@ -496,7 +492,7 @@ impl<'a> SceneLowering<'a> {
         wired.extend(wired_by_owned);
         if let Some(particles) = &particles {
             let unset = |id: &SlotId| {
-                !ui_node.values_set_by_owner.contains_key(id)
+                !placement.values_set_by_owner.contains_key(id)
                     && !wired.contains_key(&SlotPath::of_slot(id.clone()))
             };
             let shapes = particle_shapes(graph, interface, particles, unset)?;
@@ -528,49 +524,24 @@ impl<'a> SceneLowering<'a> {
             .map_err(pointing_to_a_particle_scene)?;
         let binding = binding.map_err(pointing_to_a_particle_scene)?;
         let bound = self.bound_slots_of(index, interface, &binding)?;
-        let update_rate = ui_node
-            .update_rate
-            .map(|rate| graph.add_node(HirConstant::new(rate.clone())));
-        let (mut call, scene_warnings) =
-            scene.place(&ui_node.instance_label, &bound, update_rate)?;
-        warnings.extend(scene_warnings);
-        let wiring = PlacementWiring::new(
-            (self.ui_graph.scene, ui_node.id.into()),
-            &ui_node.values_set_by_owner,
-            interface,
-            &binding.bound_types,
-            &wired,
-            &ui_node.split_inputs,
-        );
-        // Its own scale times its scene's: what it places renders at that fraction of the render
-        // size, but only its own scale stores its outputs - what the scene's alone shrinks, the
-        // scene's image Outputs store (`place_output`), so a scene at 50% does not bake between
-        // every UiNode.
-        let scale = ui_node.quality.resolution_scale;
-        let render_size = if scale.is_one() {
-            self.scene_render_size
-        } else {
-            let within_the_scene = (scale.within(self.ui_graph.resolution_scale))
-                .with_context(|| format!("the resolution scale of '{}'", ui_node.instance_label))?;
-            scaled_render_size(graph, within_the_scene)
+        let at = PlacingIn {
+            host_scene: self.ui_graph.scene,
+            enclosing: &self.enclosing,
+            render_size: self.scene_render_size,
+            host_scale: self.ui_graph.resolution_scale,
         };
-        if let Some(size) = render_size {
-            plug_render_size(&mut call, size)?;
-        }
-        call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id.into()));
-        call.bake_setting = ui_node.quality.bake_setting;
-        if let Some(implicit) = implicit {
-            call.input_pin(implicit.id.as_str())?
-                .connect(implicit.producer)?;
-        }
-        warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
-        let outputs = graph.add_node(call);
-        let outputs = match render_size {
-            Some(size) if !scale.is_one() => outputs_stored_at(graph, &outputs, size)?,
-            Some(_) | None => outputs,
+        let arrivals = Arrivals {
+            wired: &wired,
+            split: &ui_node.split_inputs,
+            implicit,
+            binding: &binding,
+            bound: &bound,
         };
+        let (outputs, placing_warnings) = placement.place(graph, scene, &at, arrivals)?;
+        warnings.extend(placing_warnings);
         let passable = PassableUiNode {
             ui_node,
+            placement,
             scene,
             interface,
             wired: &wired,
@@ -611,7 +582,7 @@ impl<'a> SceneLowering<'a> {
             }
             let passable_scene = PassableScene {
                 interface: passable.interface,
-                label: &passable.ui_node.instance_label,
+                label: (&passable.placement.label).into(),
                 users_wires: users_wires.get_or_insert_with(|| passable.users_wires()),
             };
             let function = match passable_scene.read_by(reads)? {
@@ -641,29 +612,14 @@ impl<'a> SceneLowering<'a> {
     ) -> Result<OutputPin<TypedAtConstruction>> {
         let PassableUiNode {
             ui_node,
+            placement,
             scene,
-            interface,
             wired,
             bound,
             ..
         } = passable;
-        let arguments = &function.arguments;
-        let mut function = scene.place_as_function(&ui_node.instance_label, bound, function)?;
-        // What is wired into its arguments is their default, never read: a reader passes them.
-        let parameters: BTreeMap<SlotPath, Wire> = (wired.iter())
-            .filter(|(path, _)| !arguments.contains(&path.slot))
-            .map(|(path, wire)| (path.clone(), wire.clone()))
-            .collect();
-        let wiring = PlacementWiring::new(
-            (self.ui_graph.scene, ui_node.id.into()),
-            &ui_node.values_set_by_owner,
-            interface,
-            &bound.types,
-            &parameters,
-            &ui_node.split_inputs,
-        );
-        connect_and_plug(graph, &mut function, &wiring)?;
-        graph.add_node(function).output_pin()
+        let arrivals = (*wired, &ui_node.split_inputs, *bound);
+        placement.place_as_function(graph, scene, self.ui_graph.scene, arrivals, function)
     }
 
     /// The UiNodes `owned` - each owned by the UiNode being placed, with the input it feeds -
@@ -691,7 +647,7 @@ impl<'a> SceneLowering<'a> {
             let placed = placed.with_context(|| {
                 format!(
                     "placing '{}', the function of its input '{input}'",
-                    ui_node.instance_label
+                    ui_node.label()
                 )
             })?;
             warnings.extend(placed.into_iter().map(at_node(ui_node)));
@@ -715,6 +671,7 @@ fn returned_function(interface: &Interface, id: &SlotId) -> Option<ValueFunction
 /// its inputs ([`SceneLowering::functions_by_wire`]).
 struct PassableUiNode<'a> {
     ui_node: &'a UiNode,
+    placement: &'a Placement,
     scene: &'a Scene,
     interface: &'a Interface,
     /// Every wire into it, what it owns included.
@@ -885,17 +842,15 @@ impl SceneLowering<'_> {
         if !ui_node.kind.places_a_scene() {
             return Err(user_error!(
                 "'{}' places no scene to call as a function",
-                ui_node.instance_label
+                ui_node.label()
             )
             .fix("wire a node placing a scene into the input instead"));
         }
-        if let UiNodeKind::Scene(placed) = &ui_node.kind
-            && self.scenes.name(placed.scene).is_none()
+        if let Some(scene) = ui_node.kind.scene()
+            && self.scenes.name(scene).is_none()
         {
-            return Err(
-                user_error!("the scene of '{}' is gone", ui_node.instance_label)
-                    .fix("pick another one in its dropdown"),
-            );
+            return Err(user_error!("the scene of '{}' is gone", ui_node.label())
+                .fix("pick another one in its dropdown"));
         }
         let scene = self.scene_placed_by(ui_node)?;
         let interface = scene.interface().ready_or_error()?;
@@ -908,17 +863,17 @@ impl SceneLowering<'_> {
         if let Some(captured) = captured {
             return Err(unsupported_error!(
                 "'{}' is called as a function, and a wire feeds its input '{}'",
-                ui_node.instance_label,
+                ui_node.label(),
                 captured.to_input
             )
             .fix("unwire it: a scene called as a function takes its inputs from what calls it"));
         }
         let rows_read = (input.verify_called_on_rows(interface, bound_types))
-            .with_context(|| format!("'{}' does not fit it", ui_node.instance_label))?
+            .with_context(|| format!("'{}' does not fit it", ui_node.label()))?
             .with_internal_context(|| {
                 format!(
                     "'{}' is called on the rows of a Table its caller does not bind",
-                    ui_node.instance_label
+                    ui_node.label()
                 )
             })?;
         // TODO(Functions) bind a generic scene's inputs to the columns they read, which

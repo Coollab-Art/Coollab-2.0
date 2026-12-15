@@ -113,10 +113,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
     let label = |id: NodeId| {
         (ui_graph.nodes.iter())
             .find(|node| node.id == id)
-            .map_or_else(
-                || "?".to_owned(),
-                |node| format!("'{}'", node.instance_label),
-            )
+            .map_or_else(|| "?".to_owned(), |node| format!("'{}'", node.label()))
     };
     let (error, nodes) = match conflict {
         Conflict::TwoPopulations(populations) => (

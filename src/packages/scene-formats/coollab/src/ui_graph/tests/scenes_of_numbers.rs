@@ -854,7 +854,7 @@ mod graph_scenes {
             editing_spec: EditingSpec::default(),
             archetype_part: None,
         };
-        ui_node_of(UiNodeKind::Input(input), &format!("{label} input"))
+        ui_node_of(StoredKind::Input(input), &format!("{label} input"))
     }
 
     fn output(label: &str, value_type: ValueType) -> UiNode {
@@ -864,7 +864,7 @@ mod graph_scenes {
             slot_type: SlotType::single(value_type),
             archetype_part: None,
         };
-        ui_node_of(UiNodeKind::Output(output), &format!("{label} output"))
+        ui_node_of(StoredKind::Output(output), &format!("{label} output"))
     }
 
     /// A wire from the one pin of an Input UiNode, or into that of an
@@ -1089,7 +1089,7 @@ mod graph_scenes {
             slot_type: SlotType::RADIANCE_IMAGE,
             archetype_part: None,
         };
-        ui_node_of(UiNodeKind::Output(output), "image output")
+        ui_node_of(StoredKind::Output(output), "image output")
     }
 
     fn image_input() -> UiNode {
@@ -1100,7 +1100,7 @@ mod graph_scenes {
             editing_spec: EditingSpec::default(),
             archetype_part: None,
         };
-        ui_node_of(UiNodeKind::Input(input), "source input")
+        ui_node_of(StoredKind::Input(input), "source input")
     }
 
     /// The ValueType of the one output of the graph scene `id` of `scenes`,
@@ -1272,14 +1272,14 @@ mod graph_scenes {
             slot_type: SlotType::single(ValueType::Number),
             editing_spec: EditingSpec::default(),
         };
-        ui_node_of(UiNodeKind::Value(value), &format!("{label} value"))
+        ui_node_of(StoredKind::Value(value), &format!("{label} value"))
     }
 
     fn time_input() -> UiNode {
         let input = InheritedInputDeclaration {
             role: InheritedRole::Clock(ClockRole::CurrentTime),
         };
-        ui_node_of(UiNodeKind::InheritedInput(input), "time input")
+        ui_node_of(StoredKind::InheritedInput(input), "time input")
     }
 
     /// A Value UiNode is read through the entry of the value store
@@ -1380,11 +1380,11 @@ mod graph_scenes {
                 slot_type: SlotType::RADIANCE_IMAGE,
                 archetype_part: None,
             };
-            ui_node_of(UiNodeKind::Output(output), "image output")
+            ui_node_of(StoredKind::Output(output), "image output")
         };
         let at_fixed_rate = || {
             let mut node = ui_node(GENERATOR_ID, "generator");
-            node.update_rate = UpdateRate::Fixed {
+            node.placement_mut().unwrap().update_rate = UpdateRate::Fixed {
                 rate: FrequencyValue(10.0),
                 max_ticks_per_frame: None,
             };
@@ -1392,7 +1392,7 @@ mod graph_scenes {
         };
         let at_a_min_rate = || {
             let mut node = ui_node(GENERATOR_ID, "generator");
-            node.update_rate = UpdateRate::Min {
+            node.placement_mut().unwrap().update_rate = UpdateRate::Min {
                 rate: FrequencyValue(240.0),
                 max_substeps_per_frame: None,
             };
@@ -1489,7 +1489,7 @@ mod graph_scenes {
         let parent = UiGraph::new(
             GRAPH_ID,
             vec![
-                ui_node_of(UiNodeKind::Value(now), "now"),
+                ui_node_of(StoredKind::Value(now), "now"),
                 ui_node(CHILD_ID, "child"),
             ],
             vec![from_input(0, 1, current_time.slot_id().as_str())],

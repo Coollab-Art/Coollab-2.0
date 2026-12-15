@@ -7,7 +7,7 @@
 
 use super::{
     Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, PinAddress,
-    PortableScene, QualityTrade, SceneId, UiNodeKind,
+    PortableScene, QualityTrade, SceneId, StoredKind,
 };
 use compiler::particles::ParticleFilter;
 use coollab_formats::ui_graph::Owner;
@@ -88,7 +88,7 @@ pub struct PortableAsset {
 #[serde(deny_unknown_fields)]
 pub struct PortableNode {
     pub id: NodeId,
-    pub kind: UiNodeKind,
+    pub kind: StoredKind,
     pub pos: Pos2,
     #[serde(rename = "pin_values")]
     pub slot_values: BTreeMap<InputId, Value>,
@@ -144,16 +144,16 @@ impl PortableNodes {
                 let node = document.node(*id)?;
                 Some(PortableNode {
                     id: *id,
-                    kind: node.payload.kind.clone(),
+                    kind: node.payload.kind.to_stored(),
                     pos: node.pos,
-                    slot_values: node.payload.slot_values.clone(),
+                    slot_values: node.payload.slot_values().clone(),
                     split_pins: node.payload.split_pins.clone(),
-                    tables: node.payload.tables.clone(),
+                    tables: node.payload.tables().clone(),
                     enabled: node.payload.enabled,
                     filter: node.payload.filter.clone(),
                     owner: node.payload.owner.clone(),
-                    values_set_by_owner: node.payload.values_set_by_owner.clone(),
-                    quality: node.payload.quality,
+                    values_set_by_owner: node.payload.values_set_by_owner().clone(),
+                    quality: node.payload.quality(),
                 })
             })
             .collect();
@@ -175,8 +175,11 @@ impl PortableNodes {
         // project lacks.
         // What their entries depend on travels with them - the default functions their inputs
         // place, the modules their code imports - hidden copies too.
-        let scenes: BTreeSet<SceneId> =
-            document.with_dependencies(portable.iter().flat_map(|node| node.kind.entries()));
+        let scenes: BTreeSet<SceneId> = document.with_dependencies(
+            portable
+                .iter()
+                .flat_map(|node| node.kind.unplaced().entries()),
+        );
         let copies = scenes
             .iter()
             .filter_map(|id| {

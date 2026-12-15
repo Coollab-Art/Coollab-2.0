@@ -7,7 +7,7 @@ use crate::Result;
 use crate::coollab_tests::{Project, add_shipped_brick, image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
 use scene_format::{SceneId, Scenes};
 
 const ROOT: SceneId = SceneId::from_raw(0);
@@ -17,7 +17,7 @@ pub fn test() -> Result<Project> {
     let graph = UiGraph::new(
         ROOT,
         vec![
-            ui_node("screen", UiNodeKind::Scene(PlacedScene::new(SCREEN))),
+            ui_node("screen", StoredKind::Scene(PlacedScene::new(SCREEN))),
             image_output_node()?,
         ],
         vec![wire(0, "main", 1, GRAPH_UI_NODE_PIN)?],

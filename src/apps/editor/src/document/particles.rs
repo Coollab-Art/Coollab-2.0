@@ -12,7 +12,7 @@ use coollab_formats::ui_graph::{
     overridden_columns, resolve_particle_conflicts,
 };
 use coollab_formats::{
-    HeldRule, ParticleRules, ParticleSceneSettings, RuleCall, RuleId, RuleReflection, UiNodeKind,
+    HeldRule, ParticleRules, ParticleSceneSettings, RuleCall, RuleId, RuleReflection, StoredKind,
     default_particle_renderer,
 };
 use slots::Dimension;
@@ -79,7 +79,12 @@ impl Document {
             } => {
                 let in_particle_scene =
                     (self.scene(*scene)).is_some_and(EntryInProject::is_particle_scene);
-                if in_particle_scene && self.entries().particle_role(kind).is_system_part() {
+                if in_particle_scene
+                    && self
+                        .entries()
+                        .particle_role(&kind.unplaced())
+                        .is_system_part()
+                {
                     changes.winners.insert(*id);
                 }
                 changes.scenes.insert(*scene);
@@ -162,8 +167,7 @@ impl Document {
     pub(super) fn note_rule_changed(&self, entry: SceneId, changes: &mut ParticleChanges) {
         let rules: Vec<NodeId> = (self.nodes_placing(&[entry]).into_iter())
             .filter(|node| {
-                (self.node(*node))
-                    .is_some_and(|node| matches!(node.payload.kind(), UiNodeKind::Rule(_)))
+                (self.node(*node)).is_some_and(|node| node.payload.kind().rule().is_some())
             })
             .collect();
         if rules.is_empty() {
@@ -207,7 +211,7 @@ impl Document {
                 id,
                 filter: ParticleFilter::default(),
             });
-            let label = node.payload.instance_label();
+            let label = node.payload.label(id);
             cleared.push(match node.payload.particle_role() {
                 ParticleRole::Rule { spawns: true, .. } => {
                     format!("'{label}' became a spawner: its filter was removed")
@@ -272,7 +276,7 @@ impl Document {
         parts.ui_graph.nodes.push(ui_graph::UiNode::new(
             imagined_node(),
             "",
-            UiNodeKind::Rule(RuleCall {
+            StoredKind::Rule(RuleCall {
                 entry: IMAGINED_RULE,
             }),
         ));
@@ -377,7 +381,7 @@ impl Document {
     pub fn label_of(&self, node: NodeId) -> String {
         self.node(node).map_or_else(
             || node.to_string(),
-            |node| node.payload.instance_label().to_owned(),
+            |held| held.payload.label(node).into_owned(),
         )
     }
 

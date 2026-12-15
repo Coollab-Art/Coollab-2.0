@@ -11,7 +11,8 @@ pub use fitting::{FittingScene, implementations};
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, Placements, SceneId};
 use coollab_formats::{
-    AuthoredSceneKind, EntryToPlace, PlacementTarget, UiNodeKind, intrinsic_ui_node_entries,
+    AuthoredSceneKind, EntryToPlace, PlacementTarget, StoredKind, UiNodeKind,
+    intrinsic_ui_node_entries,
 };
 use coollab_scenes::{EntryLocation, EntrySpot, SceneLibrary, intrinsic_ui_node_spot, pack_spot};
 use egui::Pos2;
@@ -362,13 +363,13 @@ pub fn entries<'a>(
             .map(|entry| PlaceableEntry {
                 placing: Placing::Intrinsic(entry.id.clone()),
                 name: &entry.name,
-                interface: (entry.kind.own_interface())
+                interface: (entry.kind.unplaced().own_interface())
                     .and_then(|interface| interface.ok())
                     .map(Arc::new),
                 placed_in_dimension: None,
                 metadata: &entry.metadata,
                 spots: Cow::Owned(intrinsic_ui_node_spot(&entry.kind).into_iter().collect()),
-                placeable_here: document.verify_may_hold(into, &entry.kind),
+                placeable_here: document.verify_may_hold(into, &entry.kind.unplaced()),
                 newer_file_error: None,
             }),
     );
@@ -413,7 +414,7 @@ fn project_scene_placeable(
     placements: &Placements,
 ) -> Result<()> {
     let kind = to_place.ui_node_placing(id, target.kind)?;
-    document.verify_may_place(into, &kind, placements)
+    document.verify_may_place(into, &kind.unplaced(), placements)
 }
 
 /// The project's own entries: the scenes the user made and what they brought
@@ -430,7 +431,7 @@ fn project_entries<'a>(
     let mut entries = Vec::new();
     for (id, scene) in authored.chain(brought_in) {
         let verify_placeable_here =
-            |kind: UiNodeKind| document.verify_may_place(into, &kind, &placements);
+            |kind: UiNodeKind<()>| document.verify_may_place(into, &kind, &placements);
         let placed =
             (document.entry_to_place(id)).and_then(|to_place| Ok((to_place, target.clone()?)));
         entries.push(PlaceableEntry {
@@ -460,7 +461,7 @@ fn project_entries<'a>(
                 placed_in_dimension: None,
                 metadata: scene.metadata(),
                 spots: Cow::Owned(vec![pack_spot()]),
-                placeable_here: verify_placeable_here(UiNodeKind::pack(id)),
+                placeable_here: verify_placeable_here(StoredKind::pack(id).unplaced()),
                 newer_file_error: None,
             });
         }

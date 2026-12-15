@@ -64,7 +64,7 @@ fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
         return Err(user_error!("it is already shown inside the input it feeds")
             .fix("edit it in the inspector of the node it feeds"));
     }
-    if node.payload.kind().as_placed_scene().is_none() {
+    if node.payload.kind().scene().is_none() {
         return Err(
             user_error!("only a node placing a scene can be shown inside an input")
                 .fix("wire a node placing a scene into the input instead"),

@@ -3,8 +3,8 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{NodeId, UiNodeKind};
-use coollab_formats::ExpressionDeclaration;
+use crate::document::NodeId;
+use coollab_formats::{ExpressionDeclaration, InlineScene};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::ValueType;
@@ -27,7 +27,7 @@ impl Command for SetExpression {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let node = self.node;
         edit_kind(ctx, node, "setting the expression", |kind| {
-            let UiNodeKind::Expression(expression) = kind else {
+            let Some(InlineScene::Expression(expression)) = kind.inline_mut() else {
                 return Err(internal_error!(
                     "setting the expression of node {node}, which is no Math Expression"
                 ));
@@ -43,7 +43,7 @@ impl Command for SetExpression {
             Ok(node) => node,
             Err(unavailable) => return unavailable,
         };
-        if !matches!(kind, UiNodeKind::Expression(_)) {
+        if !matches!(kind.inline(), Some(InlineScene::Expression(_))) {
             return Availability::unavailable(format!("node {id} is no Math Expression"));
         }
         if !ExpressionDeclaration::can_return(self.returns) {

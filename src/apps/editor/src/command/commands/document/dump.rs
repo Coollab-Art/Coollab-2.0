@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, NodeId, UiNode, UiNodeKind};
+use crate::document::{Document, NodeId, StoredKind, UiNode};
 use crate::node_graph::NodeGraphState;
 use egui_noodle::Node;
 use schemars::JsonSchema;
@@ -82,28 +82,28 @@ fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
             .own_value()
             .map(|(value, _)| value.into_owned())
     };
-    let payload = match node.payload.kind() {
-        UiNodeKind::Scene(node) => json!({ "scene": node.scene }),
-        UiNodeKind::Rule(rule) => json!({ "rule": rule.entry }),
-        UiNodeKind::TableOfParticles(table) => json!({ "table_of_particles": table.table_use }),
-        UiNodeKind::Input(input) => json!({
+    let payload = match node.payload.kind().to_stored() {
+        StoredKind::Scene(node) => json!({ "scene": node.scene }),
+        StoredKind::Rule(rule) => json!({ "rule": rule.entry }),
+        StoredKind::TableOfParticles(table) => json!({ "table_of_particles": table.table_use }),
+        StoredKind::Input(input) => json!({
             "input": input.id,
             "label": input.label,
             "default": own_value(),
             "editing_spec": input.editing_spec,
         }),
-        UiNodeKind::InheritedInput(input) => json!({ "inherited_input": input.role }),
-        UiNodeKind::Output(output) => json!({ "output": output.id, "label": output.label }),
-        UiNodeKind::Value(value) => json!({
+        StoredKind::InheritedInput(input) => json!({ "inherited_input": input.role }),
+        StoredKind::Output(output) => json!({ "output": output.id, "label": output.label }),
+        StoredKind::Value(value) => json!({
             "value": own_value(),
             "label": value.label,
             "editing_spec": value.editing_spec,
         }),
-        UiNodeKind::Expression(expression) => json!({
+        StoredKind::Expression(expression) => json!({
             "code": expression.code(),
             "returns": expression.returns(),
         }),
-        UiNodeKind::AudioLevels(bands) => json!({ "bands": bands.bands() }),
+        StoredKind::AudioLevels(bands) => json!({ "bands": bands.bands() }),
     };
     // By slot name; a value whose input is gone shows its input id.
     let slot_values: serde_json::Map<String, serde_json::Value> = node

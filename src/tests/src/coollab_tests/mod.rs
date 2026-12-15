@@ -21,7 +21,7 @@ use coollab_formats::ui_graph::{
 };
 use coollab_formats::{
     BrickText, BuiltInSource, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, PlacedScene,
-    UiNodeKind, ValueDeclaration, shipped_modules,
+    StoredKind, ValueDeclaration, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::AuthoredId;
@@ -148,7 +148,7 @@ fn with_bridge_copies(mut project: Project) -> Result<Project> {
 }
 
 /// A UiNode labelled `label`, its id derived from the label.
-fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
+fn ui_node(label: &str, kind: StoredKind) -> UiNode {
     UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
 }
 
@@ -190,7 +190,7 @@ fn image_output(slot_type: SlotType) -> Result<OutputDeclaration> {
 /// The image Output UiNode, of colours.
 fn image_output_node() -> Result<UiNode> {
     let output = image_output(SlotType::Leaf(LeafType::IMAGE))?;
-    Ok(ui_node("image", UiNodeKind::Output(output)))
+    Ok(ui_node("image", StoredKind::Output(output)))
 }
 
 /// The scene [`into_isf`] wires into its ISF.
@@ -208,9 +208,9 @@ fn into_isf(source: Scene, output: &str, isf: &str) -> Result<Project> {
         vec![
             ui_node(
                 "source",
-                UiNodeKind::Scene(PlacedScene::new(INTO_ISF_SOURCE)),
+                StoredKind::Scene(PlacedScene::new(INTO_ISF_SOURCE)),
             ),
-            ui_node("isf", UiNodeKind::Scene(PlacedScene::new(isf_id))),
+            ui_node("isf", StoredKind::Scene(PlacedScene::new(isf_id))),
             image_output_node()?,
         ],
         vec![

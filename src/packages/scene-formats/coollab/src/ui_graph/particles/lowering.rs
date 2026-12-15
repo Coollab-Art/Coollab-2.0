@@ -6,7 +6,7 @@ use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
 use crate::ui_graph::place::{SceneLowering, verify_functions_wired};
 use crate::ui_graph::{InputsFrom, Owner, UiConnection, UiNodeIndex, at_node};
-use crate::ui_node_kind::{UiNodeKind, graph_ui_node_pin_id};
+use crate::ui_node_kind::graph_ui_node_pin_id;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirAddedImages;
@@ -265,7 +265,7 @@ fn lower_scene<'a>(
     let placed_by_its_owner = |wire: &&UiConnection| {
         node(wire.from)
             .is_some_and(|from| (from.owner.as_ref()).is_some_and(Owner::is_placed_by_its_owner))
-            && node(wire.to).is_some_and(|to| to.kind.as_placed_scene().is_some())
+            && node(wire.to).is_some_and(|to| to.kind.places_a_scene())
     };
     let wanted: Vec<UiNodeIndex> = (parts.ui_graph.connections.iter())
         .filter(|wire| read.contains(&wire.to) && !placed_by_its_owner(wire))
@@ -350,7 +350,9 @@ fn pack_parameters(
         .collect::<Result<_>>()?;
     let wiring = PlacementWiring::new(
         (host.ui_graph.scene, node.id.into()),
-        &node.values_set_by_owner,
+        &(node.placement())
+            .internal_context("a pack placing no scene")?
+            .values_set_by_owner,
         pins,
         &binding.bound_types,
         &wired,
@@ -447,10 +449,9 @@ fn rule_wires_of(
     let reader = scene.readable_interface(member.index)?;
     // The functions placed into its inputs left unwired are UiNodes it owns, wired into it.
     let wired = scene.wires_into(graph, member.index, reader.as_deref())?;
-    let UiNodeKind::Rule(call) = &scene.ui_node(member.index)?.kind else {
-        return Err(internal_error!("a rule member of a UiNode placing no rule"));
-    };
-    if let Ok(entry) = scene.scenes.get(call.entry.entry())
+    let entry = (scene.ui_node(member.index)?.kind.rule())
+        .internal_context("a rule member of a UiNode placing no rule")?;
+    if let Ok(entry) = scene.scenes.get(entry.entry())
         && let Some(interface) = entry.interface().ready()
     {
         verify_functions_wired((interface, entry), &wired, reflected.dimension)?;
@@ -537,8 +538,8 @@ fn place_renderer(
     particles: OutputPin<TypedAtConstruction>,
 ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
     let ui_node = scene.ui_node(index)?;
-    let call = (ui_node.kind.as_placed_scene()).internal_context("a renderer places no scene")?;
-    let interface = scene.scenes.get(call.scene)?.interface().ready_or_error()?;
+    let placed = (ui_node.kind.scene()).internal_context("a renderer places no scene")?;
+    let interface = scene.scenes.get(placed)?.interface().ready_or_error()?;
     let particles_id = &interface
         .rendered_table_input()
         .internal_context("a renderer draws no particles")?

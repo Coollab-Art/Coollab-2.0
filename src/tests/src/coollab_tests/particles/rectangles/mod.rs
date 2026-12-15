@@ -16,7 +16,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings, ParticleScenes,
-    PlacedScene, TableUse, UiNodeKind,
+    PlacedScene, StoredKind, TableUse,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -32,7 +32,7 @@ pub fn test() -> Result<Project> {
     let particles = UiGraph::new(
         PARTICLES,
         vec![
-            ui_node(1, "sizes", UiNodeKind::Scene(PlacedScene::new(SIZES))),
+            ui_node(1, "sizes", StoredKind::Scene(PlacedScene::new(SIZES))),
             ui_node(2, "particles from table", TableUse::Population.kind()),
         ],
         vec![wire(0, "table", 1, GRAPH_UI_NODE_PIN)?],
@@ -43,12 +43,12 @@ pub fn test() -> Result<Project> {
             ui_node(
                 3,
                 "particles",
-                UiNodeKind::Scene(PlacedScene::new(PARTICLES)),
+                StoredKind::Scene(PlacedScene::new(PARTICLES)),
             ),
             ui_node(
                 4,
                 "image",
-                UiNodeKind::Output(OutputDeclaration {
+                StoredKind::Output(OutputDeclaration {
                     id: SlotId::new("image")?,
                     label: "image".to_owned(),
                     slot_type: SlotType::RADIANCE_IMAGE,
@@ -101,6 +101,6 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
     Ok(scenes)
 }
 
-fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
+fn ui_node(counter: u64, label: &str, kind: StoredKind) -> UiNode {
     UiNode::new(NodeId::new(0, counter), label, kind)
 }

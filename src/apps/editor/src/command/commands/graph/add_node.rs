@@ -5,7 +5,7 @@ use crate::command::{
     CommandQueue, Risk, StaticRisk,
 };
 use crate::document::{
-    AuthoredUiNode, Edit, EntryInProject, NodeId, SceneId, UiNode, UiNodeKind, input_id, output_id,
+    AuthoredUiNode, Edit, EntryInProject, NodeId, SceneId, StoredKind, UiNode, input_id, output_id,
 };
 use crate::node_graph::GraphContent;
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit, fit};
@@ -159,7 +159,7 @@ pub(in crate::command) fn add_node(
 fn make_room(
     ctx: &mut CommandContext,
     id: NodeId,
-    kind: &UiNodeKind,
+    kind: &StoredKind,
     scene: SceneId,
     wire: Wire<NodeId>,
     center: Pos2,

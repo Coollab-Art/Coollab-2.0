@@ -18,7 +18,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
-    RuleCall, RuleId, UiNodeKind,
+    RuleCall, RuleId, StoredKind,
 };
 use glam::DVec2;
 use runtime::AuthoredId;
@@ -41,12 +41,12 @@ pub fn test() -> Result<Project> {
             sources: Vec::new(),
             condition: Some(condition.to_owned()),
         },
-        ..ui_node(counter, label, UiNodeKind::Scene(PlacedScene::new(SPRITES)))
+        ..ui_node(counter, label, StoredKind::Scene(PlacedScene::new(SPRITES)))
     };
     let particles = UiGraph::new(
         PARTICLES,
         vec![
-            ui_node(1, "spray", UiNodeKind::Rule(RuleCall { entry: SPRAY })),
+            ui_node(1, "spray", StoredKind::Rule(RuleCall { entry: SPRAY })),
             sprites(2, "soft on the left", "position.x < 0.0"),
             sprites(3, "crisp on the right", "position.x >= 0.0"),
         ]
@@ -87,12 +87,12 @@ fn root() -> Result<UiGraph> {
             ui_node(
                 10,
                 "particles",
-                UiNodeKind::Scene(PlacedScene::new(PARTICLES)),
+                StoredKind::Scene(PlacedScene::new(PARTICLES)),
             ),
             ui_node(
                 11,
                 "image",
-                UiNodeKind::Output(OutputDeclaration {
+                StoredKind::Output(OutputDeclaration {
                     id: SlotId::new("image")?,
                     label: "image".to_owned(),
                     slot_type: SlotType::RADIANCE_IMAGE,
@@ -156,6 +156,6 @@ fn pin_key(counter: u64, input: &str) -> Result<ValueKey> {
     })
 }
 
-fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
+fn ui_node(counter: u64, label: &str, kind: StoredKind) -> UiNode {
     UiNode::new(NodeId::new(0, counter), label, kind)
 }

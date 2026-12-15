@@ -353,7 +353,7 @@ impl GraphSource {
         let producer = &self.graph.node(node)?.payload;
         Some(PassableScene {
             interface: producer.interface()?,
-            label: &producer.instance_label,
+            label: producer.label(node),
             users_wires: &producer.users_wires,
         })
     }

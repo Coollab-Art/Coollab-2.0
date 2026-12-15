@@ -402,7 +402,10 @@ pub(in crate::command) fn edit_kind(
         .kind()
         .clone();
     edit(&mut kind)?;
-    ctx.apply(Edit::SetKind { id: node, kind })
+    ctx.apply(Edit::SetKind {
+        id: node,
+        kind: kind.to_stored(),
+    })
 }
 
 /// The edits that put the UiNode `node` into `wire`: `output` feeds the
@@ -436,7 +439,7 @@ fn require_scene_node(ctx: &CommandContext, node: NodeId) -> Availability {
     let Some(placed) = ctx.document.node(node) else {
         return require_nodes(ctx, [&node]);
     };
-    if !matches!(placed.payload.kind(), UiNodeKind::Scene(_)) {
+    if placed.payload.kind().scene().is_none() {
         return Availability::unavailable(format!(
             "node {node} places no scene: only a node placing one renders at a resolution of its own, or outputs what others read baked"
         ));
