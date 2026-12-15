@@ -7,7 +7,7 @@ use std::iter::once;
 use utils::{OptionExt, Result, internal_error};
 
 /// A conversion as an op applies it: each part resolved, its fit against its [`FitTarget`].
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ResolvedConversion {
     pub alpha: Option<AlphaRemoval>,
     pub value: ResolvedValueConversion,
@@ -16,7 +16,7 @@ pub struct ResolvedConversion {
 /// What a resolved conversion does to each value once its alpha is gone, in order: its
 /// ValueType step, its fit. A function's conversion, an image's included, applies it to each
 /// value it computes.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
 pub struct ResolvedValueConversion {
     pub value_type_step: Option<ValueTypeStep>,
     /// `None` for no fit, and for one leaving the value as is ([`Fit::AsIs`](super::Fit::AsIs)).
@@ -203,7 +203,7 @@ impl Offer {
 
     /// The step converting the ValueType, at its default.
     pub fn value_type_step(&self) -> Option<ValueTypeStep> {
-        self.value_type_step
+        self.value_type_step.clone()
     }
 
     /// How the input removes alpha, when the wire loses it: no choice of the wire's.
@@ -294,7 +294,7 @@ impl Offer {
         }
         let value_type_step = match self.chosen_route(choice) {
             Some(route) => Some(ValueTypeStep::Route(route)),
-            None => self.value_type_step,
+            None => self.value_type_step.clone(),
         };
         let fit = match (choice.fit, &self.fit_into) {
             (Some(fit), Some(target)) => target.resolved(fit, value_types()?.to)?,
@@ -387,7 +387,7 @@ impl ResolvedConversion {
 
     /// How it shows `Radiance` as a `Color`, if it does.
     pub fn radiance_to_color(&self) -> Option<RadianceToColor> {
-        match self.value.value_type_step?.route()?.read_in {
+        match self.value.value_type_step.as_ref()?.route()?.read_in {
             ReadIn::ShownAsColor(radiance_to_color) => Some(radiance_to_color),
             _ => None,
         }

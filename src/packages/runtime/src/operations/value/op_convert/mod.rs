@@ -56,7 +56,7 @@ impl OpConvert {
             Some(removal) => without_alpha(value, removal)?,
             None => value.clone(),
         };
-        let value_conversion = self.conversion.value;
+        let value_conversion = &self.conversion.value;
         let stepped = match &value_conversion.value_type_step {
             Some(step) => converted_by_step(&without_alpha, step, to_value_type)?,
             None => without_alpha,
@@ -167,8 +167,8 @@ fn converted_by_step(
         ValueTypeStep::ShaderStorage => {
             shader_storage(value.value_type(), to_value_type).and_then(|convert| convert(value))
         }
-        ValueTypeStep::EnumPosition(labels) => match value {
-            Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_position(value, labels)?))),
+        ValueTypeStep::EnumPosition(positions) => match value {
+            Value::Enum(value) => Some(Value::Integer(IntegerValue(positions.position_of(value)?))),
             _ => None,
         },
         ValueTypeStep::Route(route) => match read_out(value, route.read_out, route.through)? {
@@ -375,28 +375,13 @@ fn enum_as_int(value: &EnumValue) -> i64 {
     value.as_int().unwrap_or(OFF_LIST_ENUM_INT)
 }
 
-/// The position of `value`'s label among `labels`, whatever int it holds.
-fn enum_position(value: &EnumValue, labels: &[&str]) -> Result<i64> {
-    let label = value.as_str().with_context(|| {
-        format!(
-            "an option of {} has no label, only the int {:?}",
-            labels.join(", "),
-            value.as_int()
-        )
-    })?;
-    let position = (labels.iter().position(|option| *option == label))
-        .with_context(|| format!("'{label}' is no option of {}", labels.join(", ")))
-        .fix("pick another option")?;
-    Ok(i64::try_from(position)?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use slots::{
-        AngleUnit, ColorSpaceId, ColorToNumber, Domain, Fit, FrequencyUnit, PercentageToNumber,
-        RadianceToColor, ReadIn, ReadOut, ResolvedFit, ResolvedValueConversion, Rounding, Route,
-        Tempo, TimeUnit, TruthThreshold, ValueRange, oklab_from_linear_srgb,
+        AngleUnit, ColorSpaceId, ColorToNumber, Domain, EnumPositions, Fit, FrequencyUnit,
+        PercentageToNumber, RadianceToColor, ReadIn, ReadOut, ResolvedFit, ResolvedValueConversion,
+        Rounding, Route, Tempo, TimeUnit, TruthThreshold, ValueRange, oklab_from_linear_srgb,
     };
     use strum::IntoEnumIterator;
     use utils::ImageSize;
@@ -520,14 +505,20 @@ mod tests {
         );
     }
 
-    const KEEP_BY: &[&str] = &["Alpha", "Brightness", "All"];
-
-    fn enum_position_of(value: EnumValue) -> Result<Value> {
+    fn enum_position_of_among(value: EnumValue, off_list: Option<i64>) -> Result<Value> {
+        let positions = EnumPositions {
+            labels: ["Alpha", "Brightness", "All"].map(str::to_owned).into(),
+            off_list,
+        };
         op(
             DataType::INTEGER,
-            Some(ValueTypeStep::EnumPosition(KEEP_BY)),
+            Some(ValueTypeStep::EnumPosition(positions)),
         )
         .converted(&Value::Enum(value))
+    }
+
+    fn enum_position_of(value: EnumValue) -> Result<Value> {
+        enum_position_of_among(value, None)
     }
 
     #[test]
@@ -556,6 +547,20 @@ mod tests {
     fn an_enum_position_errs_on_a_label_that_is_no_option() {
         assert!(enum_position_of(EnumValue::label_only("Hue")).is_err());
         assert!(enum_position_of(EnumValue::from_int(1, &[])).is_err());
+    }
+
+    /// Where its options say what a value off them gives, it gives that rather than erring.
+    #[test]
+    fn an_enum_position_gives_what_its_options_say_a_label_off_them_gives() {
+        let off_list = |value| enum_position_of_among(value, Some(-1)).unwrap();
+        assert_eq!(
+            off_list(EnumValue::label_only("Hue")),
+            Value::Integer(IntegerValue(-1))
+        );
+        assert_eq!(
+            off_list(EnumValue::from_int(1, &[])),
+            Value::Integer(IntegerValue(-1))
+        );
     }
 
     /// A subtype two steps up still converts: an integer read as a grey, 1
@@ -786,7 +791,7 @@ mod tests {
             .conversion
             .value
             .value_type_step;
-        assert!(verify(DataType::NUMBER, DataType::INTEGER, rounding).is_ok());
+        assert!(verify(DataType::NUMBER, DataType::INTEGER, rounding.clone()).is_ok());
         assert!(verify(DataType::TEXT, DataType::INTEGER, rounding).is_err());
         assert!(
             verify(

@@ -111,7 +111,7 @@ impl InputSlotContract {
             wired_encoding: bound_types.applied_encoding(&self.id),
             straight_read_conversion: (bound_types.alpha_forwarding())
                 .filter(|forwarding| forwarding.subject == self.id)
-                .map(|forwarding| forwarding.straight_read_conversion),
+                .map(|forwarding| forwarding.straight_read_conversion.clone()),
             ..applied
         })
     }

@@ -739,7 +739,7 @@ fn a_forwarding_subject_reads_what_its_wire_chose() {
         .unwrap();
     let forwarding = binding.bound_types.alpha_forwarding().unwrap();
     assert_eq!(
-        (forwarding.straight_read_conversion.value_type_step)
+        (forwarding.straight_read_conversion.value_type_step.as_ref())
             .and_then(|step| step.route())
             .map(|route| route.read_out),
         Some(average)

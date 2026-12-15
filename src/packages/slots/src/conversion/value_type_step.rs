@@ -1,9 +1,12 @@
 use super::Route;
+use crate::prelude::EnumValue;
 use crate::{EnumValueBridge, Form, SlotType, ValueType};
 use std::mem::discriminant;
+use std::sync::Arc;
+use utils::{Result, internal_error, user_error};
 
 /// What a conversion op does to a value's ValueType.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum ValueTypeStep {
     /// The single sensible conversion, which the user is never asked about
     /// (`SlotType::is_subtype_of`).
@@ -12,11 +15,12 @@ pub enum ValueTypeStep {
     /// in a `vec4`, an enum in an `int`): inserted by the compiler alone for
     /// a uniform field, never offered on a wire.
     ShaderStorage,
-    /// An enum of a Rust type into the position of its label among the type's labels
-    /// (`EnumValueBridge::labels`), its int ignored, so a value saved before the options were
-    /// reordered still selects its option: inserted by the code that knows the type, never
-    /// offered on a wire. Errs on a label that is no option. See `86-Enum Value Model.md`.
-    EnumPosition(&'static [&'static str]),
+    /// An enum into the position of its label among the labels of its options, its int ignored,
+    /// so a value saved before the options were reordered, inserted or removed still selects its
+    /// option: inserted by the code that knows the options (a Rust type's,
+    /// `EnumValueBridge::labels`; a Switcher's columns), never offered on a wire. See
+    /// `86-Enum Value Model.md`.
+    EnumPosition(EnumPositions),
     /// Through the plain type of a family both ValueTypes are in, each half as the wire chooses.
     Route(Route),
     /// A `SignedDistance` drawn into its coverage, an opacity - 1 inside, 0 outside, antialiased
@@ -29,9 +33,13 @@ pub enum ValueTypeStep {
 }
 
 impl ValueTypeStep {
-    /// An enum of `T` into the position of its label among `T`'s variants.
+    /// An enum of `T` into the position of its label among `T`'s variants, erring on any other.
     pub fn enum_position<T: EnumValueBridge>() -> Self {
-        ValueTypeStep::EnumPosition(T::labels())
+        let labels = (T::labels().iter()).map(|label| (*label).to_owned());
+        ValueTypeStep::EnumPosition(EnumPositions {
+            labels: labels.collect(),
+            off_list: None,
+        })
     }
 
     /// The step from a value of `from`, of `form`, to one of another ValueType, `to`, a route at
@@ -81,6 +89,36 @@ impl ValueTypeStep {
             | ValueTypeStep::ShaderStorage
             | ValueTypeStep::EnumPosition(_)
             | ValueTypeStep::Drawn => None,
+        }
+    }
+}
+
+/// The labels an enum is read by the position of its label among
+/// ([`ValueTypeStep::EnumPosition`]).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct EnumPositions {
+    pub labels: Arc<[String]>,
+    /// What a value of no label, or of a label none of `labels` is, gives; `None` errs.
+    pub off_list: Option<i64>,
+}
+
+impl EnumPositions {
+    /// The position of `value`'s label among its labels, or what a value off them gives.
+    pub fn position_of(&self, value: &EnumValue) -> Result<i64> {
+        let position = (value.as_str())
+            .and_then(|label| self.labels.iter().position(|option| option == label));
+        match (position, self.off_list) {
+            (Some(position), _) => Ok(i64::try_from(position)?),
+            (None, Some(off_list)) => Ok(off_list),
+            (None, None) => Err(match value.as_str() {
+                Some(label) => user_error!("'{label}' is no option of {}", self.labels.join(", "))
+                    .fix("pick another option"),
+                None => internal_error!(
+                    "an option of {} has no label, only the int {:?}",
+                    self.labels.join(", "),
+                    value.as_int()
+                ),
+            }),
         }
     }
 }

@@ -87,7 +87,7 @@ pub(crate) fn conversion_body_wgsl(
     value: &str,
 ) -> Result<String> {
     let stepped = value_type_step_wgsl(
-        conversion.value.value_type_step,
+        conversion.value.value_type_step.clone(),
         conversion.alpha,
         from_encoding,
         to_encoding,
@@ -469,7 +469,7 @@ mod tests {
                     from: Operand::Parameter(0),
                 },
                 to: case.to.clone(),
-                conversion: case.conversion,
+                conversion: case.conversion.clone(),
             };
             let on_value = linear_numbers(&op.converted(&case.value).unwrap());
             for (on_pixel, on_value) in on_pixel.iter().zip(&on_value) {
@@ -622,14 +622,14 @@ mod tests {
                 ),
             },
             // A number and a percentage read as a grey, a colour as light.
-            number(0.5, DataType::COLOR, straight, subtype),
+            number(0.5, DataType::COLOR, straight, subtype.clone()),
             Case {
                 value: Value::Percentage(PercentageValue(0.25)),
                 pixel: "0.25".to_owned(),
                 from_encoding: Encoding::Percentage,
                 to: DataType::COLOR,
                 to_encoding: straight,
-                conversion: subtype,
+                conversion: subtype.clone(),
             },
             colour(
                 [0.6, 0.2, 0.05],

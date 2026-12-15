@@ -77,7 +77,7 @@ pub(super) fn add_placed_function(
     let mut subject = None;
     for input in &function.inputs {
         let name = input.id.as_str();
-        let read_by_author = match (input.application, input.straight_read_conversion) {
+        let read_by_author = match (input.application, input.straight_read_conversion.clone()) {
             (Application::Direct, _) => bound_to(name)?,
             (Application::Lifted, Some(conversion)) => {
                 let alpha = if function.declared_type().encoding.value_type().is_color() {

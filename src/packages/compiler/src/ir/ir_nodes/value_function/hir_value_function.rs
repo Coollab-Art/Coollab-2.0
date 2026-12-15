@@ -747,7 +747,7 @@ impl HirValueFunction {
                 applied.application
             ));
         }
-        let straight_read_conversion = applied.straight_read_conversion;
+        let straight_read_conversion = applied.straight_read_conversion.clone();
         if straight_read_conversion.is_some() && application != Application::Lifted {
             return Err(internal_error!(
                 "the input `{input}` forwards the alpha of what it reads by {application:?}"
@@ -775,7 +775,7 @@ impl HirValueFunction {
                     application: input.application,
                     wired: wired.leaf_type(),
                     wired_encoding: Some(wired.encoding),
-                    straight_read_conversion: input.straight_read_conversion,
+                    straight_read_conversion: input.straight_read_conversion.clone(),
                 })
             })
             .collect::<Result<_>>()?;

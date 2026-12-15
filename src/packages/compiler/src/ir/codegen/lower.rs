@@ -292,7 +292,7 @@ impl Lower for HirConvertDyn {
         let operation = OpConvert {
             input: codegen.lower_untyped_pin(&self.input)?,
             to: self.to.clone(),
-            conversion: self.conversion,
+            conversion: self.conversion.clone(),
         };
         Ok(codegen.add_operation(Operation::Convert(operation), None))
     }

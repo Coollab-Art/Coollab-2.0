@@ -157,7 +157,7 @@ impl Interface {
             let chosen = arriving(&subject.id).and_then(|arriving| arriving.conversion);
             let conversion =
                 self.straight_read_conversion(subject, chosen.as_ref(), &bound_types)?;
-            subject.straight_read_conversion = Some(conversion);
+            subject.straight_read_conversion = Some(conversion.clone());
             bound_types.alpha_forwarding = Some(AlphaForwarding {
                 subject: subject.id.clone(),
                 straight_read_conversion: conversion,

@@ -1322,7 +1322,7 @@ fn a_time_point_into_a_generic_add_is_read_as_a_number() {
         (executable.entry_function().code.operations.iter()).any(|operation| matches!(
             operation,
             Operation::Convert(convert) if matches!(
-                (convert.conversion.value.value_type_step).and_then(|step| step.route()),
+                (convert.conversion.value.value_type_step.as_ref()).and_then(|step| step.route()),
                 Some(Route { read_out: ReadOut::InTimeUnit(_), .. })
             )
         ))
