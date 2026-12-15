@@ -4,7 +4,6 @@ use super::wiring::{
 };
 use super::{
     InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
-    rendered_table_input,
 };
 use crate::default_function::{has_no_function_unwired, places_a_function};
 use crate::graph_scene::returned_code_type;
@@ -516,7 +515,8 @@ impl<'a> SceneLowering<'a> {
         // A renderer draws its particle scene's particles while nothing is wired into it - here,
         // in a graph, it draws nothing.
         let draws_nothing = self.kind == AuthoredSceneKind::Graph
-            && rendered_table_input(interface)
+            && interface
+                .rendered_table_input()
                 .is_some_and(|table| !self.is_wired(index, &table.contract.id));
         let pointing_to_a_particle_scene = |error: Error| {
             if draws_nothing {
@@ -814,7 +814,7 @@ fn drawn_particles(
     wired: &BTreeMap<SlotPath, Wire>,
     implicit: Option<&ImplicitInput>,
 ) -> Option<OutputPin<TypedAtConstruction>> {
-    let table_id = &rendered_table_input(interface)?.contract.id;
+    let table_id = &interface.rendered_table_input()?.contract.id;
     let particles = match implicit {
         Some(implicit) if implicit.id == table_id => Some(implicit.producer.clone()),
         Some(_) | None => {

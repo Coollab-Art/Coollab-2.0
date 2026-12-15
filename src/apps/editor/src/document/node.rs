@@ -10,7 +10,6 @@ use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
-pub use coollab_formats::ui_graph::QualityTrade;
 use coollab_formats::{
     AuthoredSceneKind, GRAPH_UI_NODE_PIN, PinsFrom, RuleCall, inherited_input_name,
     picker_defaults_arriving, sort_in_interface_order,
@@ -20,6 +19,7 @@ use coollab_scenes::{group_of, grouped_name};
 use egui_noodle::{Graph, InPin, InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
+pub use scene_format::QualityTrade;
 use slots::prelude::{BoolValue, Value};
 use slots::{
     ArchetypePart, Arriving, Binding, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot,

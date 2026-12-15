@@ -574,6 +574,23 @@ impl Interface {
             .find(|output| output.contract.role == Some(Role::Archetype(part)))
     }
 
+    /// The subject of a modifier drawing a Table (a Bundle) into what is no Table - particles
+    /// into sprites -, unlike a table operation, which gives back a Table. Inside a particle
+    /// scene, while no wire feeds it, the scene fills it with its particles. See
+    /// `358-Renderer and Analyzer Folded into Modifier.md`.
+    pub fn rendered_table_input(&self) -> Option<&InputSlot> {
+        if self.archetype() != Some(Archetype::Modifier) {
+            return None;
+        }
+        let is_table = |slot_type: SlotType| matches!(slot_type, SlotType::Bundle { .. });
+        let result = self.output_playing(ArchetypePart::ModifierOutput)?;
+        if is_table(result.contract.slot_type()) {
+            return None;
+        }
+        (self.input_playing(ArchetypePart::ModifierInput))
+            .filter(|input| is_table(input.contract.slot_type()))
+    }
+
     /// The inputs a wire into a scene of its archetype goes into, in its
     /// order (a transition's From then To, never its progress); with no
     /// archetype, every positional input taking a wire, in order.

@@ -1,7 +1,6 @@
 use super::interface::{
     function_of_a_position_2d_output, particle_scene_interface, particle_system,
 };
-use super::role::rendered_table_input;
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
@@ -531,7 +530,8 @@ fn place_renderer(
     let ui_node = scene.ui_node(index)?;
     let call = (ui_node.kind.as_placed_scene()).internal_context("a renderer places no scene")?;
     let interface = scene.scenes.get(call.scene)?.interface().ready_or_error()?;
-    let particles_id = &rendered_table_input(interface)
+    let particles_id = &interface
+        .rendered_table_input()
         .internal_context("a renderer draws no particles")?
         .contract
         .id;

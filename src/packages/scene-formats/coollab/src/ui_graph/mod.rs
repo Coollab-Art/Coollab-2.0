@@ -57,7 +57,7 @@ pub use owned::{
 pub use particles::{
     INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff,
     build_particle_preview_graph, include_renderers_id, makes_no_particles, overridden_columns,
-    particle_role, rendered_table_input, resolve_particle_conflicts, turn_off_in,
+    particle_role, resolve_particle_conflicts, turn_off_in,
 };
 pub(crate) use particles::{
     ParticleSystemUiNodes, build_particle_scene_graph, driven_roles, pack_pins,
@@ -67,16 +67,16 @@ pub(crate) use particles::{
 use crate::ui_node_kind::{split_hashes, value_encoding};
 use crate::{AuthoredSceneKind, OutputDeclaration, UiNodeKind};
 use bridges::routed_through_bridges;
+use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirValueFunction, UpdateRate};
 use compiler::particles::ParticleFilter;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
-use compiler::{BakeSetting, BoundSlots};
 pub(crate) use place::GraphIndex;
 pub(crate) use place::is_stored_at_a_resolution_scale;
 use place::{SceneLowering, output_stored_at};
 use runtime::AuthoredId;
-use scene_format::{SceneId, Scenes};
+use scene_format::{QualityTrade, SceneId, Scenes};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
     BoundTypes, Conversion, InheritedRole, InputSlot, Interface, LeafType, LibraryEntryId,
@@ -144,21 +144,6 @@ pub struct UiNode {
     /// of its scene's default.
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     pub quality: QualityTrade,
-}
-
-/// The user's trade of a UiNode's image for speed.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
-)]
-// 2.0.0-alpha.1 wrote neither field.
-#[serde(default)]
-pub struct QualityTrade {
-    /// What it places renders at the graph's render size times this (its `render_size` role),
-    /// and a function it outputs is stored at that size, read by every reader at full size.
-    pub resolution_scale: ResolutionScale,
-    /// Whether what reads a function it outputs reads it baked (`compiler::worth_baking`): the
-    /// user's switch, where Auto's estimate is wrong.
-    pub bake_setting: BakeSetting,
 }
 
 /// What placed an owned UiNode ([`UiNode::owner`]).

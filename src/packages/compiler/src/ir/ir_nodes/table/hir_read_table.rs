@@ -3,8 +3,14 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::{ColumnId, TableCellsSource};
-use slots::Table;
-use utils::{OptionExt, Result, ResultExt, internal_error};
+use slots::{NamedTable, SlotId, Table};
+use utils::{OptionExt, Result, ResultExt, internal_error, stable_hash};
+
+/// The id of the column holding the member `member` of a named Table: the same in every table of
+/// that name, so what one executable reads is found in any table its UiNode holds.
+pub fn named_column_id(member: &SlotId) -> ColumnId {
+    ColumnId::from_raw(stable_hash(member.as_str()))
+}
 
 /// Reads an authored table - from the simulation's tables store, or its own
 /// constant cells (`OpReadTable`) - and outputs the Table, a Bundle of one
@@ -61,6 +67,17 @@ impl HirReadTable {
             table,
             schema,
         })
+    }
+
+    /// The table of `source`, read by an input taking `named` (`KeyframeTable<T>`): its columns
+    /// [`named_column_id`]'s.
+    pub fn of_named(source: TableCellsSource, named: &NamedTable) -> Result<Self> {
+        let table = (named.slot_type()?.as_table())
+            .with_internal_context(|| format!("the {} is no Table", named.label()))?;
+        let columns: Vec<(ColumnId, String)> = (named.columns()?.into_iter())
+            .map(|(id, _, _)| (named_column_id(&id), id.to_string()))
+            .collect();
+        Self::new(source, table, &columns)
     }
 
     pub(crate) fn source(&self) -> &TableCellsSource {

@@ -3,6 +3,7 @@ use super::{UiNode, UiNodeIndex, interface_of};
 use crate::ui_graph::NodeId;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
+use compiler::ir::HirReadTable;
 use compiler::ir::{HirBundle, HirBundleMember};
 use compiler::pin::{
     InputPinGroup, OutputPin, OutputPins, PinType, TypedAtConstruction, produced_slot_type,
@@ -21,7 +22,6 @@ use slots::{
     SlotPath, SlotType, StorageRequirement, Stored, plug, refusal_error,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use table::named_table_read;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Connects the inputs of `node` as `wiring` wires them, then plugs those
@@ -124,7 +124,7 @@ fn plug_unwired_tables(
         let source = TableCellsSource::Stored {
             table: TableId::of_unwired_input(wiring.scene, wiring.node.into(), &slot),
         };
-        let mut read = named_table_read(source, &named)?;
+        let mut read = HirReadTable::of_named(source, &named)?;
         read.label = Some(pin.label().to_owned());
         pin.connect(graph.add_node(read))?;
     }

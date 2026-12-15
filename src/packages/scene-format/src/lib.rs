@@ -19,13 +19,15 @@
 mod compilable;
 mod interface_state;
 mod metadata;
+mod placement;
 
 pub use compilable::{Scene, SceneHashes, Scenes};
 pub use interface_state::InterfaceState;
 pub use metadata::{
-    EntryDeclaration, EntryMetadata, SIDECAR_EXTENSION, entry_of_sidecar,
-    read_sidecar_of, sidecar_path_of,
+    EntryDeclaration, EntryMetadata, SIDECAR_EXTENSION, entry_of_sidecar, read_sidecar_of,
+    sidecar_path_of,
 };
+pub use placement::QualityTrade;
 /// Defined in `runtime`, whose value store keys by it.
 pub use runtime::SceneId;
 

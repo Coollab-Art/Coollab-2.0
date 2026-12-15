@@ -10,7 +10,7 @@
 use super::bridges::declared_bridged_wires;
 use super::{
     BridgedWire, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, bridge_step_id,
-    bridge_step_pins, rendered_table_input,
+    bridge_step_pins,
 };
 use crate::default_function::places_a_function;
 use crate::ui_graph::NodeId;
@@ -334,7 +334,7 @@ fn is_renderer(graph: &impl OwnedNodesView, node: &UiNodeView, scenes: &Scenes) 
     let Some(placed) = node.kind.as_placed_scene() else {
         return false;
     };
-    let table = (scenes.interface(placed.scene)).and_then(|it| rendered_table_input(it));
+    let table = (scenes.interface(placed.scene)).and_then(|it| it.rendered_table_input());
     node.enabled
         && placed.placed_as == PlacedAs::Scene
         && table.is_some_and(|table| graph.wired_into(node.id, &table.contract.id).is_none())

@@ -865,7 +865,6 @@ mod test_scenes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_graph::rendered_table_input;
     use compiler::CompileDebugOptions;
     use compiler::ir::UpdateRate;
     use compiler::ir::{HirConstant, HirConstantDyn};
@@ -965,9 +964,13 @@ mod tests {
                 "{}",
                 scene.id
             );
-            assert!(rendered_table_input(&interface).is_none(), "{}", scene.id);
+            assert!(interface.rendered_table_input().is_none(), "{}", scene.id);
         }
-        assert!(rendered_table_input(&interface(&PARTICLE_SPRITES)).is_some());
+        assert!(
+            interface(&PARTICLE_SPRITES)
+                .rendered_table_input()
+                .is_some()
+        );
     }
 
     /// The menu files a scene by its archetype, which a built-in scene has no file to declare.

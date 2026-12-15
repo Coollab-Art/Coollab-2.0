@@ -3,17 +3,11 @@
 //! under an id the input gives it, created of the rows the input declares when its UiNode is placed.
 
 use crate::{AuthoredTable, Column, ColumnAlpha, Row, RowId, cell_text};
-use compiler::ir::HirReadTable;
-use runtime::{ColumnId, TableCells, TableCellsSource};
-use slots::{NamedTable, SlotId, TableRows};
+use compiler::ir::named_column_id;
+use runtime::TableCells;
+use slots::{NamedTable, TableRows};
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, stable_hash};
-
-/// The id of the column holding the member `member` of a named Table: the same in every table of
-/// that name, so what one executable reads is found in any table its UiNode holds.
-pub fn named_column_id(member: &SlotId) -> ColumnId {
-    ColumnId::from_raw(stable_hash(member.as_str()))
-}
+use utils::{OptionExt, Result};
 
 impl AuthoredTable {
     /// A table of the named Table `named` holding `rows`, the rows a declaration gives, the row
@@ -55,16 +49,6 @@ impl AuthoredTable {
             .collect::<Result<_>>()?;
         Ok(Self { columns, rows })
     }
-}
-
-/// The read of the table of `source`, of an input taking `named`.
-pub fn named_table_read(source: TableCellsSource, named: &NamedTable) -> Result<HirReadTable> {
-    let table = (named.slot_type()?.as_table())
-        .with_internal_context(|| format!("the {} is no Table", named.label()))?;
-    let columns: Vec<(ColumnId, String)> = (named.columns()?.into_iter())
-        .map(|(id, _, _)| (named_column_id(&id), id.to_string()))
-        .collect();
-    HirReadTable::new(source, table, &columns)
 }
 
 /// `rows` as the tables store holds a table of `named`.
