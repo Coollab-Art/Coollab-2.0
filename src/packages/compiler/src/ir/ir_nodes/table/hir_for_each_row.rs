@@ -4,7 +4,8 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruc
 use crate::role_input;
 use runtime::operations::prelude::*;
 use slots::{
-    Bundle, Held, InheritedRole, Member, MemberPath, ProducedEncoding, RowSource, SlotId, Table,
+    Bundle, Held, InheritedRole, Member, MemberPath, ProducedEncoding, Role, RowSource, SlotId,
+    Table,
 };
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
@@ -131,13 +132,23 @@ impl HirForEachRow {
         &self.arguments
     }
 
-    /// Passes `role`, which `producer` gives, to every row's call after its other arguments: a
-    /// role its callee compiled to read, which its interface does not list.
+    /// Passes `role`, which `producer` gives, to every row's call: a role its callee compiled to
+    /// read beyond what it passes - after its other arguments where its interface does not list
+    /// it, through the argument playing it shorter (an audio window) where it does.
     pub(crate) fn pass_role(
         &mut self,
         role: &InheritedRole,
         producer: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
+        if self.call.widen_role_argument(role).is_some() {
+            let argument = (self.arguments.iter_mut())
+                .find(|argument| argument.pin.plays(role))
+                .with_internal_context(|| {
+                    format!("a call made per row has no pin of the {role} role its call passes")
+                })?;
+            argument.pin.role = Some(Role::Inherited(role.clone()));
+            return argument.pin.connect(producer);
+        }
         self.call.add_role_argument(role);
         let mut pin = role_input(role);
         pin.connect(producer)?;

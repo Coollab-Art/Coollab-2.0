@@ -320,14 +320,31 @@ impl HirCall {
         &self.arguments
     }
 
-    /// Passes `role`, which `producer` gives, after its other arguments: a role its callee
-    /// compiled to read, which its interface does not list.
+    /// Passes `role`, which `producer` gives: a role its callee compiled to read beyond what it
+    /// passes - after its other arguments where its interface does not list it, through the
+    /// argument playing it shorter (an audio window) where it does.
     pub(crate) fn pass_role(
         &mut self,
         role: &InheritedRole,
         producer: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
-        self.add_role_argument(role).connect(producer)
+        match self.widen_role_argument(role) {
+            Some(argument) => argument.connect(producer),
+            None => self.add_role_argument(role).connect(producer),
+        }
+    }
+
+    /// Its argument playing `role` shorter, made to play it whole; `None` when none plays it.
+    pub(crate) fn widen_role_argument(
+        &mut self,
+        role: &InheritedRole,
+    ) -> Option<&mut InputPin<TypedAtConstruction>> {
+        let argument = self
+            .arguments
+            .iter_mut()
+            .find(|argument| argument.plays(role))?;
+        argument.role = Some(Role::Inherited(role.clone()));
+        Some(argument)
     }
 
     /// Its argument playing `role`, added after the others, unwired: what [`Self::pass_role`]

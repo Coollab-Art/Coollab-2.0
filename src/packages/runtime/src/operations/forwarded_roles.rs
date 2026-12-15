@@ -3,8 +3,8 @@ use crate::prelude::*;
 
 /// What a container passes the bodies it calls besides their positional
 /// arguments: its own pins of the inherited roles they read (a scene's
-/// render size), and, per body, which of them fill its role parameters, in
-/// order. Every container's planned calls get them the same way
+/// render size), one per part of a role whose value is a Bundle (the audio),
+/// and, per body, which of them fill its role parameters, in order. Every container's planned calls get them the same way
 /// (`Operation::plan`), after what its own plan passes
 /// (`249-Role Parameters.md`, `250-Clock Roles.md`).
 #[derive(Debug, Clone, Default, Hash, InputPins)]

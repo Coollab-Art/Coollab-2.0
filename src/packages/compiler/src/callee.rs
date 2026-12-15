@@ -322,7 +322,8 @@ impl Callee {
     }
 
     /// The roles of a body's parameters after its positional ones, in order, as it declares them
-    /// before it compiles: its compile may add more (`pass_roles_callees_read`).
+    /// before it compiles: its compile may add more, or widen an audio window
+    /// (`pass_roles_callees_read`).
     pub fn body_roles(&self) -> &[InheritedRole] {
         self.0.body.as_ref().map_or(&[], |body| &body.roles)
     }

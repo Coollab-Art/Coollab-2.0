@@ -2547,38 +2547,8 @@ fn two_audio_readers_ask_for_the_longer_window_once() {
 fn a_nested_scene_s_longer_window_is_forwarded_to_its_caller() {
     let long = Duration::from_secs(2);
     for listed in [true, false] {
-        let callee = {
-            let mut scene = HirGraph::new();
-            let window = scene.add_node(HirAudioWindow::new(long));
-            let mut rate =
-                HirBundleMember::new(Bundle::from(audio_table()), &audio_sample_rate_id()).unwrap();
-            rate.bundle.connect(window).unwrap();
-            let rate = scene.add_node(rate);
-            scene.set_output(rate);
-            Callee::compiling("hears two seconds", scene)
-        };
-        let interface = Interface {
-            inputs: (listed
-                .then(|| InputSlot::of_inherited_role(InheritedRole::Audio { history: long })))
-            .into_iter()
-            .collect(),
-            outputs: vec![OutputSlot::new(OutputSlotContract::new(
-                SlotId::new("rate").unwrap(),
-                LeafType::single(ValueType::Frequency),
-                ProducedEncoding::AtRuntime,
-            ))],
-        };
         let mut graph = HirGraph::new();
-        let call = graph.add_node(
-            HirCall::new(
-                "hears",
-                &interface,
-                &BoundTypes::default(),
-                callee,
-                UpdateRate::EveryFrame,
-            )
-            .unwrap(),
-        );
+        let call = graph.add_node(hearing(long, listed));
         let short = graph.add_node(HirAudioWindow::new(Duration::from_millis(100)));
         graph.add_output("rate", call.output_pin().unwrap());
         graph.add_output("short", short);
@@ -2589,6 +2559,115 @@ fn a_nested_scene_s_longer_window_is_forwarded_to_its_caller() {
             "listed in the interface: {listed}"
         );
     }
+}
+
+/// A body hearing a short window, whose compile finds it hears a longer one - through a call whose
+/// interface does not list it -, widens its audio parameter: its container's pin, playing the
+/// short window, takes the longer one, and so does the root's parameter feeding it.
+#[test]
+fn a_body_whose_compile_hears_a_longer_window_is_passed_it() {
+    let long = Duration::from_secs(2);
+    let rate = || DataType::Slot(SlotType::Leaf(LeafType::single(ValueType::Frequency)));
+    let some = HirGraph::of_one_parameter::<DtyBytes, _>("bytes", |body, _| {
+        hearing_short_then_long(body, long)
+    });
+    let none = {
+        let mut none = HirGraph::new();
+        let rate = none.add_node(HirConstant::new(FrequencyValue(48000.0)));
+        none.set_output(rate);
+        none
+    };
+    let mut graph = HirGraph::new();
+    let file = {
+        let mut file = HirLoadFile::new();
+        file.path
+            .connect(graph.add_node(HirConstant::new(PathValue::new("a.wav"))));
+        graph.add_node(file)
+    };
+    let mut match_option =
+        HirMatchOption::new(DataType::BYTES, rate(), Box::new(some), Box::new(none));
+    match_option.option.connect(file).unwrap();
+    let heard = graph.add_node(match_option);
+    graph.add_output("rate", heard);
+
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    assert_eq!(audio_parts(&executable), audio_parts_asking(long));
+}
+
+/// A call whose interface lists a short window of the audio, of a scene whose compile finds it
+/// hears a longer one: the call's argument takes the longer one, and so does its caller's
+/// parameter.
+#[test]
+fn a_call_whose_compile_hears_a_longer_window_is_passed_it() {
+    let long = Duration::from_secs(2);
+    let short = Duration::from_millis(100);
+    let mut scene = HirGraph::new();
+    let rate = hearing_short_then_long(&mut scene, long);
+    scene.set_output(rate);
+    let interface = Interface {
+        inputs: vec![InputSlot::of_inherited_role(InheritedRole::Audio {
+            history: short,
+        })],
+        outputs: vec![OutputSlot::new(OutputSlotContract::new(
+            SlotId::new("rate").unwrap(),
+            LeafType::single(ValueType::Frequency),
+            ProducedEncoding::AtRuntime,
+        ))],
+    };
+    let mut graph = HirGraph::new();
+    let call = HirCall::new(
+        "hears short",
+        &interface,
+        &BoundTypes::default(),
+        Callee::compiling("hears short, then long", scene),
+        UpdateRate::EveryFrame,
+    )
+    .unwrap();
+    let call = graph.add_node(call);
+    graph.add_output("rate", call.output_pin().unwrap());
+
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    assert_eq!(audio_parts(&executable), audio_parts_asking(long));
+}
+
+/// Into `graph`, a read of a short window of the audio, and a call hearing `long`, which only its
+/// compile finds: the rate the call gives.
+fn hearing_short_then_long(graph: &mut HirGraph, long: Duration) -> OutputPin<TypedAtConstruction> {
+    graph.add_node(HirAudioWindow::new(Duration::from_millis(100)));
+    graph.add_node(hearing(long, false)).output_pin().unwrap()
+}
+
+/// A call of a scene hearing `history` of the audio, its interface listing that role where
+/// `listed`, else only its compile finding it read.
+fn hearing(history: Duration, listed: bool) -> HirCall {
+    let callee = {
+        let mut scene = HirGraph::new();
+        let window = scene.add_node(HirAudioWindow::new(history));
+        let mut rate =
+            HirBundleMember::new(Bundle::from(audio_table()), &audio_sample_rate_id()).unwrap();
+        rate.bundle.connect(window).unwrap();
+        let rate = scene.add_node(rate);
+        scene.set_output(rate);
+        Callee::compiling("hears", scene)
+    };
+    let interface = Interface {
+        inputs: (listed.then(|| InputSlot::of_inherited_role(InheritedRole::Audio { history })))
+            .into_iter()
+            .collect(),
+        outputs: vec![OutputSlot::new(OutputSlotContract::new(
+            SlotId::new("rate").unwrap(),
+            LeafType::single(ValueType::Frequency),
+            ProducedEncoding::AtRuntime,
+        ))],
+    };
+    HirCall::new(
+        "hears",
+        &interface,
+        &BoundTypes::default(),
+        callee,
+        UpdateRate::EveryFrame,
+    )
+    .unwrap()
 }
 
 /// The history and the part index of each entry parameter playing the audio role, in the
