@@ -1,14 +1,13 @@
 use super::{
-    InputDefault, InputsFrom, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of,
+    InputsFrom, Producer, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of,
     node_at,
 };
 use crate::default_function::{has_no_function_unwired, places_a_function};
 use crate::graph_scene::returned_code_type;
 use crate::ui_node_kind::{function_of_a_position_2d_accepts, graph_ui_node_pin_id};
 use crate::{
-    AuthoredSceneKind, DEFAULT_FUNCTION_INPUT, GRAPH_UI_NODE_PIN, InputDeclaration,
-    NestedUiPlacement, OutputDeclaration, Placement, UiNodeKind, VALUE_INPUT,
-    own_ui_node_value_key,
+    AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, NestedUiPlacement, OutputDeclaration,
+    Placement, UiNodeKind, VALUE_INPUT, default_function_input, own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirStored, ValueFunctionType};
@@ -45,7 +44,7 @@ pub(super) struct SceneLowering<'a> {
     enclosing: Vec<AuthoredId>,
     inputs: InputsFrom,
     /// What each UiNode, and each placement nested in one, placed so far gives, by its id.
-    producers: HashMap<AuthoredId, Placed<'a>>,
+    producers: HashMap<Producer, Placed<'a>>,
     /// The UiNode previewed, placed even where it feeds only inputs calling a scene on each row,
     /// which compile it into their own.
     pub(super) previewed: Option<UiNodeIndex>,
@@ -222,12 +221,12 @@ impl<'a> SceneLowering<'a> {
 
     /// The outputs of the UiNode at `index`, once placed.
     pub(super) fn built(&self, index: UiNodeIndex) -> Option<&OutputPins> {
-        let id = (self.ui_node(index).ok()?.id()).as_authored();
+        let id = Producer::UiNode(self.ui_node(index).ok()?.id());
         Some(&self.producers.get(&id)?.outputs)
     }
 
     /// What the UiNode, or the placement nested in one, `id` gives, once placed, to read.
-    pub(super) fn placed_mut(&mut self, id: AuthoredId) -> Option<&mut Placed<'a>> {
+    pub(super) fn placed_mut(&mut self, id: Producer) -> Option<&mut Placed<'a>> {
         self.producers.get_mut(&id)
     }
 
@@ -304,13 +303,14 @@ impl<'a> SceneLowering<'a> {
                 (Placed::outputs(outputs), warnings)
             }
         };
-        self.producers.insert(ui_node.id().as_authored(), placed);
+        self.producers
+            .insert(Producer::UiNode(ui_node.id()), placed);
         Ok(warnings)
     }
 
     /// What the Input UiNode at `index`, declaring `input`, gives with nothing to feed it, its graph
     /// shown on its own: a function of a `Position2D` the function standing in for its graph's
-    /// input ([`InputDefault::Function`]) - else, where its project holds none, the transparent
+    /// input ([`crate::default_function_input`]) - else, where its project holds none, the transparent
     /// ImageData; a value the default set on it ([`Self::read_own_value_slot`]). With the warnings
     /// of the function.
     fn input_default(
@@ -323,12 +323,12 @@ impl<'a> SceneLowering<'a> {
             let value = self.read_own_value_slot(graph, index, &input.label)?;
             return Ok((value, Vec::new()));
         }
-        let Some(InputDefault::Function(function)) = &self.ui_node(index)?.input_default else {
+        let input = default_function_input();
+        let Some(function) = self.ui_node(index)?.nested().get(&input) else {
             return Ok((unwired_image_data(graph).into_output_pin(), Vec::new()));
         };
-        let input = SlotId::new(DEFAULT_FUNCTION_INPUT)?;
         let warnings = self.place_nested(graph, function, &input, None)?;
-        let from = function.placement.id.as_authored();
+        let from = Producer::Placement(function.placement.id);
         let output = SlotPath::of_slot(function.output.clone());
         let producer = self.read_feed(graph, from, &output, None, &SlotPath::of_slot(input))?;
         Ok((producer, warnings))
@@ -616,7 +616,7 @@ impl<'a> SceneLowering<'a> {
                 continue;
             }
             warnings.extend(self.place_nested(graph, nested, input, particles)?);
-            let from = nested.placement.id.as_authored();
+            let from = Producer::Placement(nested.placement.id);
             let output = SlotPath::of_slot(nested.output.clone());
             let producer = self.read_feed(graph, from, &output, reads, &into)?;
             let output_contract = (self.producers.get(&from))
@@ -637,13 +637,14 @@ impl<'a> SceneLowering<'a> {
         particles: Option<&OutputPin<TypedAtConstruction>>,
     ) -> Result<Vec<Error>> {
         let label = &nested.placement.label;
-        let id = nested.placement.id.as_authored();
-        let located = |error: Error| error.context(format!("the node '{label}'")).attach(id);
+        let id = nested.placement.id;
+        let located =
+            |error: Error| (error.context(format!("the node '{label}'"))).attach(id.as_authored());
         let (placed, warnings) =
             (self.place_placement(graph, Site::nested(nested), None, particles)).with_context(
                 || format!("placing '{label}', the function of its input '{input}'"),
             )?;
-        self.producers.insert(id, placed);
+        self.producers.insert(Producer::Placement(id), placed);
         Ok(warnings.into_iter().map(located).collect())
     }
 }

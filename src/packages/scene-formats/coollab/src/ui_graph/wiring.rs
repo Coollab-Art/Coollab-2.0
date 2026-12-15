@@ -3,10 +3,9 @@
 //! each row.
 
 use super::place::SceneLowering;
-use super::{UiNodeIndex, interface_of};
+use super::{Producer, UiNodeIndex, interface_of};
 use compiler::hir_graph::HirGraph;
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
-use runtime::AuthoredId;
 use scene_format::{Wire, read_member};
 use slots::{InputSlotContract, Interface, PassableScene, SlotPath, SlotType, refusal_error};
 use std::collections::BTreeMap;
@@ -48,7 +47,7 @@ impl<'a> SceneLowering<'a> {
             if reads.is_some_and(InputSlotContract::is_called_on_rows) {
                 continue;
             }
-            let from = (self.ui_node(connection.from)?.id()).as_authored();
+            let from = Producer::UiNode(self.ui_node(connection.from)?.id());
             let producer = self.read_feed(
                 graph,
                 from,
@@ -78,7 +77,7 @@ impl<'a> SceneLowering<'a> {
     pub(super) fn read_feed(
         &mut self,
         graph: &mut HirGraph,
-        from: AuthoredId,
+        from: Producer,
         output: &SlotPath,
         reads: Option<&InputSlotContract>,
         into: &SlotPath,

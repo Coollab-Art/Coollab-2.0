@@ -66,7 +66,8 @@ pub(crate) use particles::{
 
 use crate::ui_node_kind::{split_hashes, value_encoding};
 use crate::{
-    AuthoredSceneKind, NestedUiPlacement, OutputDeclaration, Placement, StoredKind, UiNodeKind,
+    AuthoredSceneKind, InputDeclaration, NestedUiPlacement, OutputDeclaration, Placement,
+    StoredKind, UiNodeKind,
 };
 use bridges::routed_through_bridges;
 use compiler::BoundSlots;
@@ -77,6 +78,7 @@ use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 pub(crate) use place::GraphIndex;
 
 use place::SceneLowering;
+use runtime::AuthoredId;
 use scene_format::{SceneId, ScenePlacementId, Scenes, output_stored_at};
 use slots::prelude::{Value, hash_value};
 use slots::{
@@ -107,6 +109,41 @@ impl NodeId {
     }
 }
 
+/// What feeds an input - a UiNode of the canvas, wired into it, or a placement nested in it -
+/// and what a planned placement is nested in: each by the id only it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Producer {
+    UiNode(NodeId),
+    Placement(ScenePlacementId),
+}
+
+impl Producer {
+    /// The id it is keyed by in a call path, which what it owns derives its own from.
+    pub fn as_authored(self) -> AuthoredId {
+        match self {
+            Producer::UiNode(id) => id.as_authored(),
+            Producer::Placement(id) => id.as_authored(),
+        }
+    }
+
+    /// The canvas UiNode it is; `None` for a nested placement.
+    pub fn ui_node(self) -> Option<NodeId> {
+        match self {
+            Producer::UiNode(id) => Some(id),
+            Producer::Placement(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Producer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Producer::UiNode(id) => write!(formatter, "node {id}"),
+            Producer::Placement(id) => write!(formatter, "placement {id}"),
+        }
+    }
+}
+
 /// Addresses a UiNode within one [`UiGraph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct UiNodeIndex(pub usize);
@@ -114,18 +151,20 @@ pub struct UiNodeIndex(pub usize);
 /// One UiNode the user placed on the canvas.
 #[derive(Debug, Clone)]
 pub struct UiNode {
-    /// Its id while it is intrinsic to its scene; a placement's is its placement's, which
-    /// [`Self::id`] reads instead, so that the two cannot disagree.
-    intrinsic_id: NodeId,
-    pub kind: UiNodeKind,
+    kind: UiNodeKind,
+    /// Its id and what is nested in its inputs, for a UiNode intrinsic to its scene; `None` for a
+    /// placement, which holds its own ([`Self::id`], [`Self::nested`]).
+    intrinsic: Option<Intrinsic>,
     /// The Bundle inputs, and members of them, the user split into their
     /// members' pins. Each member left unwired takes the rest's, or with no
     /// rest wired is plugged as an unwired input is. One its scene no longer
     /// declares, or no longer as a Bundle, is read as not split.
     pub split_inputs: BTreeSet<SlotPath>,
-    /// An Input's: what it gives shown on its own; `None` for any other, and for an Input of a
-    /// value whose type no value sets, or of an image no function stands in for.
-    pub input_default: Option<InputDefault>,
+    /// An Input of a value's: the value set on it, which its graph's interface gives the UiNodes
+    /// placing it, and it gives shown on its own; `None` for any other, and for one whose type no
+    /// value sets. An Input of an image's stand-in function is nested in it
+    /// ([`crate::default_function_input`]).
+    pub input_default: Option<Value>,
     /// Whether it takes part: a disabled rule or Table of particles is left
     /// out of its particle system, kept with its wiring. Every other UiNode
     /// is enabled.
@@ -140,24 +179,11 @@ pub struct UiNode {
     pub owner: Option<Owner>,
 }
 
-/// What an Input UiNode gives shown on its own ([`UiNode::input_default`]).
+/// What a UiNode intrinsic to its scene holds that a placement holds itself ([`UiNode::intrinsic`]).
 #[derive(Debug, Clone)]
-pub enum InputDefault {
-    /// The value set on it, which its graph's interface gives the UiNodes placing it.
-    Value(Value),
-    /// The function standing in for its image input ([`crate::DEFAULT_FUNCTION_INPUT`]): its
-    /// default function, or one the user picked.
-    Function(NestedUiPlacement),
-}
-
-impl InputDefault {
-    /// The value set on it; `None` for a function.
-    pub fn value(&self) -> Option<&Value> {
-        match self {
-            InputDefault::Value(value) => Some(value),
-            InputDefault::Function(_) => None,
-        }
-    }
+struct Intrinsic {
+    id: NodeId,
+    nested: BTreeMap<SlotId, NestedUiPlacement>,
 }
 
 /// What placed an owned UiNode ([`UiNode::owner`]).
@@ -217,27 +243,92 @@ impl UiNode {
         )
     }
 
-    /// Which UiNode it is, across every edit: what its scene's state is kept under, what the
-    /// values of its inputs left unwired are keyed by, and what its errors and warnings point at.
-    /// Its placement's id, for one placing a scene.
-    pub fn id(&self) -> NodeId {
-        match self.kind.placement() {
-            Some(placement) => NodeId::placing(placement.id),
-            None => self.intrinsic_id,
+    /// As [`Self::new`], of a kind already placed: [`Self::placing`] its placement, which keeps
+    /// its own id, else [`Self::intrinsic`] as `id`.
+    pub fn of_kind(id: NodeId, kind: UiNodeKind) -> Self {
+        match kind {
+            UiNodeKind::Placement(placement) => Self::placing(placement),
+            kind => Self::intrinsic(id, kind),
         }
     }
 
-    /// As [`Self::new`], of a kind already placed: a placement keeps its own id.
-    pub fn of_kind(id: NodeId, kind: UiNodeKind) -> Self {
+    /// The canvas UiNode placing `placement`, its id its placement's.
+    pub fn placing(placement: Placement) -> Self {
+        Self::of_parts(UiNodeKind::Placement(placement), None)
+    }
+
+    /// The UiNode `id` intrinsic to its scene, of `kind`, nothing nested in it. Never of a
+    /// placement, which [`Self::of_kind`] places instead.
+    fn intrinsic(id: NodeId, kind: UiNodeKind) -> Self {
+        let intrinsic = Intrinsic {
+            id,
+            nested: BTreeMap::new(),
+        };
+        Self::of_parts(kind, Some(intrinsic))
+    }
+
+    fn of_parts(kind: UiNodeKind, intrinsic: Option<Intrinsic>) -> Self {
         UiNode {
-            intrinsic_id: id,
             kind,
+            intrinsic,
             split_inputs: BTreeSet::new(),
             input_default: None,
             enabled: true,
             filter: ParticleFilter::default(),
             owner: None,
         }
+    }
+
+    /// Which UiNode it is, across every edit: what its scene's state is kept under, what the
+    /// values of its inputs left unwired are keyed by, and what its errors and warnings point at.
+    /// Its placement's id, for one placing a scene.
+    pub fn id(&self) -> NodeId {
+        match &self.kind {
+            UiNodeKind::Placement(placement) => NodeId::placing(placement.id),
+            _ => self.intrinsic_part().id,
+        }
+    }
+
+    /// What is nested in its inputs, by input: a placement's, or an Input of an image's function
+    /// standing in for its input ([`crate::default_function_input`]).
+    pub fn nested(&self) -> &BTreeMap<SlotId, NestedUiPlacement> {
+        match &self.kind {
+            UiNodeKind::Placement(placement) => &placement.nested,
+            _ => &self.intrinsic_part().nested,
+        }
+    }
+
+    /// As [`Self::nested`], to edit.
+    #[expect(
+        clippy::unwrap_used,
+        reason = "only `Self::intrinsic` builds a UiNode placing no scene, with its `Intrinsic`"
+    )]
+    pub fn nested_mut(&mut self) -> &mut BTreeMap<SlotId, NestedUiPlacement> {
+        match &mut self.kind {
+            UiNodeKind::Placement(placement) => &mut placement.nested,
+            _ => &mut self.intrinsic.as_mut().unwrap().nested,
+        }
+    }
+
+    #[expect(
+        clippy::unwrap_used,
+        reason = "only `Self::intrinsic` builds a UiNode placing no scene, with its `Intrinsic`"
+    )]
+    fn intrinsic_part(&self) -> &Intrinsic {
+        self.intrinsic.as_ref().unwrap()
+    }
+
+    /// What it is: a placement, or the kind of UiNode intrinsic to its scene.
+    pub fn kind(&self) -> &UiNodeKind {
+        &self.kind
+    }
+
+    /// The Input it declares, to edit; `None` for any other kind.
+    pub fn input_mut(&mut self) -> Option<&mut InputDeclaration> {
+        let UiNodeKind::Input(input) = &mut self.kind else {
+            return None;
+        };
+        Some(input)
     }
 
     /// What errors and profiles call it: its placement's label, or its name and its id.
@@ -255,12 +346,21 @@ impl UiNode {
         self.kind.placement_mut()
     }
 
+    /// The placements it holds outermost, to edit: its own, or those nested in an intrinsic
+    /// UiNode's inputs.
+    fn outermost_placements_mut(&mut self) -> impl Iterator<Item = &mut Placement> {
+        let nested = (self.intrinsic.iter_mut())
+            .flat_map(|intrinsic| intrinsic.nested.values_mut())
+            .map(|nested| &mut nested.placement);
+        self.kind.placement_mut().into_iter().chain(nested)
+    }
+
     /// As [`UiNodeKind::hash_split`], its default only read by its graph's
     /// interface, and the values set on its placement's compile-time inputs compiled.
     fn hash_split(&self, compiled: &mut impl Hasher, interface_only: &mut impl Hasher) {
         let UiNode {
-            intrinsic_id: _,
             kind,
+            intrinsic,
             split_inputs,
             input_default,
             enabled,
@@ -269,16 +369,13 @@ impl UiNode {
         } = self;
         (self.id(), split_inputs).hash(compiled);
         (enabled, filter, owner).hash(compiled);
-        let function = match input_default {
-            Some(InputDefault::Function(function)) => Some(function),
-            Some(InputDefault::Value(_)) | None => None,
-        };
-        if let Some(function) = function {
-            function.output.hash(compiled);
+        let nested_in_intrinsic = (intrinsic.iter()).flat_map(|intrinsic| &intrinsic.nested);
+        for (input, function) in nested_in_intrinsic.clone() {
+            (input, &function.output).hash(compiled);
             function.placement.hash_compiled(compiled);
         }
-        let placements =
-            (self.placement().into_iter()).chain(function.map(|function| &function.placement));
+        let placements = (self.placement().into_iter())
+            .chain(nested_in_intrinsic.map(|(_, function)| &function.placement));
         for placement in placements.flat_map(Placement::placements) {
             placement.id.hash(compiled);
             for (slot, value) in &placement.values {
@@ -286,8 +383,7 @@ impl UiNode {
                 hash_value(value, compiled);
             }
         }
-        let own_value = input_default.as_ref().and_then(InputDefault::value);
-        kind.hash_split(own_value, compiled, interface_only);
+        kind.hash_split(input_default.as_ref(), compiled, interface_only);
     }
 }
 

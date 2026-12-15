@@ -59,7 +59,7 @@ pub use derived_pins::{DerivedPins, InputValues, PlacementView, ProjectedNode};
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, AuthoredIdMinter, NodeId, SceneId, new_scene_id};
-pub use owned::{FunctionInput, TakesAFunction};
+pub use owned::{FunctionInput, TakesAFunction, owned_node_id};
 pub(crate) use particles::TranslatedParticleScene;
 pub use particles::{ParticleChanges, PlacingRule, imagined_node};
 pub use person::{Person, session_name};

@@ -9,8 +9,8 @@ use super::{Document, Edit, NodeId, Owner, PlacementValues, StoredKind, input_id
 use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{
-    BridgedWire, ImplicitRenderer, NestedToPlace, OwnedNodesView, OwnedPlan, UiNodeView,
-    places_a_renderer, plan_owned_nodes,
+    BridgedWire, ImplicitRenderer, NestedToPlace, OwnedNodesView, OwnedPlan, Producer, UiNodeView,
+    owned_id, places_a_renderer, plan_owned_nodes,
 };
 use coollab_scenes::SceneLibrary;
 use egui::Pos2;
@@ -262,7 +262,8 @@ impl Document {
                 });
             let own_defaults = &in_project.dependencies().owned_entry_copies;
             let plan = plan_owned_nodes(source, own_defaults, self.compilable_scenes(), implicit)?;
-            failures.extend(plan.errors.iter().cloned());
+            failures
+                .extend((plan.errors.iter()).map(|(node, error)| (node_of(*node), error.clone())));
             edits.extend(plan_edits(source, scene, plan)?);
         }
         Ok((edits, failures))
@@ -282,7 +283,7 @@ impl Document {
         let scene = (self.scene_of(owner))
             .with_internal_context(|| format!("node {owner} is in no scene"))?;
         let plan = OwnedPlan {
-            nested: vec![(owner, input, nested)],
+            nested: vec![(source.producer_of(owner), input, nested)],
             ..OwnedPlan::default()
         };
         plan_edits(source, scene, plan)
@@ -293,7 +294,7 @@ impl Document {
 /// nested in its owner, each owned UiNode placed at its owner.
 fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<Vec<Edit>> {
     // One nested in another removed goes with it.
-    let removed: BTreeSet<NodeId> = plan.removed.iter().copied().collect();
+    let removed: BTreeSet<NodeId> = plan.removed.iter().copied().map(node_of).collect();
     let nested_in_removed = |mut node: NodeId| {
         while let Some(Owner::Input { node: owner, .. }) =
             source.node(node).and_then(|it| it.payload.node.owner())
@@ -305,7 +306,7 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
         }
         false
     };
-    let mut edits: Vec<Edit> = (plan.removed.into_iter())
+    let mut edits: Vec<Edit> = (removed.iter().copied())
         .filter(|node| !nested_in_removed(*node))
         .map(Edit::RemoveNode)
         .collect();
@@ -333,8 +334,8 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
     }
     for (owner, input, nested) in plan.nested {
         edits.push(Edit::AddOwned {
-            id: nested.id,
-            owner,
+            id: NodeId::placing(nested.id),
+            owner: node_of(owner),
             input,
             output: output_id(nested.output.as_str()),
             kind: StoredKind::placing_scene(nested.scene),
@@ -342,9 +343,38 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
         });
     }
     for (node, slot, table) in plan.tables {
+        let node = node_of(node);
         edits.push(Edit::AddNodeTable { node, slot, table });
     }
     Ok(edits)
+}
+
+/// The UiNode the document keys `producer` by: a placement nested in an input is a hidden UiNode
+/// of its own, of the same value as its placement's id.
+fn node_of(producer: Producer) -> NodeId {
+    match producer {
+        Producer::UiNode(id) => id,
+        Producer::Placement(id) => NodeId::placing(id),
+    }
+}
+
+/// The id of the hidden UiNode placing `scene` that the UiNode `owner` owns for its input
+/// `input`, as [`owned_id`] derives it.
+pub fn owned_node_id(owner: NodeId, input: &SlotId, scene: SceneId) -> NodeId {
+    // Derived from the value of the owner's id, which an owner of either kind shares.
+    NodeId::placing(owned_id(Producer::UiNode(owner), input, scene))
+}
+
+impl GraphSource {
+    /// What the planner reads the UiNode `id` as: a placement nested in an input, for one an input
+    /// owns, else a UiNode.
+    fn producer_of(&self, id: NodeId) -> Producer {
+        let owner = self.node(id).and_then(|node| node.payload.node.owner());
+        match owner {
+            Some(Owner::Input { .. }) => Producer::Placement(id.of_its_placement()),
+            Some(Owner::Wire { .. } | Owner::Scene) | None => Producer::UiNode(id),
+        }
+    }
 }
 
 impl OwnedNodesView for GraphSource {
@@ -355,30 +385,31 @@ impl OwnedNodesView for GraphSource {
             .map(|(id, node)| {
                 let owner = node.payload.owner();
                 UiNodeView {
-                    id,
+                    id: self.producer_of(id),
                     kind: node.payload.kind(),
                     owner: owner.and_then(Owner::of_a_ui_node),
-                    nested_in: owner.and_then(Owner::fed),
+                    nested_in: (owner.and_then(Owner::fed))
+                        .map(|(owner, input)| (self.producer_of(owner), input)),
                     enabled: node.payload.enabled(),
                 }
             })
             .collect()
     }
 
-    fn wired_into(&self, node: NodeId, input: &SlotId) -> Option<NodeId> {
+    fn wired_into(&self, node: Producer, input: &SlotId) -> Option<Producer> {
         let to = InPin {
-            node,
+            node: node_of(node),
             input: input_id(input.as_str()),
         };
-        self.wired_into.get(&to).copied()
+        self.wired_into.get(&to).map(|from| self.producer_of(*from))
     }
 
-    fn holds_table(&self, node: NodeId, slot: &SlotPath) -> bool {
-        (self.node(node)).is_some_and(|node| node.payload.tables().contains_key(slot))
+    fn holds_table(&self, node: Producer, slot: &SlotPath) -> bool {
+        (self.node(node_of(node))).is_some_and(|node| node.payload.tables().contains_key(slot))
     }
 
-    fn is_function_argument(&self, node: NodeId, input: &SlotId) -> bool {
-        (self.node(node)).is_some_and(|node| node.payload.is_function_argument(input))
+    fn is_function_argument(&self, node: Producer, input: &SlotId) -> bool {
+        (self.node(node_of(node))).is_some_and(|node| node.payload.is_function_argument(input))
     }
 
     // As the projection plugs them, at their UiNodes' placements.

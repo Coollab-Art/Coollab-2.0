@@ -3,9 +3,10 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
+use crate::document::owned_node_id;
 use crate::document::{Edit, NodeId, input_id};
 use crate::placeable::verify_placeable;
-use coollab_formats::ui_graph::{NestedToPlace, output_feeding, owned_id};
+use coollab_formats::ui_graph::{NestedToPlace, output_feeding};
 use egui_noodle::InPin;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -31,7 +32,7 @@ impl Command for PickScene {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let slot = SlotId::new(&self.slot)?;
         let scene = self.scene.scene(ctx)?;
-        let picked = owned_id(self.node, &slot, scene);
+        let picked = owned_node_id(self.node, &slot, scene);
         let replaced = ctx.document.owned_at(self.node, &slot);
         if replaced == Some(picked) {
             return Ok(CommandOutput::Nothing.into());
@@ -77,7 +78,7 @@ impl Command for PickScene {
             ctx.apply(Edit::RemoveWire(hidden))?;
         }
         let nested = NestedToPlace {
-            id: picked,
+            id: picked.of_its_placement(),
             name,
             scene,
             values_set_by_owner: BTreeMap::new(),

@@ -910,16 +910,14 @@ mod graph_scenes {
         let edited = |edit: &dyn Fn(&mut UiNode, &mut InputDeclaration)| {
             let mut graph = child_graph();
             let node = &mut graph.nodes[0];
-            let UiNodeKind::Input(mut input) = node.kind.clone() else {
-                panic!("the first UiNode of the child graph is its Input");
-            };
+            let mut input = node.input_mut().unwrap().clone();
             edit(node, &mut input);
-            node.kind = UiNodeKind::Input(input);
+            *node.input_mut().unwrap() = input;
             graph
         };
         let interface_only_edits = [
             edited(&|node, _| {
-                node.input_default = Some(InputDefault::Value(Value::Number(NumberValue(2.0))));
+                node.input_default = Some(Value::Number(NumberValue(2.0)));
             }),
             edited(&|_, input| {
                 input.editing_spec = EditingSpec::of_soft_range(-1.0, 1.0);

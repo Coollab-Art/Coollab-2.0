@@ -5,8 +5,8 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::Owner;
+use crate::document::owned_node_id;
 use crate::document::{Document, NodeId};
-use coollab_formats::ui_graph::owned_id;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{OptionExt, Result, user_error};
@@ -27,7 +27,7 @@ impl Command for CollapseIntoInput {
             .with_internal_context(|| format!("collapsing node {}, placing no scene", self.node))?;
         let (owner_node, input) = owner.fed().internal_context("collapsing into no input")?;
         // Derived, as the id of every UiNode an input owns is.
-        let id = owned_id(owner_node, input, scene);
+        let id = owned_node_id(owner_node, input, scene);
         add_again_under_id(ctx, self.node, id, |node| node.owner = Some(owner))?;
         Ok(CommandOutput::Nothing.into())
     }

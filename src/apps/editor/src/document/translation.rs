@@ -3,8 +3,8 @@
 
 use super::scene::GraphSource;
 use super::{Document, NodeId, Owner, ProjectedNode, SceneId, UiNode, UiNodeKind};
-use coollab_formats::ui_graph::{self, InputDefault, UiConnection, UiGraph, UiNodeIndex};
-use coollab_formats::{DEFAULT_FUNCTION_INPUT, NestedUiPlacement};
+use coollab_formats::NestedUiPlacement;
+use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
 use slots::{Side, SlotId};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
@@ -118,8 +118,8 @@ fn ui_node(source: &GraphSource, id: NodeId, node: ProjectedNode<'_>) -> ui_grap
     // TODO(Time) the UiNode's inspector sets its placement's update rate, saved in the document.
     let compile_time_values = node.input_values().compile_time_values();
     let kind = (node.kind()).with_values(compile_time_values);
-    let mut nested = nested_in(source, id);
     let mut ui_node = ui_graph::UiNode::of_kind(id, kind);
+    *ui_node.nested_mut() = nested_in(source, id);
     ui_node.split_inputs = node
         .split_pins()
         .iter()
@@ -127,25 +127,17 @@ fn ui_node(source: &GraphSource, id: NodeId, node: ProjectedNode<'_>) -> ui_grap
         .map(|pin| pin.path.clone())
         .collect();
     ui_node.input_default = match node.kind() {
-        UiNodeKind::Input(_) => {
-            let function = SlotId::new(DEFAULT_FUNCTION_INPUT)
-                .ok()
-                .and_then(|input| nested.remove(&input));
-            match function {
-                Some(function) => Some(InputDefault::Function(function)),
-                None => (node.input_values().own_value())
-                    .map(|(default, _)| InputDefault::Value(default.into_owned())),
-            }
+        // An Input of an image gives the function nested in it instead.
+        UiNodeKind::Input(_) if ui_node.nested().is_empty() => {
+            (node.input_values().own_value()).map(|(default, _)| default.into_owned())
         }
+        UiNodeKind::Input(_) => None,
         UiNodeKind::Placement(_)
         | UiNodeKind::InheritedInput(_)
         | UiNodeKind::Output(_)
         | UiNodeKind::Value(_)
         | UiNodeKind::TableOfParticles(_) => None,
     };
-    if let Some(placement) = ui_node.placement_mut() {
-        placement.nested = nested;
-    }
     ui_node.enabled = node.enabled();
     ui_node.filter = node.filter().clone();
     ui_node.owner = node.owner().and_then(Owner::of_a_ui_node);

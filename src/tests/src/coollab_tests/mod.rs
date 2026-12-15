@@ -17,7 +17,8 @@ use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{
-    UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, owned_id, place_owned_defaults,
+    Producer, UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, owned_id,
+    place_owned_defaults,
 };
 use coollab_formats::{
     BrickText, BuiltInSource, CompileTimeValues, GRAPH_UI_NODE_PIN, InputDeclaration,
@@ -25,7 +26,9 @@ use coollab_formats::{
 };
 use coollab_scenes::SceneCopySource;
 use runtime::{AuthoredTables, TableId};
-use scene_format::{FileFormat, Placed, PlacedAs, Scene, SceneHashes, SceneId, Scenes};
+use scene_format::{
+    FileFormat, Placed, PlacedAs, Scene, SceneHashes, SceneId, ScenePlacementId, Scenes,
+};
 use slots::{BridgeStep, EditingSpec, LeafType, LibraryEntryId, SlotId, SlotType, ValueType};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -158,11 +161,11 @@ fn nest(
     input: &str,
     (scene, label): (SceneId, &str),
     output: &str,
-) -> Result<NodeId> {
+) -> Result<ScenePlacementId> {
     let input = SlotId::new(input)?;
-    let id = owned_id(owner.id(), &input, scene);
+    let id = owned_id(Producer::UiNode(owner.id()), &input, scene);
     let placement = Placement::new(
-        id.of_its_placement(),
+        id,
         label,
         Placed::Scene(scene, PlacedAs::Scene),
         CompileTimeValues::new(),

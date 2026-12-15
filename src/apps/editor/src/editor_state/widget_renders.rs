@@ -370,7 +370,7 @@ fn table_compile_key(
 ) -> Result<(u64, UiGraph)> {
     let mut ui_graph = document.ui_graph_of_node_alone(scene, node)?;
     let mut hasher = DefaultHasher::new();
-    for placed_scene in (ui_graph.nodes.iter()).filter_map(|ui_node| ui_node.kind.scene()) {
+    for placed_scene in (ui_graph.nodes.iter()).filter_map(|ui_node| ui_node.kind().scene()) {
         document.compiled_scene_key(placed_scene)?.hash(&mut hasher);
     }
     let output = (document.node(node))

@@ -30,7 +30,7 @@ pub fn test() -> Result<Project> {
         .collect();
     let at = |part: ArchetypePart| {
         (nodes.iter())
-            .position(|node| node.kind.archetype_part() == Some(part))
+            .position(|node| node.kind().archetype_part() == Some(part))
             .expect("the template places every part")
     };
     let from = at(ArchetypePart::TransitionFrom);

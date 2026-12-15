@@ -176,10 +176,10 @@ impl Document {
         // What they depend on too - the default functions their unwired inputs may place: a copy
         // of one derived again derives it again.
         let runs: BTreeSet<SceneId> =
-            self.with_dependencies((ui_graph.nodes.iter()).flat_map(|node| node.kind.scene()));
+            self.with_dependencies((ui_graph.nodes.iter()).flat_map(|node| node.kind().scene()));
         // The rules its UiNodes place too: a changed rule derives it again.
         let places: BTreeSet<SceneId> = (ui_graph.nodes.iter())
-            .filter_map(|node| node.kind.rule())
+            .filter_map(|node| node.kind().rule())
             .collect();
         let hash_of_runs = |hash_of: fn(&Scene) -> u64| {
             session_hash_with(|hasher| {

@@ -999,8 +999,7 @@ impl InputDeclaration {
     /// interface declares, placing the same function standing in for it, fed only by the
     /// placement nested in it.
     fn default_function_slot(&self) -> Result<InputSlot> {
-        let id = SlotId::new(DEFAULT_FUNCTION_INPUT)?;
-        let mut slot = self.slot_of(id, "Default")?;
+        let mut slot = self.slot_of(default_function_input(), "Default")?;
         slot.contract = slot.contract.owned();
         slot.default_function = self.stand_in_function()?;
         Ok(slot)
@@ -1411,6 +1410,11 @@ pub(crate) fn graph_ui_node_pin_id() -> SlotId {
 #[expect(clippy::unwrap_used, reason = "a constant following the id convention")]
 pub fn value_input_id() -> SlotId {
     SlotId::new(VALUE_INPUT).unwrap()
+}
+
+#[expect(clippy::unwrap_used, reason = "a constant following the id convention")]
+pub fn default_function_input() -> SlotId {
+    SlotId::new(DEFAULT_FUNCTION_INPUT).unwrap()
 }
 
 /// What an input or output of a graph carries: one type, not yet a Bundle.

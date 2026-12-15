@@ -91,7 +91,7 @@ impl Owner {
     /// scene's own, which is no derived id.
     pub fn derived_id(&self, node: NodeId, scene: SceneId) -> Option<NodeId> {
         match self {
-            Owner::Input { input, .. } => Some(ui_graph::owned_id(node, input, scene)),
+            Owner::Input { input, .. } => Some(super::owned_node_id(node, input, scene)),
             Owner::Scene | Owner::Wire { .. } => self.of_a_ui_node()?.derived_id(node, scene),
         }
     }

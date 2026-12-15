@@ -4,8 +4,8 @@
 //! See `266-Graph Scenes.md`.
 
 use crate::ui_graph::{
-    GraphIndex, InputDefault, UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph,
-    interface_of, node_at, upstream_of,
+    GraphIndex, UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph, interface_of,
+    node_at, upstream_of,
 };
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
@@ -128,10 +128,9 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &Scenes) -> Result<Interface>
 pub(crate) fn input_slots(ui_graph: &UiGraph) -> Result<Vec<InputSlot>> {
     let mut inputs: Vec<InputSlot> = Vec::new();
     for node in &ui_graph.nodes {
-        if let UiNodeKind::Input(input) = &node.kind {
-            let slot = (input
-                .interface_slot(node.input_default.as_ref().and_then(InputDefault::value)))
-            .map_err(at_node(node))?;
+        if let UiNodeKind::Input(input) = &node.kind() {
+            let slot =
+                (input.interface_slot(node.input_default.as_ref())).map_err(at_node(node))?;
             inputs.push(slot);
         }
     }
@@ -160,7 +159,7 @@ fn decide_argument_uses(
         }
     }
     for (index, node) in ui_graph.nodes.iter().enumerate() {
-        let UiNodeKind::Input(input) = &node.kind else {
+        let UiNodeKind::Input(input) = &node.kind() else {
             continue;
         };
         let Some(slot) = (inputs.iter_mut()).find(|slot| slot.contract.id == input.id) else {
@@ -207,7 +206,7 @@ fn argument_use_of(
                     by: Some(reader.label().into_owned()),
                 })
             };
-            if let UiNodeKind::Output(_) = reader.kind {
+            if let UiNodeKind::Output(_) = reader.kind() {
                 if !outputs_returning_code.contains(&wire.to) {
                     return Ok(read_as_data());
                 }
@@ -234,7 +233,7 @@ fn input_carrier_at(
     wire: &UiConnection,
 ) -> Result<Option<Carrier>> {
     let reader = node_at(ui_graph, wire.to)?;
-    let interface = interface_of(&reader.kind, scenes).map_err(at_node(reader))?;
+    let interface = interface_of(&reader.kind(), scenes).map_err(at_node(reader))?;
     Ok((interface.input_contract_at(&wire.to_input)).and_then(InputSlotContract::carrier))
 }
 
@@ -439,14 +438,14 @@ fn wired_into_output(
     };
     for upstream in order {
         let node = ui_graph.nodes.get(upstream.0)?;
-        let types = match &node.kind {
+        let types = match &node.kind() {
             // No output: nothing is wired from them.
             UiNodeKind::Output(_) | UiNodeKind::TableOfParticles(_) => {
                 continue;
             }
             UiNodeKind::Placement(placement) if placement.placed.rule().is_some() => continue,
             UiNodeKind::Placement(placement) => {
-                let interface = interface_of(&node.kind, scenes).ok()?;
+                let interface = interface_of(&node.kind(), scenes).ok()?;
                 let binding = interface
                     .binding(None, |input| {
                         let wired = wired_into(&outputs, upstream, input)?;
@@ -511,9 +510,9 @@ fn wired_into_output(
                     };
                     vec![(graph_ui_node_pin_id(), wired)]
                 }
-                Some(_) | None => own_outputs(&node.kind)?,
+                Some(_) | None => own_outputs(&node.kind())?,
             },
-            UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => own_outputs(&node.kind)?,
+            UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => own_outputs(&node.kind())?,
         };
         outputs.insert(upstream, types);
     }
@@ -592,7 +591,7 @@ pub(crate) fn inherited_roles(
             return false;
         };
         let (Ok(from), Ok(carrier_of_input)) = (
-            interface_of(&from.kind, scenes),
+            interface_of(&from.kind(), scenes),
             input_carrier_at(ui_graph, scenes, wire),
         ) else {
             return false;
@@ -608,10 +607,10 @@ pub(crate) fn inherited_roles(
         let Some(node) = ui_graph.nodes.get(index.0) else {
             continue;
         };
-        if let UiNodeKind::InheritedInput(input) = &node.kind {
+        if let UiNodeKind::InheritedInput(input) = &node.kind() {
             add(input.role.clone());
         }
-        let (Some(_), Some(placement)) = (node.kind.scene(), node.placement()) else {
+        let (Some(_), Some(placement)) = (node.kind().scene(), node.placement()) else {
             continue;
         };
         // The placements nested in it read their roles where it is placed.

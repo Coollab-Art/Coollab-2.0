@@ -17,9 +17,7 @@ use compiler::particles::ParticleShape;
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::NodeId;
-use coollab_formats::ui_graph::{
-    InputDefault, UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id,
-};
+use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, ParticleRules,
     ParticleScenes, StoredKind,
@@ -109,7 +107,7 @@ fn fountain_graph() -> Result<UiGraph> {
         vec![
             {
                 let mut origin = ui_node(1, "origin", StoredKind::Input(origin));
-                origin.input_default = Some(InputDefault::Value(vector(0.0, -0.8)));
+                origin.input_default = Some(vector(0.0, -0.8));
                 origin
             },
             ui_node(2, "spray", StoredKind::placing_rule(SPRAY)),

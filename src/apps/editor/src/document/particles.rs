@@ -352,7 +352,7 @@ impl Document {
         };
         let ui_graph = self.to_ui_graph(scene)?;
         let rules = (self.entries())
-            .particle_rules(ui_graph.nodes.iter().filter_map(|node| node.kind.rule()));
+            .particle_rules(ui_graph.nodes.iter().filter_map(|node| node.kind().rule()));
         Ok(Some(TranslatedParticleScene {
             ui_graph,
             rules,

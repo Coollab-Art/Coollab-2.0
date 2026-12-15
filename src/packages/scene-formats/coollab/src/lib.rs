@@ -62,6 +62,7 @@ pub use ui_node_kind::{
     HoldsPlaced, InheritedInputDeclaration, InlineScene, InputDeclaration, IntrinsicUiNodeEntry,
     NestedUiPlacement, OutputDeclaration, PinsFrom, Placement, PlacementTarget, Placing,
     ShownValueType, StoredKind, TableOfParticlesDeclaration, TableUse, UiNodeKind, UiNodeKindOf,
-    VALUE_INPUT, ValueDeclaration, inherited_input_name, intrinsic_ui_node_entries,
-    intrinsic_ui_node_entry, own_ui_node_value_key, rule_wired_by_no_graph_error, value_input_id,
+    VALUE_INPUT, ValueDeclaration, default_function_input, inherited_input_name,
+    intrinsic_ui_node_entries, intrinsic_ui_node_entry, own_ui_node_value_key,
+    rule_wired_by_no_graph_error, value_input_id,
 };

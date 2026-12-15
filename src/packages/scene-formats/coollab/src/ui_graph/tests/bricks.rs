@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
-    BrickText, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, ValueDeclaration,
+    BrickText, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration,
+    ValueDeclaration, default_function_input,
 };
 use compiler::SharedModuleResolver;
 use compiler::pin::PinType;
@@ -99,8 +100,8 @@ fn a_shape_into_a_brick_reading_one_crosses_its_call_as_code() {
     let mut read = unwired_inputs_read(&executable);
     read.sort();
     let mut expected = vec![
-        (disk.id(), "radius".to_owned()),
-        (outline.id(), "thickness".to_owned()),
+        (disk.id().as_authored(), "radius".to_owned()),
+        (outline.id().as_authored(), "thickness".to_owned()),
     ];
     expected.sort();
     assert_eq!(read, expected);
@@ -120,12 +121,16 @@ fn an_unwired_shape_input_places_the_projects_copy_of_its_default() {
     let scenes = brick_scenes_with_outline_default(DISK_ID);
     let executable = compile_against(&previewed, &scenes).unwrap();
     assert!(calls_a_scene(&executable));
-    let disk = owned_id(outline.id(), &SlotId::new("shape").unwrap(), DISK_ID);
+    let disk = owned_id(
+        Producer::UiNode(outline.id()),
+        &SlotId::new("shape").unwrap(),
+        DISK_ID,
+    );
     assert_eq!(
         unwired_inputs_read(&executable),
         [
-            (disk, "radius".to_owned()),
-            (outline.id(), "thickness".to_owned())
+            (disk.as_authored(), "radius".to_owned()),
+            (outline.id().as_authored(), "thickness".to_owned())
         ]
     );
 }
@@ -722,7 +727,7 @@ fn a_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
         ],
     );
     let executable = compile_against(&passed, &lifting_scenes()).unwrap();
-    let read: Vec<(NodeId, String)> = unwired_inputs_read(&executable);
+    let read = unwired_inputs_read(&executable);
     assert!(
         !read.iter().any(|(_, input)| input == "amplitude"),
         "the wire into the amplitude is read, not its value: {read:?}"
@@ -868,8 +873,8 @@ fn an_unwired_role_input_of_a_number_is_a_value() {
     assert_eq!(
         read,
         [
-            (sine.id(), "amplitude".to_owned()),
-            (sine.id(), "x".to_owned())
+            (sine.id().as_authored(), "amplitude".to_owned()),
+            (sine.id().as_authored(), "x".to_owned())
         ]
     );
 }
@@ -1137,7 +1142,7 @@ fn a_role_input_default_is_passed_as_the_function_of_its_role_input() {
     let reads = table_reads(&executable);
     assert!(!reads.is_empty());
     let curve = owned_id(
-        previewed.graph.nodes[0].id(),
+        Producer::UiNode(previewed.graph.nodes[0].id()),
         &SlotId::new("size").unwrap(),
         KEYED_CURVE_ID,
     );
@@ -1651,10 +1656,8 @@ fn a_graph_transition_s_image_inputs_shown_alone_read_their_stand_ins() {
     place_owned_defaults(&mut graph, &scenes, None).unwrap();
     let owned: BTreeMap<String, SceneId> = (graph.nodes.iter())
         .filter_map(|node| {
-            let Some(InputDefault::Function(function)) = &node.input_default else {
-                return None;
-            };
-            let part = node.kind.archetype_part()?.label().to_owned();
+            let function = node.nested().get(&default_function_input())?;
+            let part = node.kind().archetype_part()?.label().to_owned();
             Some((part, function.placement.scene_id()))
         })
         .collect();
@@ -1697,8 +1700,8 @@ fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
     let pair_id = pair.id();
     graph.nodes.push(pair);
     let plan = plan_owned_nodes(&graph, &resolved, &scenes, None).unwrap();
-    let failed: Vec<NodeId> = plan.errors.iter().map(|(node, _)| *node).collect();
-    assert_eq!(failed, vec![pair_id]);
+    let failed: Vec<Producer> = plan.errors.iter().map(|(node, _)| *node).collect();
+    assert_eq!(failed, vec![Producer::UiNode(pair_id)]);
     let placed: Vec<SceneId> = (plan.nested.iter())
         .map(|(_, _, nested)| nested.scene)
         .collect();

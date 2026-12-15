@@ -244,9 +244,13 @@ fn ui_node_of(kind: StoredKind, label: &str) -> UiNode {
 /// `owner`, a placement of `scene` labelled `label` nested in its input `input`, fed from its
 /// output `output`: picked for it.
 fn nesting(mut owner: UiNode, input: &str, scene: SceneId, label: &str, output: &str) -> UiNode {
-    let id = owned_id(owner.id(), &SlotId::new(input).unwrap(), scene);
+    let id = owned_id(
+        Producer::UiNode(owner.id()),
+        &SlotId::new(input).unwrap(),
+        scene,
+    );
     let placement = Placement::new(
-        id.of_its_placement(),
+        id,
         label,
         Placed::Scene(scene, PlacedAs::Scene),
         CompileTimeValues::new(),
@@ -358,7 +362,7 @@ fn two_placements_of_the_same_scene_compile() {
 }
 
 /// The UiNodes whose unwired inputs `executable` reads, by input.
-fn unwired_inputs_read(executable: &Executable) -> Vec<(NodeId, String)> {
+fn unwired_inputs_read(executable: &Executable) -> Vec<(AuthoredId, String)> {
     executable
         .stored_reads()
         .unwrap()
@@ -370,7 +374,7 @@ fn unwired_inputs_read(executable: &Executable) -> Vec<(NodeId, String)> {
                 slot,
             } => {
                 assert_eq!(*scene, GRAPH_ID);
-                Some((NodeId::from_authored(*node), slot.to_string()))
+                Some((*node, slot.to_string()))
             }
             ValueKey::Shared(_) | ValueKey::BuiltIn(_) => None,
         })
@@ -397,8 +401,8 @@ fn two_placements_sharing_a_label_keep_separate_unwired_values() {
     let mut read = unwired_inputs_read(&executable);
     read.sort();
     let mut expected = vec![
-        (first.id(), "amount".to_owned()),
-        (second.id(), "amount".to_owned()),
+        (first.id().as_authored(), "amount".to_owned()),
+        (second.id().as_authored(), "amount".to_owned()),
     ];
     expected.sort();
     assert_eq!(read, expected);
