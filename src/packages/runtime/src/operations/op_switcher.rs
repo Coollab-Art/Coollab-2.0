@@ -34,7 +34,7 @@ pub struct OpSwitcher {
     /// The clock it receives, which each clip's clock is derived from.
     #[input_pins]
     pub clock: ReceivedClock,
-    /// Its role pins, and which of them each callee reads, its callees indexed as `clips`, then
+    /// Its role pins, and which of them each body reads, its bodies indexed as `clips`, then
     /// the transition, then `transparent_fill`. A clip's clock roles are given its own clock
     /// instead.
     #[input_pins]
@@ -44,6 +44,9 @@ pub struct OpSwitcher {
 /// One clip of a switcher.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct Clip {
+    /// What its call is kept under (`CallIndex::Repeated`), unique among its switcher's clips:
+    /// its clock and its scene's state follow it as clips are added, removed or moved.
+    pub key: Key,
     /// A generator of a `Color` image.
     #[callee]
     pub scene: DataFunctionId,
@@ -272,24 +275,43 @@ enum Requested {
 }
 
 impl OpSwitcher {
-    /// The transition's callee index, after the clips'.
-    fn transition_callee(&self) -> usize {
+    /// The transition's body in `roles`, after the clips'.
+    fn transition_body(&self) -> usize {
         self.clips.len()
     }
 
-    /// The callee index of `transparent_fill`, after the clips and the transition.
-    fn transparent_fill_callee(&self) -> usize {
+    /// The body of `transparent_fill` in `roles`, after the clips and the transition.
+    fn transparent_fill_body(&self) -> usize {
         self.clips.len() + usize::from(self.transition.is_some())
     }
 
-    /// The function each callee runs: the clips' scenes, then the transition, then
-    /// `transparent_fill`.
-    fn callee_functions(&self) -> Vec<DataFunctionId> {
+    /// The call of the transition, the first of the fixed callees.
+    const TRANSITION_CALL: CallIndex = CallIndex::Fixed(0);
+
+    /// The call of `transparent_fill`, after the transition.
+    fn transparent_fill_call(&self) -> CallIndex {
+        CallIndex::Fixed(usize::from(self.transition.is_some()))
+    }
+
+    /// The call of the clip at `clip` in `clips`, by its key.
+    fn clip_call(&self, clip: usize) -> Result<CallIndex> {
+        let clip = (self.clips.get(clip)).with_internal_context(|| format!("no clip {clip}"))?;
+        Ok(CallIndex::Repeated(clip.key))
+    }
+
+    /// The function each call runs: the transition, then `transparent_fill`, by position; the
+    /// clips' scenes by their keys.
+    fn callees(&self) -> Callees {
         let transition = (self.transition.as_ref()).map(|transition| transition.function);
-        (self.clips.iter().map(|clip| clip.scene))
-            .chain(transition)
-            .chain([self.transparent_fill])
-            .collect()
+        Callees::Keyed {
+            fixed: transition
+                .into_iter()
+                .chain([self.transparent_fill])
+                .collect(),
+            keyed: (self.clips.iter())
+                .map(|clip| (clip.key, clip.scene))
+                .collect(),
+        }
     }
 
     /// Whether it steps a hidden clip (`WhileHidden::KeepRunning`), which it then plans as
@@ -384,20 +406,20 @@ impl OpSwitcher {
         ))
     }
 
-    /// The arguments of a call of `callee`: its role pins, its clock roles given `clock` for
-    /// a clip.
+    /// The arguments of the call `call`, of the body `body` in `roles`: its role pins, its clock
+    /// roles given `clock` for a clip.
     fn arguments_of(
         &self,
         ctx: &PlanContext<'_>,
-        callee: usize,
+        (body, call): (usize, CallIndex),
         clock: Option<&Clock>,
     ) -> Result<Vec<PlannedArgument>> {
-        let pins: Vec<PlannedArgument> = self.roles.arguments_of(callee, 0)?.collect();
+        let pins: Vec<PlannedArgument> = self.roles.arguments_of(body, 0)?.collect();
         let Some(clock) = clock else {
             return Ok(pins);
         };
         let mut arguments = pins;
-        for (&index, parameter) in ctx.callee_parameters(CallIndex::Fixed(callee))? {
+        for (&index, parameter) in ctx.callee_parameters(call)? {
             if let Some(InheritedRole::Clock(role)) = parameter.inherited_role() {
                 let argument = arguments
                     .get_mut(index)
@@ -414,7 +436,7 @@ impl OpSwitcher {
     fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
         let mut state = ctx.switcher_state().cloned().unwrap_or_default();
         let mut clocks: Vec<Option<ClipClock>> = (0..self.clips.len())
-            .map(|clip| ctx.clip_clock(CallIndex::Fixed(clip)))
+            .map(|clip| ctx.clip_clock(self.clip_call(clip)?))
             .collect::<Result<_>>()?;
         let crossfade_duration = self.crossfade_duration(ctx)?;
         let mut stepped_hidden = Vec::new();
@@ -432,14 +454,16 @@ impl OpSwitcher {
         };
         let call_of = |ctx: &PlanContext<'_>, clip: Option<usize>| -> Result<PlannedCall> {
             Ok(match clip {
-                Some(clip) => PlannedCall::whole(
-                    CallIndex::Fixed(clip),
-                    self.arguments_of(ctx, clip, held(clip).as_ref())?,
-                ),
-                None => PlannedCall::whole(
-                    CallIndex::Fixed(self.transparent_fill_callee()),
-                    self.arguments_of(ctx, self.transparent_fill_callee(), None)?,
-                ),
+                Some(clip) => {
+                    let call = self.clip_call(clip)?;
+                    let arguments = self.arguments_of(ctx, (clip, call), held(clip).as_ref())?;
+                    PlannedCall::whole(call, arguments)
+                }
+                None => {
+                    let call = self.transparent_fill_call();
+                    let body = self.transparent_fill_body();
+                    PlannedCall::whole(call, self.arguments_of(ctx, (body, call), None)?)
+                }
             })
         };
         let (shown, outgoing) = self.shown_clips(&state);
@@ -454,20 +478,21 @@ impl OpSwitcher {
         if let Some(progress) = progress {
             calls.push(call_of(ctx, outgoing)?);
             output = calls.len();
-            let transition = self.transition_callee();
+            let transition = (self.transition_body(), Self::TRANSITION_CALL);
             let mut arguments = vec![
                 PlannedArgument::OutputOf { call: 1, output: 0 },
                 PlannedArgument::OutputOf { call: 0, output: 0 },
                 PlannedArgument::Data(KeyedData::of_value(Value::Number(NumberValue(progress)))),
             ];
             arguments.extend(self.arguments_of(ctx, transition, None)?);
-            calls.push(PlannedCall::whole(CallIndex::Fixed(transition), arguments));
+            calls.push(PlannedCall::whole(Self::TRANSITION_CALL, arguments));
         }
         let callee_steps = (stepped_hidden.into_iter())
             .map(|clip| {
+                let call = self.clip_call(clip)?;
                 Ok(PlannedCall {
-                    callee: CallIndex::Fixed(clip),
-                    arguments: self.arguments_of(ctx, clip, held(clip).as_ref())?,
+                    callee: call,
+                    arguments: self.arguments_of(ctx, (clip, call), held(clip).as_ref())?,
                     half: CallHalf::StepHalf,
                 })
             })
@@ -506,7 +531,7 @@ impl OpSwitcher {
             let is_shown = showing.contains(&index);
             *clock = ClipClock::advanced(*clock, clip.while_hidden, is_shown, &frame);
             let Some(clock) = clock else { continue };
-            ctx.set_clip_clock(CallIndex::Fixed(index), *clock)?;
+            ctx.set_clip_clock(CallIndex::Repeated(clip.key), *clock)?;
             if !is_shown && clip.while_hidden == WhileHidden::KeepRunning {
                 stepped_hidden.push(index);
             }
@@ -531,7 +556,7 @@ impl OpTraits for OpSwitcher {
         reads_files: false,
         placeholder_while_pending: |_| None,
         keying: Keying::Plan(Planner {
-            callees: |op, _| Ok(Callees::Fixed(op.callee_functions())),
+            callees: |op, _| Ok(op.callees()),
             argument_pins: |op| op.roles.argument_pins(),
             // It gives each call its role arguments itself, a clip's clock its own.
             forwarded_roles: |_| None,
@@ -567,13 +592,13 @@ mod tests {
             call_site: None,
             selection: pin(),
             columns: vec![Some(0), None, Some(1)],
-            clips: vec![
-                Clip {
+            clips: (0..2)
+                .map(|clip| Clip {
+                    key: Key::of(&clip),
                     scene: function,
                     while_hidden,
-                };
-                2
-            ],
+                })
+                .collect(),
             transition: Some(Transition {
                 function,
                 duration: pin(),

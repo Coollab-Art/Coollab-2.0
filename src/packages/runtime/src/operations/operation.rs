@@ -616,29 +616,37 @@ pub(crate) enum RunsAs<'a> {
 pub enum Callees {
     /// The op makes no call.
     None,
-    /// One function per callee: a switcher's scenes then its transition, a
-    /// call's callee, a state read's seed, a match's `some` then `none`.
+    /// One function per callee: a call's callee, a state read's seed, a match's `some` then
+    /// `none`.
     Fixed(Vec<DataFunctionId>),
     /// The same function for every call, made a number of times only known
     /// when running: a row's (`OpForEachRow`), a row count being data.
     Repeated(DataFunctionId),
+    /// Functions by position, then functions each called under a key of its own
+    /// (`CallIndex::Repeated`), so a call's state follows its callee as the others come and go: a
+    /// switcher's transition and transparent fill, then its clips.
+    Keyed {
+        fixed: Vec<DataFunctionId>,
+        keyed: Vec<(Key, DataFunctionId)>,
+    },
 }
 
 /// Which of an op's calls one is: what its call path, and so its state, is
 /// kept under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CallIndex {
-    /// The callee at this index of `Callees::Fixed`.
+    /// The callee at this index of `Callees::Fixed`, or of `Callees::Keyed`'s `fixed`.
     Fixed(usize),
-    /// One call of `Callees::Repeated`'s body, by what tells it from the
-    /// others (a row's element id, else its index): its state follows it
-    /// wherever it falls among them.
+    /// One call of `Callees::Repeated`'s body, or the callee of this key of `Callees::Keyed`, by
+    /// what tells it from the others (a row's element id, else its index; a clip's placement):
+    /// its state follows it wherever it falls among them.
     Repeated(Key),
 }
 
 impl CallIndex {
-    /// Which of its op's bodies it runs: a fixed callee its own, every
-    /// repeated call the one repeated body.
+    /// Which of its op's bodies it runs, for an op whose roles are forwarded for it
+    /// (`Planner::forwarded_roles`): a fixed callee its own, every repeated call the one repeated
+    /// body. An op of keyed callees (`Callees::Keyed`) forwards its roles itself.
     pub fn body(self) -> usize {
         match self {
             CallIndex::Fixed(callee) => callee,
@@ -653,6 +661,10 @@ impl Callees {
         match (self, call) {
             (Callees::Fixed(functions), CallIndex::Fixed(callee)) => functions.get(callee).copied(),
             (Callees::Repeated(function), CallIndex::Repeated(_)) => Some(*function),
+            (Callees::Keyed { fixed, .. }, CallIndex::Fixed(callee)) => fixed.get(callee).copied(),
+            (Callees::Keyed { keyed, .. }, CallIndex::Repeated(key)) => (keyed.iter())
+                .find(|(callee, _)| *callee == key)
+                .map(|(_, function)| *function),
             (Callees::None, _)
             | (Callees::Fixed(_), CallIndex::Repeated(_))
             | (Callees::Repeated(_), CallIndex::Fixed(_)) => None,
@@ -665,6 +677,9 @@ impl Callees {
             Callees::None => Vec::new(),
             Callees::Fixed(functions) => functions,
             Callees::Repeated(function) => vec![function],
+            Callees::Keyed { fixed, keyed } => (fixed.into_iter())
+                .chain(keyed.into_iter().map(|(_, function)| function))
+                .collect(),
         }
     }
 }

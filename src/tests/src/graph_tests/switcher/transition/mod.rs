@@ -21,6 +21,7 @@ use compiler::gpu_helpers::{
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
+use runtime::Key;
 use runtime::operations::prelude::{
     DataType, DtyColorImage, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter,
     WhileHidden,
@@ -44,6 +45,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     {
         switcher.add_clip(
             column,
+            Key::of(&column),
             WhileHidden::Resume,
             Box::new(flat_color_scene(color)),
         )?;

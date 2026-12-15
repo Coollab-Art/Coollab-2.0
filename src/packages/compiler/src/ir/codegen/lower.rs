@@ -306,6 +306,7 @@ impl Lower for HirSwitcher {
         let clips = (self.clips().iter())
             .map(|clip| {
                 Ok(Clip {
+                    key: clip.key,
                     scene: codegen.link_body(&clip.scene)?,
                     while_hidden: clip.while_hidden,
                 })

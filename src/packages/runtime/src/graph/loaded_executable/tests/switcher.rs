@@ -41,6 +41,16 @@ fn switching_clips(
     reads_time: bool,
     while_hidden: WhileHidden,
 ) -> Arc<Executable> {
+    switching_clips_arranged(clip, reads_time, while_hidden, |_| {})
+}
+
+/// As [`switching_clips`], its switcher then changed by `arrange`.
+fn switching_clips_arranged(
+    clip: impl FnOnce(&mut ExecutableBuilder) -> DataFunctionCode,
+    reads_time: bool,
+    while_hidden: WhileHidden,
+    arrange: impl FnOnce(&mut OpSwitcher),
+) -> Arc<Executable> {
     let mut functions = ExecutableBuilder::new();
     let clip = clip(&mut functions);
     let clip = functions.add(clip).unwrap();
@@ -58,6 +68,7 @@ fn switching_clips(
         clip.while_hidden = while_hidden;
     }
     switcher.call_site = Some(UiNodePath::of_ui_node(AuthoredId::new(0, 9)));
+    arrange(&mut switcher);
     switcher.clock = crate::operations::ReceivedClock {
         current_time: InputPin::new(Operand::Parameter(0)),
         frame_delta: InputPin::new(Operand::Parameter(1)),
@@ -131,12 +142,49 @@ fn a_clip_shows_the_time_of_its_own_clock() {
 /// How many steps each clip ran, by its column.
 fn clip_steps(simulation: &Simulation) -> Vec<u64> {
     let entry = simulation.executable().entry_function();
-    (0..2)
+    (0..2_usize)
         .map(|clip| {
-            let path = CallPath::entry().child(entry, OpIndex(0), CallIndex::Fixed(clip));
+            let path =
+                CallPath::entry().child(entry, OpIndex(0), CallIndex::Repeated(Key::of(&clip)));
             simulation.state.steps_of(&path)
         })
         .collect()
+}
+
+/// A clip's clock is kept under its key, not its position: a recompile putting the other clip
+/// ahead of it keeps its time.
+#[test]
+fn a_clips_clock_follows_it_when_another_moves_ahead_of_it() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut previous = runtime
+        .instantiate(switching_clips(
+            |_| time_of_its_clock(),
+            true,
+            WhileHidden::Resume,
+        ))
+        .unwrap();
+    let clock_at = |frame| Clock::of_fixed_step(0, frame, Duration::from_millis(500), 2.0);
+    for frame in 0..2 {
+        shown_at(&mut runtime, &mut previous, clock_at(frame), 0);
+    }
+    let reordered = switching_clips_arranged(
+        |_| time_of_its_clock(),
+        true,
+        WhileHidden::Resume,
+        |switcher| {
+            switcher.clips.reverse();
+            switcher.columns = vec![Some(1), Some(0)];
+        },
+    );
+    let mut simulation = runtime.instantiate(reordered).unwrap();
+    simulation.take_state_from(previous).unwrap();
+    let shown = shown_at(&mut runtime, &mut simulation, clock_at(2), 0);
+    match shown.as_slice() {
+        [Data::Value(Value::TimePoint(TimePointValue(time)))] => {
+            assert_eq!(*time, 1_000_000_000);
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 /// A clip kept running steps while hidden; one resumed does not.

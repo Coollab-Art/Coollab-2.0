@@ -171,8 +171,9 @@ fn switcher_op(
         call_site: None,
         selection: InputPin::new(selection),
         columns: (0..scenes.len()).map(Some).collect(),
-        clips: (scenes.into_iter())
-            .map(|scene| Clip {
+        clips: (scenes.into_iter().enumerate())
+            .map(|(clip, scene)| Clip {
+                key: Key::of(&clip),
                 scene,
                 while_hidden: WhileHidden::Resume,
             })

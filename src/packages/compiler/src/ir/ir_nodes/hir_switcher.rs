@@ -7,8 +7,8 @@ use crate::image::flat_color_initial;
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::{forwarded_role_inputs, role_input};
-use runtime::UiNodePath;
 use runtime::operations::prelude::*;
+use runtime::{Key, UiNodePath};
 use slots::EditingSpec;
 use slots::prelude::{ColorValue, NumberValue, Value};
 use slots::{AcceptedEncodings, AlphaEncoding, ClockRole, ColorAccepts, InheritedRole, Role};
@@ -48,6 +48,9 @@ pub struct HirSwitcher {
 /// One clip of a switcher (`runtime`'s `Clip`).
 #[derive(Debug, Clone)]
 pub struct SwitcherClip {
+    /// What its call is kept under, unique among its switcher's clips: its clock and its scene's
+    /// state follow it as clips are added, removed or moved.
+    pub key: Key,
     /// A unit of its own, compiled on its own (`HirSwitcher::add_clip`).
     pub scene: Callee,
     pub while_hidden: WhileHidden,
@@ -99,10 +102,12 @@ impl HirSwitcher {
     }
 
     /// Puts a clip in the cell `column`, a generator: no parameters and one image of a colour
-    /// ValueType out, read as a `Color`. A column holds one clip at most.
+    /// ValueType out, read as a `Color`, its call kept under `key`. A column holds one clip at
+    /// most, and no two clips share a key.
     pub fn add_clip(
         &mut self,
         column: usize,
+        key: Key,
         while_hidden: WhileHidden,
         scene: Box<dyn ErasedHirNode>,
     ) -> Result<()> {
@@ -111,11 +116,17 @@ impl HirSwitcher {
                 "a switcher's column {column} already holds a clip"
             ));
         }
+        if self.clips.iter().any(|clip| clip.key == key) {
+            return Err(internal_error!(
+                "two clips of a switcher share the key {key:?}"
+            ));
+        }
         if self.columns.len() <= column {
             self.columns.resize(column + 1, None);
         }
         self.columns[column] = Some(self.clips.len());
         self.clips.push(SwitcherClip {
+            key,
             scene: Callee::body(
                 "a switcher's clip",
                 scene,
@@ -337,6 +348,7 @@ mod tests {
             .unwrap();
         (switcher.add_clip(
             0,
+            Key::of(&0),
             WhileHidden::Resume,
             Box::new(flat_color_initial(ColorValue::TRANSPARENT)),
         ))
@@ -353,8 +365,16 @@ mod tests {
     fn a_column_holds_one_clip_at_most() {
         let clip = || Box::new(flat_color_initial(ColorValue::TRANSPARENT));
         let mut switcher = HirSwitcher::new();
-        switcher.add_clip(2, WhileHidden::Resume, clip()).unwrap();
+        (switcher.add_clip(2, Key::of(&2), WhileHidden::Resume, clip())).unwrap();
         assert_eq!(switcher.columns(), [None, None, Some(0)]);
-        assert!(switcher.add_clip(2, WhileHidden::Resume, clip()).is_err());
+        assert!((switcher.add_clip(2, Key::of(&3), WhileHidden::Resume, clip())).is_err());
+    }
+
+    #[test]
+    fn no_two_clips_share_a_key() {
+        let clip = || Box::new(flat_color_initial(ColorValue::TRANSPARENT));
+        let mut switcher = HirSwitcher::new();
+        (switcher.add_clip(0, Key::of(&0), WhileHidden::Resume, clip())).unwrap();
+        assert!((switcher.add_clip(1, Key::of(&0), WhileHidden::Resume, clip())).is_err());
     }
 }

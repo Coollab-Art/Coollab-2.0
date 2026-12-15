@@ -7,6 +7,7 @@ use crate::ir::UpdateRate;
 use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
 use crate::table::HirAudioWindow;
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking, radiance_f16};
+use runtime::Key;
 use runtime::operations::CallRate;
 use runtime::operations::prelude::WhileHidden;
 use runtime::operations::wgpu;
@@ -372,7 +373,7 @@ fn switcher_in(graph: &mut HirGraph) -> HirSwitcher {
 /// Puts `scene` in the switcher's next column, resumed while hidden.
 fn add_clip(switcher: &mut HirSwitcher, scene: Box<dyn ErasedHirNode>) {
     let column = switcher.columns().len();
-    (switcher.add_clip(column, WhileHidden::Resume, scene)).unwrap();
+    (switcher.add_clip(column, Key::of(&column), WhileHidden::Resume, scene)).unwrap();
 }
 
 /// A switcher with a transition, and the duration pin that came with it wired.
