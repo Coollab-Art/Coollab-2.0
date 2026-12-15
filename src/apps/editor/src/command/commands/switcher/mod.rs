@@ -3,31 +3,33 @@
 //! duration are set as any value is (`graph.set_slot_value`, on the layer's id), its transition
 //! and blend picked as a Blend node's are (`graph.pick_implementation`).
 
+pub(in crate::command) mod add_column;
 pub(in crate::command) mod add_layer;
 pub(in crate::command) mod fill_cell;
 pub(in crate::command) mod move_clip;
 pub(in crate::command) mod move_layer;
 pub(in crate::command) mod remove_clip;
+pub(in crate::command) mod remove_column;
 pub(in crate::command) mod remove_layer;
 pub(in crate::command) mod rename_column;
 pub(in crate::command) mod rename_layer;
-pub(in crate::command) mod set_columns;
 pub(in crate::command) mod set_while_hidden;
 
+pub use add_column::AddColumn;
 pub use add_layer::AddLayer;
 pub use fill_cell::FillCell;
 pub use move_clip::MoveClip;
 pub use move_layer::MoveLayer;
 pub use remove_clip::RemoveClip;
+pub use remove_column::RemoveColumn;
 pub use remove_layer::RemoveLayer;
 pub use rename_column::RenameColumn;
 pub use rename_layer::RenameLayer;
-pub use set_columns::SetColumns;
 pub use set_while_hidden::SetWhileHidden;
 
 use crate::command::{Availability, CommandContext};
 use crate::document::{GridCell, NodeId, SceneId, SwitcherSource, layer_node_id};
-use coollab_formats::LayerId;
+use coollab_formats::{GridColumnId, LayerId};
 use utils::{OptionExt, Result};
 
 /// The Switcher scene `scene`.
@@ -68,14 +70,13 @@ fn verify_cell(switcher: &SwitcherSource, cell: GridCell) -> Result<()> {
         .layers()
         .get(&cell.layer)
         .with_context(|| format!("layer {} is no longer in the Switcher", cell.layer))?;
-    if cell.column >= switcher.column_count() {
-        return Err(utils::user_error!(
-            "the Switcher has no column {}: it has {}",
-            cell.column + 1,
-            switcher.column_count()
-        )
-        .fix("add columns first"));
-    }
+    verify_column(switcher, cell.column)
+}
+
+/// Errs unless `column` is a column of `switcher`.
+fn verify_column(switcher: &SwitcherSource, column: GridColumnId) -> Result<()> {
+    (switcher.settings().column_index(column))
+        .with_context(|| format!("column {column} is no longer in the Switcher"))?;
     Ok(())
 }
 

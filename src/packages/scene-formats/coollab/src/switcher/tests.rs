@@ -155,10 +155,18 @@ fn layer(counter: u64, order: f64, fades: bool) -> Layer {
     }
 }
 
+/// The column `counter`, unnamed.
+fn column(counter: u64) -> GridColumn {
+    GridColumn {
+        id: GridColumnId::new(3, counter),
+        name: None,
+    }
+}
+
 /// A clip of `scene` in the column `column` of the layer `layer`, of id `counter`.
-fn clip(layer: u64, column: usize, counter: u64, scene: SceneId) -> Clip {
+fn clip(layer: u64, column: u64, counter: u64, scene: SceneId) -> Clip {
     Clip {
-        cell: (LayerId::new(2, layer), column),
+        cell: (LayerId::new(2, layer), GridColumnId::new(3, column)),
         placement: placement(counter, scene, &format!("clip {counter}")),
         while_hidden: None,
     }
@@ -168,7 +176,7 @@ fn switcher(layers: Vec<Layer>, clips: Vec<Clip>) -> Switcher {
     Switcher {
         scene: SWITCHER,
         settings: SwitcherSettings {
-            columns: vec![Column::default(); 3],
+            columns: (0..3).map(column).collect(),
             while_hidden: WhileHidden::Resume,
         },
         layers,
@@ -245,6 +253,29 @@ fn a_layers_clips_sit_in_their_columns_an_empty_cell_between() {
     let [switcher] = switchers(&executable).try_into().unwrap();
     assert_eq!(switcher.columns, [Some(0), None, Some(1)]);
     assert!(switcher.transition.is_none());
+}
+
+/// A clip sits at its column's place among the columns, wherever that is: a column moved or
+/// inserted before it takes its clip along.
+#[test]
+fn a_clip_follows_its_column() {
+    let mut reordered = switcher(vec![layer(1, 0.0, false)], vec![clip(1, 0, 1, RED)]);
+    reordered.settings.columns = vec![column(2), column(0), column(1)];
+    let executable = compiled(reordered).unwrap();
+    let [switcher] = switchers(&executable).try_into().unwrap();
+    assert_eq!(switcher.columns, [None, Some(0)]);
+}
+
+/// A clip of a column a teammate removed meanwhile shows nowhere.
+#[test]
+fn a_clip_of_a_removed_column_shows_nowhere() {
+    let executable = compiled(switcher(
+        vec![layer(1, 0.0, false)],
+        vec![clip(1, 7, 1, RED), clip(1, 1, 2, BLUE)],
+    ))
+    .unwrap();
+    let [switcher] = switchers(&executable).try_into().unwrap();
+    assert_eq!(switcher.columns, [None, Some(0)]);
 }
 
 /// A clip's call is kept under its placement, wherever it sits.
@@ -335,9 +366,10 @@ fn a_clip_giving_no_image_is_refused() {
 #[test]
 fn a_layers_selection_starts_on_none_and_lists_the_columns() {
     let columns = [
-        Column::default(),
-        Column {
+        column(0),
+        GridColumn {
             name: Some("Drop".to_owned()),
+            ..column(1)
         },
     ];
     let options = selection_options(&columns);

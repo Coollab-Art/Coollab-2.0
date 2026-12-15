@@ -41,6 +41,12 @@ runtime::authored_id_type!(
     LayerId
 );
 
+runtime::authored_id_type!(
+    /// Identifies a column of a Switcher scene's grid across every edit: what a clip names its
+    /// cell by, so adding, removing or moving a column moves no clip.
+    GridColumnId
+);
+
 /// What a Switcher scene holds, as its document authors it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Switcher {
@@ -57,17 +63,26 @@ pub struct Switcher {
 /// A Switcher scene's settings.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct SwitcherSettings {
-    /// Its columns, in order: a layer's selection names one of them.
-    pub columns: Vec<Column>,
+    /// Its columns, in order: a layer's selection names one by its place among them.
+    pub columns: Vec<GridColumn>,
     /// What a clip setting none does while its layer shows another.
     pub while_hidden: WhileHidden,
 }
 
 /// A column of a Switcher scene's grid.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
-pub struct Column {
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct GridColumn {
+    pub id: GridColumnId,
     /// What the user named it; `None` shows its number.
     pub name: Option<String>,
+}
+
+impl SwitcherSettings {
+    /// The place of the column `id` among its columns, from 0; `None` once it is removed, as a
+    /// merge can leave a clip naming one.
+    pub fn column_index(&self, id: GridColumnId) -> Option<usize> {
+        self.columns.iter().position(|column| column.id == id)
+    }
 }
 
 /// A row of a Switcher scene's grid: one clip shown at a time, switched through its transition,
@@ -88,7 +103,7 @@ pub struct Layer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Clip {
     /// Its layer, and its column there.
-    pub cell: (LayerId, usize),
+    pub cell: (LayerId, GridColumnId),
     pub placement: Placement,
     /// What it does while its layer shows another; `None` for its Switcher's default.
     pub while_hidden: Option<WhileHidden>,
@@ -119,7 +134,7 @@ pub fn blend_input() -> SlotId {
 /// The values a layer holds, edited in its Inspector, each read from its scene's value store
 /// under the layer's id: the column it shows, of a Switcher of `columns`, and how long a
 /// transition lasts.
-pub fn layer_inputs(columns: &[Column]) -> Result<Vec<InputSlot>> {
+pub fn layer_inputs(columns: &[GridColumn]) -> Result<Vec<InputSlot>> {
     let selection = InputSlot::new(InputSlotContract::new(
         SlotId::new(SELECTION_INPUT)?,
         LeafType::single(ValueType::Enum),
@@ -154,7 +169,7 @@ pub fn layer_inputs(columns: &[Column]) -> Result<Vec<InputSlot>> {
 
 /// The options of a layer's selection, of a Switcher of `columns`: `None`, then each column,
 /// labelled by its number, shown by its name where it has one.
-pub fn selection_options(columns: &[Column]) -> Vec<EnumOption> {
+pub fn selection_options(columns: &[GridColumn]) -> Vec<EnumOption> {
     let columns = (columns.iter().zip(0_i64..)).map(|(column, index)| EnumOption {
         as_int: index,
         as_string: (index + 1).to_string(),
@@ -194,7 +209,11 @@ impl Switcher {
             layers: _,
             clips: _,
         } = self;
-        (scene, settings.columns.len(), settings.while_hidden).hash(&mut hasher);
+        (scene, settings.while_hidden).hash(&mut hasher);
+        // A clip is compiled at its column's place among them.
+        for column in &settings.columns {
+            column.id.hash(&mut hasher);
+        }
         for layer in self.stacked_layers() {
             let Layer {
                 id,
@@ -391,12 +410,17 @@ impl SwitcherScene {
             .selection
             .connect(selected_column(graph, selection)?);
         for clip in self.switcher.clips_of(layer.id) {
+            // A clip of a column removed meanwhile, which a merge of two sessions can leave,
+            // shows nowhere, as one of a layer removed does.
+            let Some(column) = self.switcher.settings.column_index(clip.cell.1) else {
+                continue;
+            };
             let (body, clip_warnings) = self.clip_body(&clip.placement)?;
             warnings.extend(clip_warnings);
             let while_hidden = (clip.while_hidden).unwrap_or(self.switcher.settings.while_hidden);
             // Keyed by its placement, its state follows it from cell to cell.
             let key = Key::of(&clip.placement.id);
-            switcher.add_clip(clip.cell.1, key, while_hidden, Box::new(body))?;
+            switcher.add_clip(column, key, while_hidden, Box::new(body))?;
         }
         if let Some(transition) = layer.nested.get(&transition_input()) {
             let (body, transition_warnings) = self.transition_body(transition)?;

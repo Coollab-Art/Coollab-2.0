@@ -13,7 +13,9 @@ use super::{
     AuthoredSceneSpec, Changes, Derived, Document, InputValues, NestedAt, NestedPath,
     NestedPlacement, NodeId, Placement, PlacementAt, PlacementView, SceneId, UiNodeKind, store,
 };
-use coollab_formats::{Clip, Layer, LayerId, Switcher, SwitcherSettings, layer_inputs};
+use coollab_formats::{
+    Clip, GridColumnId, Layer, LayerId, Switcher, SwitcherSettings, layer_inputs,
+};
 use egui_noodle::InputId;
 use runtime::operations::prelude::WhileHidden;
 use serde::{Deserialize, Serialize};
@@ -22,7 +24,8 @@ use slots::{Interface, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
-/// A cell of a Switcher's grid: a layer, and a column of it.
+/// A cell of a Switcher's grid: a layer, and a column of it, each by its id, so moving or adding
+/// a column or a layer moves no clip.
 #[derive(
     Clone,
     Copy,
@@ -38,8 +41,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 )]
 pub struct GridCell {
     pub layer: LayerId,
-    /// From 0, the leftmost.
-    pub column: usize,
+    pub column: GridColumnId,
 }
 
 /// A Switcher scene as the editor shows it.
@@ -89,8 +91,16 @@ impl SwitcherSource {
         &self.settings
     }
 
-    pub fn column_count(&self) -> usize {
-        self.settings.columns.len()
+    /// Whether `cell` is one of its cells: its layer and its column are there.
+    pub fn has_cell(&self, cell: GridCell) -> bool {
+        self.layers.contains_key(&cell.layer) && self.settings.column_index(cell.column).is_some()
+    }
+
+    /// The order of a column added on the right of the others.
+    pub fn order_after_last_column(&self) -> f64 {
+        (self.stored.columns.values())
+            .map(|column| column.order + 1.0)
+            .fold(0.0, f64::max)
     }
 
     pub fn layers(&self) -> &BTreeMap<LayerId, ProjectedLayer> {
@@ -144,8 +154,7 @@ impl SwitcherSource {
                 placement: &clip.placement,
                 at: PlacementAt::InCell {
                     scene,
-                    layer: clip.cell.layer,
-                    column: clip.cell.column,
+                    cell: clip.cell,
                 },
             });
         }
@@ -388,7 +397,7 @@ fn changed_holders(before: &StoredSwitcher, now: &StoredSwitcher) -> BTreeSet<No
         .filter(|clip| before.clips.get(clip) != now.clips.get(clip))
         .copied();
     // A layer's values' slots follow the columns.
-    let columns_changed = before.settings.columns != now.settings.columns;
+    let columns_changed = before.columns != now.columns;
     let layers = (before.layers.keys().chain(now.layers.keys()))
         .filter(|layer| columns_changed || before.layers.get(layer) != now.layers.get(layer))
         .map(|layer| layer_node_id(*layer));
@@ -402,9 +411,13 @@ fn build_switcher(
     mut refresh: impl FnMut(&mut Placement),
 ) -> Result<SwitcherSource> {
     let mut at = Vec::new();
+    let settings = SwitcherSettings {
+        columns: stored.ordered_columns(),
+        while_hidden: stored.while_hidden,
+    };
     let layer_interface = || -> Result<Interface> {
         Ok(Interface {
-            inputs: layer_inputs(&stored.settings.columns)?,
+            inputs: layer_inputs(&settings.columns)?,
             outputs: Vec::new(),
         })
     };
@@ -475,7 +488,7 @@ fn build_switcher(
     }
     Ok(SwitcherSource {
         order: stored.order,
-        settings: stored.settings.clone(),
+        settings,
         layers,
         clips,
         nested,
@@ -493,28 +506,41 @@ mod tests {
     use slots::SlotPath;
     use slots::prelude::EnumValue;
 
-    /// A Switcher of three columns and one layer.
-    fn switcher(document: &mut Document, minter: &mut AuthoredIdMinter) -> (SceneId, LayerId) {
+    /// A Switcher of three columns, left to right, and one layer.
+    fn switcher(
+        document: &mut Document,
+        minter: &mut AuthoredIdMinter,
+    ) -> (SceneId, LayerId, [GridColumnId; 3]) {
         let scene = new_scene_id().unwrap();
         let layer: LayerId = minter.mint();
-        for edit in [
-            Edit::AddScene {
-                id: scene,
-                name: "Switcher".to_owned(),
-                spec: AuthoredSceneSpec::Switcher,
-                metadata: EntryMetadata::default(),
-            },
-            Edit::SetColumnCount { scene, count: 3 },
-            Edit::AddLayer {
-                scene,
-                id: layer,
-                name: "Layer 1".to_owned(),
-                order: 0.0,
-            },
-        ] {
-            edit.apply(document).unwrap();
+        let columns: [GridColumnId; 3] = std::array::from_fn(|_| minter.mint());
+        Edit::AddScene {
+            id: scene,
+            name: "Switcher".to_owned(),
+            spec: AuthoredSceneSpec::Switcher,
+            metadata: EntryMetadata::default(),
         }
-        (scene, layer)
+        .apply(document)
+        .unwrap();
+        for (order, id) in (0..).zip(columns) {
+            Edit::AddGridColumn {
+                scene,
+                id,
+                name: None,
+                order: f64::from(order),
+            }
+            .apply(document)
+            .unwrap();
+        }
+        Edit::AddLayer {
+            scene,
+            id: layer,
+            name: "Layer 1".to_owned(),
+            order: 0.0,
+        }
+        .apply(document)
+        .unwrap();
+        (scene, layer, columns)
     }
 
     fn add_clip(
@@ -539,50 +565,40 @@ mod tests {
     #[test]
     fn a_clip_is_found_in_its_cell_with_its_pins() {
         let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
-        let (scene, layer) = switcher(&mut document, &mut minter);
-        let cell = GridCell { layer, column: 1 };
+        let (scene, layer, columns) = switcher(&mut document, &mut minter);
+        let cell = GridCell {
+            layer,
+            column: columns[1],
+        };
         let clip = add_clip(&mut document, &mut minter, scene, cell);
 
         let view = document.placement(clip).unwrap();
-        assert_eq!(
-            view.at,
-            PlacementAt::InCell {
-                scene,
-                layer,
-                column: 1
-            }
-        );
+        assert_eq!(view.at, PlacementAt::InCell { scene, cell });
         assert!(view.derived().interface().is_some());
         let switcher = document.to_switcher(scene).unwrap();
         assert_eq!(switcher.clips.len(), 1);
-        assert_eq!(switcher.clips[0].cell, (layer, 1));
+        assert_eq!(switcher.clips[0].cell, (layer, columns[1]));
     }
 
     #[test]
     fn a_clip_moves_and_goes_and_a_layer_takes_its_clips_with_it() {
         let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
-        let (scene, layer) = switcher(&mut document, &mut minter);
-        let first = add_clip(
-            &mut document,
-            &mut minter,
-            scene,
-            GridCell { layer, column: 0 },
-        );
-        let second = add_clip(
-            &mut document,
-            &mut minter,
-            scene,
-            GridCell { layer, column: 1 },
-        );
+        let (scene, layer, columns) = switcher(&mut document, &mut minter);
+        let cell = |column| GridCell { layer, column };
+        let first = add_clip(&mut document, &mut minter, scene, cell(columns[0]));
+        let second = add_clip(&mut document, &mut minter, scene, cell(columns[1]));
 
-        let to = GridCell { layer, column: 2 };
+        let to = cell(columns[2]);
         Edit::MoveClip { id: first, to }
             .apply(&mut document)
             .unwrap();
         assert_eq!(document.switcher(scene).unwrap().clips()[&first].cell, to);
         // The column of a clip stays.
-        let narrower = Edit::SetColumnCount { scene, count: 2 };
-        assert!(narrower.apply(&mut document).is_err());
+        let remove = Edit::RemoveGridColumn {
+            scene,
+            id: columns[2],
+        };
+        assert!(remove.apply(&mut document).is_err());
 
         Edit::RemoveClip(first).apply(&mut document).unwrap();
         assert!(document.placement(first).is_none());
@@ -595,7 +611,7 @@ mod tests {
     #[test]
     fn a_layer_selection_set_on_its_values_is_what_the_value_store_reads() {
         let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
-        let (scene, layer) = switcher(&mut document, &mut minter);
+        let (scene, layer, _) = switcher(&mut document, &mut minter);
         let columns = document.switcher(scene).unwrap().settings().columns.clone();
         let second_column = Value::Enum(EnumValue::from_option(&selection_options(&columns)[2]));
         let node = layer_node_id(layer);

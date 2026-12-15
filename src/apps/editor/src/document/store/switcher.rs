@@ -1,15 +1,16 @@
-//! A Switcher scene in the document: a movable list of its columns, each a map of its name; the
-//! default of what a clip does while hidden; a map of its layers keyed by id, each a map of its
-//! name, its order, its values (as a UiNode's slot values) and the placements nested in its
-//! inputs (as a UiNode's, [`OWNED`]); and a map of its clips keyed by id, each a UiNode's map
-//! without its position or owner, plus its cell and what it does while hidden. Two sessions may
-//! fill one cell: the document keeps both clips, the merge review moves one.
+//! A Switcher scene in the document: a map of its columns keyed by id, each a map of its order
+//! and its name; the default of what a clip does while hidden; a map of its layers keyed by id,
+//! each a map of its name, its order, its values (as a UiNode's slot values) and the placements
+//! nested in its inputs (as a UiNode's, [`OWNED`]); and a map of its clips keyed by id, each a
+//! UiNode's map without its position or owner, plus its cell - its layer's id and its column's -
+//! and what it does while hidden. Two sessions adding a column at once each add their own; two
+//! filling one cell: the document keeps both clips, the merge review moves one.
 
 use super::nodes::{write_fresh_node_fields, write_owner};
-use super::{NAME, ORDER, OWNED, SLOT_VALUES, child_list, child_map, scene, scene_child, to_loro};
+use super::{NAME, ORDER, OWNED, SLOT_VALUES, child_map, scene, scene_child, to_loro};
 use crate::document::{GridCell, NodeId, SceneId, StoredKind};
-use coollab_formats::{Column, LayerId, SwitcherSettings};
-use loro::{LoroDoc, LoroMap, LoroMovableList};
+use coollab_formats::{GridColumn, GridColumnId, LayerId};
+use loro::{LoroDoc, LoroMap};
 use runtime::operations::prelude::WhileHidden;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -30,7 +31,8 @@ pub(super) const CELL: &str = "cell";
 pub(in crate::document) struct StoredSwitcher {
     /// Where it sits among the authored scenes: they are listed by increasing order.
     pub order: f64,
-    pub settings: SwitcherSettings,
+    pub columns: BTreeMap<GridColumnId, StoredGridColumn>,
+    pub while_hidden: WhileHidden,
     pub layers: BTreeMap<LayerId, serde_json::Value>,
     pub clips: BTreeMap<NodeId, serde_json::Value>,
 }
@@ -39,7 +41,7 @@ pub(in crate::document) struct StoredSwitcher {
 #[derive(Deserialize)]
 pub(super) struct SwitcherFields {
     order: f64,
-    grid_columns: Vec<Column>,
+    grid_columns: BTreeMap<String, StoredGridColumn>,
     while_hidden: WhileHidden,
     layers: BTreeMap<String, serde_json::Value>,
     clips: BTreeMap<String, serde_json::Value>,
@@ -47,6 +49,9 @@ pub(super) struct SwitcherFields {
 
 impl SwitcherFields {
     pub fn read(self) -> Result<StoredSwitcher> {
+        let columns = (self.grid_columns.into_iter())
+            .map(|(id, column)| Ok((id.parse()?, column)))
+            .collect::<Result<_>>()?;
         let layers = (self.layers.into_iter())
             .map(|(id, layer)| Ok((id.parse()?, layer)))
             .collect::<Result<_>>()?;
@@ -55,14 +60,36 @@ impl SwitcherFields {
             .collect::<Result<_>>()?;
         Ok(StoredSwitcher {
             order: self.order,
-            settings: SwitcherSettings {
-                columns: self.grid_columns,
-                while_hidden: self.while_hidden,
-            },
+            columns,
+            while_hidden: self.while_hidden,
             layers,
             clips,
         })
     }
+}
+
+impl StoredSwitcher {
+    /// Its columns, left to right: by their order, then by their ids.
+    pub fn ordered_columns(&self) -> Vec<GridColumn> {
+        let mut columns: Vec<(&GridColumnId, &StoredGridColumn)> = self.columns.iter().collect();
+        columns.sort_by(|(a_id, a), (b_id, b)| a.order.total_cmp(&b.order).then(a_id.cmp(b_id)));
+        (columns.into_iter())
+            .map(|(id, column)| GridColumn {
+                id: *id,
+                name: column.name.clone(),
+            })
+            .collect()
+    }
+}
+
+/// A column of a Switcher as the document holds it: its id is its key.
+#[derive(Clone, PartialEq, Deserialize)]
+pub(in crate::document) struct StoredGridColumn {
+    /// Where it sits: the columns are listed by increasing order, the lowest on the left.
+    pub order: f64,
+    /// `None` shows its number.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// A layer as the document holds it.
@@ -93,10 +120,7 @@ pub(super) fn write_switcher(scene: &LoroMap) -> Result<()> {
     scene
         .insert(WHILE_HIDDEN, to_loro(&WhileHidden::default())?)
         .internal_context(context)?;
-    scene
-        .insert_container(GRID_COLUMNS, LoroMovableList::new())
-        .internal_context(context)?;
-    for child in [LAYERS, CLIPS] {
+    for child in [GRID_COLUMNS, LAYERS, CLIPS] {
         scene
             .insert_container(child, LoroMap::new())
             .internal_context(context)?;
@@ -218,52 +242,49 @@ fn layer(doc: &LoroDoc, scene: SceneId, id: LayerId) -> Result<LoroMap> {
         .with_internal_context(|| format!("layer {id} is not in scene {scene}"))
 }
 
-/// Makes the Switcher `scene` `count` columns wide: new ones, unnamed, on the right, or the
-/// rightmost removed.
-pub(in crate::document) fn set_column_count(
+/// Adds the column `id` to the Switcher `scene`, named `name`, at `order`.
+pub(in crate::document) fn insert_grid_column(
     doc: &LoroDoc,
     scene: SceneId,
-    count: usize,
+    id: GridColumnId,
+    name: Option<&str>,
+    order: f64,
 ) -> Result<()> {
-    let columns = grid_columns(doc, scene)?;
-    let context = "could not change the columns of a Switcher";
-    while columns.len() < count {
-        columns
-            .push_container(LoroMap::new())
-            .internal_context(context)?;
-    }
-    if columns.len() > count {
-        columns
-            .delete(count, columns.len() - count)
-            .internal_context(context)?;
+    let context = "could not add a column to the document";
+    let column = scene_child(doc, scene, GRID_COLUMNS)?
+        .insert_container(&id.to_string(), LoroMap::new())
+        .internal_context(context)?;
+    column.insert(ORDER, order).internal_context(context)?;
+    if let Some(name) = name {
+        column.insert(NAME, name).internal_context(context)?;
     }
     Ok(())
 }
 
-/// Names the column `column` of the Switcher `scene`; `None` shows its number.
-pub(in crate::document) fn set_column_name(
+pub(in crate::document) fn remove_grid_column(
     doc: &LoroDoc,
     scene: SceneId,
-    column: usize,
-    name: Option<&str>,
+    id: GridColumnId,
 ) -> Result<()> {
-    let columns = grid_columns(doc, scene)?;
-    let Some(loro::ValueOrContainer::Container(loro::Container::Map(map))) = columns.get(column)
-    else {
-        return Err(utils::internal_error!(
-            "the Switcher {scene} has no column {column}"
-        ));
-    };
-    match name {
-        Some(name) => map.insert(NAME, name),
-        None => map.delete(NAME),
-    }
-    .internal_context("could not rename a column")
+    scene_child(doc, scene, GRID_COLUMNS)?
+        .delete(&id.to_string())
+        .internal_context("could not remove a column from the document")
 }
 
-fn grid_columns(doc: &LoroDoc, scene: SceneId) -> Result<LoroMovableList> {
-    child_list(&self::scene(doc, scene)?, GRID_COLUMNS)
-        .with_internal_context(|| format!("scene {scene} in the document is not a Switcher"))
+/// Names the column `id` of the Switcher `scene`; `None` shows its number.
+pub(in crate::document) fn set_grid_column_name(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: GridColumnId,
+    name: Option<&str>,
+) -> Result<()> {
+    let column = child_map(&scene_child(doc, scene, GRID_COLUMNS)?, &id.to_string())
+        .with_internal_context(|| format!("column {id} is not in scene {scene}"))?;
+    match name {
+        Some(name) => column.insert(NAME, name),
+        None => column.delete(NAME),
+    }
+    .internal_context("could not rename a column")
 }
 
 /// What a clip of the Switcher `scene` setting none does while hidden.

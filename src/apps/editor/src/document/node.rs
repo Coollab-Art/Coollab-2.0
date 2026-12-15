@@ -6,7 +6,7 @@
 //! canvas draws and wires: a slot, or a member of a Bundle slot the user
 //! split, drawn under it (`PinAddress`).
 
-use super::{Derived, DerivedEntries, NodeId, ProjectedNode, SceneId};
+use super::{Derived, DerivedEntries, GridCell, NodeId, ProjectedNode, SceneId};
 use compiler::particles::ParticleFilter;
 pub use coollab_formats::StoredKind;
 use coollab_formats::ui_graph;
@@ -142,13 +142,8 @@ pub enum PlacementAt {
     /// turn, a Switcher's clip or layer - as the function placed there
     /// (`scene_format::ScenePlacement::nested`).
     Nested { owner: NodeId, input: SlotId },
-    /// A clip, in the cell of the layer `layer` and the column `column` of the Switcher scene
-    /// `scene`.
-    InCell {
-        scene: SceneId,
-        layer: coollab_formats::LayerId,
-        column: usize,
-    },
+    /// A clip, in the cell `cell` of the Switcher scene `scene`.
+    InCell { scene: SceneId, cell: GridCell },
 }
 
 /// The way to a placement nested in an input: the canvas UiNode holding it, then the input of

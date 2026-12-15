@@ -78,19 +78,22 @@ impl Command for Add {
                 }),
                 metadata: EntryMetadata::default(),
             }],
-            NewScene::Switcher => vec![
-                Edit::AddScene {
+            NewScene::Switcher => {
+                let scene = Edit::AddScene {
                     id,
                     name,
                     spec: AuthoredSceneSpec::Switcher,
                     metadata: EntryMetadata::default(),
-                },
+                };
                 // An arbitrary width, which the user changes.
-                Edit::SetColumnCount {
+                let columns = (0..4).map(|order| Edit::AddGridColumn {
                     scene: id,
-                    count: 4,
-                },
-            ],
+                    id: ctx.node_ids.mint(),
+                    name: None,
+                    order: f64::from(order),
+                });
+                std::iter::once(scene).chain(columns).collect()
+            }
         };
         for edit in edits {
             ctx.apply(edit)?;

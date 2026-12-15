@@ -13,7 +13,7 @@ use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
 use control::{ControlChangeId, Reading};
-use coollab_formats::LayerId;
+use coollab_formats::{GridColumnId, LayerId};
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutputId, Wire};
@@ -324,16 +324,23 @@ pub enum Edit {
         id: LayerId,
         name: String,
     },
-    /// How many columns the Switcher `scene` has: new ones on the right, or the rightmost
-    /// removed, which must hold no clip.
-    SetColumnCount {
+    /// A column of the Switcher `scene`, named `name` (`None` shows its number), at `order`:
+    /// the columns sit by increasing order, the lowest on the left.
+    AddGridColumn {
         scene: SceneId,
-        count: usize,
+        id: GridColumnId,
+        name: Option<String>,
+        order: f64,
     },
-    /// The name of the column `column` of the Switcher `scene`; `None` shows its number.
-    RenameColumn {
+    /// A column of the Switcher `scene`, which must hold no clip.
+    RemoveGridColumn {
         scene: SceneId,
-        column: usize,
+        id: GridColumnId,
+    },
+    /// The name of the column `id` of the Switcher `scene`; `None` shows its number.
+    RenameGridColumn {
+        scene: SceneId,
+        id: GridColumnId,
         name: Option<String>,
     },
     /// What a clip of the Switcher `scene` setting none does while its layer shows another.
@@ -392,9 +399,7 @@ impl Edit {
                 .with_internal_context(|| format!("{doing} scene {id}, which is not a Switcher"))
         };
         let verify_cell = |scene: SceneId, cell: GridCell, doing: &str| {
-            let switcher = verify_switcher(scene, doing)?;
-            if !switcher.layers.contains_key(&cell.layer) || cell.column >= switcher.column_count()
-            {
+            if !verify_switcher(scene, doing)?.has_cell(cell) {
                 return Err(internal_error!(
                     "{doing} the cell of layer {} and column {} of scene {scene}, which it does not have",
                     cell.layer,
@@ -917,28 +922,44 @@ impl Edit {
             Edit::RenameLayer { id, name } => {
                 store::set_layer_name(loro, layer_scene(id, "renaming")?, id, &name)?;
             }
-            Edit::SetColumnCount { scene, count } => {
-                let switcher = verify_switcher(scene, "setting the columns of")?;
+            Edit::AddGridColumn {
+                scene,
+                id,
+                name,
+                order,
+            } => {
+                let switcher = verify_switcher(scene, "adding a column to")?;
+                if switcher.settings.column_index(id).is_some() {
+                    return Err(internal_error!(
+                        "adding column {id} to scene {scene}, which already has it"
+                    ));
+                }
+                store::insert_grid_column(loro, scene, id, name.as_deref(), order)?;
+            }
+            Edit::RemoveGridColumn { scene, id } => {
+                let switcher = verify_switcher(scene, "removing a column of")?;
+                if switcher.settings.column_index(id).is_none() {
+                    return Err(internal_error!(
+                        "removing column {id} of scene {scene}, which it does not have"
+                    ));
+                }
                 if let Some((clip, _)) =
-                    (switcher.clips.iter()).find(|(_, clip)| clip.cell.column >= count)
+                    (switcher.clips.iter()).find(|(_, clip)| clip.cell.column == id)
                 {
                     return Err(internal_error!(
-                        "making scene {scene} {count} columns wide, which removes the column of clip {clip}"
+                        "removing column {id} of scene {scene}, which holds clip {clip}"
                     ));
                 }
-                store::set_column_count(loro, scene, count)?;
+                store::remove_grid_column(loro, scene, id)?;
             }
-            Edit::RenameColumn {
-                scene,
-                column,
-                name,
-            } => {
-                if column >= verify_switcher(scene, "renaming a column of")?.column_count() {
+            Edit::RenameGridColumn { scene, id, name } => {
+                let switcher = verify_switcher(scene, "renaming a column of")?;
+                if switcher.settings.column_index(id).is_none() {
                     return Err(internal_error!(
-                        "renaming column {column} of scene {scene}, which it does not have"
+                        "renaming column {id} of scene {scene}, which it does not have"
                     ));
                 }
-                store::set_column_name(loro, scene, column, name.as_deref())?;
+                store::set_grid_column_name(loro, scene, id, name.as_deref())?;
             }
             Edit::SetWhileHidden {
                 scene,

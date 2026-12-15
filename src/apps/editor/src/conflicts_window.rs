@@ -70,10 +70,19 @@ pub fn describe_cell(document: &Document, conflict: &CellConflict) -> String {
             || "a deleted layer".to_owned(),
             |layer| format!("layer {}", layer.name),
         );
+    let column = switcher
+        .and_then(|switcher| {
+            let columns = &switcher.settings().columns;
+            let index = switcher.settings().column_index(conflict.cell.column)?;
+            Some(match &columns[index].name {
+                Some(name) => format!("column {name}"),
+                None => format!("column {}", index + 1),
+            })
+        })
+        .unwrap_or_else(|| "a deleted column".to_owned());
     let scene = (document.scene(conflict.scene)).map_or("(deleted)", |scene| scene.name());
     format!(
-        "column {} of {layer} of Switcher '{scene}', filled by both {} and {}",
-        conflict.cell.column + 1,
+        "{column} of {layer} of Switcher '{scene}', filled by both {} and {}",
         clip_name(conflict.shown),
         clip_name(conflict.hidden),
     )

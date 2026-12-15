@@ -7,7 +7,10 @@
 //! shows one, and the user settles which goes where. Found here, kept by the
 //! session that saw both sides (`project::Session`).
 
-use super::{Document, Edit, GridCell, NodeId, PinAddress, SceneId, session_name, store};
+use super::{
+    AuthoredIdMinter, Document, Edit, GridCell, NodeId, PinAddress, SceneId, session_name, store,
+};
+use coollab_formats::GridColumnId;
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::event::{Diff, DiffBatch};
@@ -96,16 +99,6 @@ pub enum Field {
     ClipCell(NodeId),
     /// Anything else, by its path in the document.
     Other(String),
-}
-
-impl Conflict {
-    /// Who else changed it: "Bob (laptop)".
-    pub fn other(&self) -> &str {
-        match self {
-            Conflict::Field(field) => &field.other,
-            Conflict::Cell(cell) => &cell.other,
-        }
-    }
 }
 
 impl FieldConflict {
@@ -249,11 +242,13 @@ impl Document {
             .map_or_else(|| "Someone".to_owned(), |person| person.name.clone())
     }
 
-    /// The edits settling `conflict` as `settlement` says, the document as it is now.
+    /// The edits settling `conflict` as `settlement` says, the document as it is now; a column it
+    /// adds minted by `ids`.
     pub fn cell_settlement_edits(
         &self,
         conflict: &CellConflict,
         settlement: CellSettlement,
+        ids: &mut AuthoredIdMinter,
     ) -> Result<Vec<Edit>> {
         let switcher = (self.switcher(conflict.scene))
             .context("the Switcher scene of this cell is no longer in the project")?;
@@ -267,39 +262,39 @@ impl Document {
             CellSettlement::RemoveHidden => vec![Edit::RemoveClip(conflict.hidden)],
             CellSettlement::Move => {
                 let from = clip_cell(conflict.hidden)?;
-                let count = switcher.column_count();
-                let is_free = |column: usize| {
-                    let cell = GridCell {
-                        layer: from.layer,
-                        column,
-                    };
-                    switcher.clips_in(cell).next().is_none()
-                };
-                // The nearest, the one on the right first on a tie: an arbitrary pick.
-                let nearest = (1..count)
-                    .flat_map(|distance| {
-                        [from.column + distance, from.column.wrapping_sub(distance)]
-                    })
-                    .find(|column| *column < count && is_free(*column));
+                let columns = &switcher.settings().columns;
+                let from_index = (switcher.settings().column_index(from.column))
+                    .context("the column of this cell is no longer in the project")?;
                 let to = |column| GridCell {
                     layer: from.layer,
                     column,
                 };
+                // The nearest, the one on the right first on a tie: an arbitrary pick.
+                let nearest = (1..columns.len())
+                    .flat_map(|distance| [from_index + distance, from_index.wrapping_sub(distance)])
+                    .filter_map(|index| columns.get(index))
+                    .map(|column| column.id)
+                    .find(|column| switcher.clips_in(to(*column)).next().is_none());
                 match nearest {
                     Some(column) => vec![Edit::MoveClip {
                         id: conflict.hidden,
                         to: to(column),
                     }],
-                    None => vec![
-                        Edit::SetColumnCount {
-                            scene: conflict.scene,
-                            count: count + 1,
-                        },
-                        Edit::MoveClip {
-                            id: conflict.hidden,
-                            to: to(count),
-                        },
-                    ],
+                    None => {
+                        let column: GridColumnId = ids.mint();
+                        vec![
+                            Edit::AddGridColumn {
+                                scene: conflict.scene,
+                                id: column,
+                                name: None,
+                                order: switcher.order_after_last_column(),
+                            },
+                            Edit::MoveClip {
+                                id: conflict.hidden,
+                                to: to(column),
+                            },
+                        ]
+                    }
                 }
             }
         })

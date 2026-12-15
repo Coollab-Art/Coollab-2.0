@@ -28,9 +28,10 @@ impl Command for SettleCell {
                 self.id
             ));
         };
+        let conflict = conflict.clone();
         let edits = ctx
             .document
-            .cell_settlement_edits(conflict, self.settlement)?;
+            .cell_settlement_edits(&conflict, self.settlement, ctx.node_ids)?;
         session(ctx)?.settle_conflict(self.id);
         for edit in edits {
             ctx.apply(edit)?;

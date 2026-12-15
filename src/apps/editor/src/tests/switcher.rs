@@ -5,13 +5,15 @@ use super::{redo, undo};
 use crate::command::commands::graph::SetSlotValue;
 use crate::command::commands::scene::{Add, NewScene};
 use crate::command::commands::switcher::{
-    AddLayer, FillCell, MoveClip, MoveLayer, RemoveClip, RemoveLayer, SetColumns,
+    AddColumn, AddLayer, FillCell, MoveClip, MoveLayer, RemoveClip, RemoveColumn, RemoveLayer,
 };
 use crate::command::{Command, CommandCompletion};
 use crate::document::test_support::entry_id;
 use crate::document::{GridCell, NodeId, PlacementAt, SceneId, layer_node_id};
 use crate::test_harness::TestEditor;
-use coollab_formats::{LayerId, SELECTION_INPUT, blend_input, selection_options, transition_input};
+use coollab_formats::{
+    GridColumnId, LayerId, SELECTION_INPUT, blend_input, selection_options, transition_input,
+};
 use slots::prelude::{EnumValue, Value};
 use slots::{SlotId, SlotPath};
 
@@ -27,6 +29,14 @@ pub(super) fn add_switcher(editor: &mut TestEditor) -> (SceneId, LayerId) {
         panic!("a new Switcher has one layer");
     };
     (scene, layer)
+}
+
+/// The columns of the Switcher `scene`, left to right.
+pub(super) fn columns(editor: &TestEditor, scene: SceneId) -> Vec<GridColumnId> {
+    let switcher = editor.document().switcher(scene).unwrap();
+    (switcher.settings().columns.iter())
+        .map(|column| column.id)
+        .collect()
 }
 
 /// Fills `cell` of the Switcher `scene` with a clip of the test library's `name`.
@@ -59,7 +69,7 @@ fn a_new_switcher_has_a_layer_with_a_transition_and_a_blend() {
     let mut editor = TestEditor::new();
     let (scene, layer) = add_switcher(&mut editor);
     let switcher = editor.document().switcher(scene).unwrap();
-    assert!(switcher.column_count() > 0);
+    assert!(!switcher.settings().columns.is_empty());
     let nested = &switcher.layers()[&layer].nested;
     assert!(nested.contains_key(&transition_input()) && nested.contains_key(&blend_input()));
     for held in nested.values() {
@@ -75,17 +85,14 @@ fn a_new_switcher_has_a_layer_with_a_transition_and_a_blend() {
 fn a_clip_is_filled_moved_and_removed_each_undone() {
     let mut editor = TestEditor::new();
     let (scene, layer) = add_switcher(&mut editor);
-    let first = GridCell { layer, column: 0 };
+    let columns = columns(&editor, scene);
+    let first = GridCell {
+        layer,
+        column: columns[0],
+    };
     let clip = fill(&mut editor, scene, first, "generator.fs");
     let view = editor.document().placement(clip).unwrap();
-    assert_eq!(
-        view.at,
-        PlacementAt::InCell {
-            scene,
-            layer,
-            column: 0
-        }
-    );
+    assert_eq!(view.at, PlacementAt::InCell { scene, cell: first });
     // A filled cell takes no other clip.
     let again = FillCell {
         scene,
@@ -94,7 +101,10 @@ fn a_clip_is_filled_moved_and_removed_each_undone() {
     };
     assert!(is_unavailable(&mut editor, again));
 
-    let second = GridCell { layer, column: 2 };
+    let second = GridCell {
+        layer,
+        column: columns[2],
+    };
     editor.run_command(MoveClip { clip, to: second }).unwrap();
     assert_eq!(cell_of(&editor, clip), Some(second));
     undo(&mut editor);
@@ -135,31 +145,54 @@ fn a_layer_is_added_moved_and_removed_each_undone() {
     undo(&mut editor);
     assert_eq!(stacked(&editor), vec![bottom, top]);
 
-    let clip = fill(
-        &mut editor,
-        scene,
-        GridCell {
-            layer: top,
-            column: 1,
-        },
-        "generator.fs",
-    );
+    let cell = GridCell {
+        layer: top,
+        column: columns(&editor, scene)[1],
+    };
+    let clip = fill(&mut editor, scene, cell, "generator.fs");
     editor.run_command(RemoveLayer { layer: top }).unwrap();
     assert_eq!(stacked(&editor), vec![bottom]);
     assert_eq!(cell_of(&editor, clip), None);
     undo(&mut editor);
     assert_eq!(stacked(&editor), vec![bottom, top]);
-    assert_eq!(
-        cell_of(&editor, clip),
-        Some(GridCell {
-            layer: top,
-            column: 1
-        })
-    );
+    assert_eq!(cell_of(&editor, clip), Some(cell));
 
     undo(&mut editor); // The fill.
     undo(&mut editor); // The layer.
     assert_eq!(stacked(&editor), vec![bottom]);
+}
+
+/// A column added on the right and removed, each undone; a clip stays in its column whatever
+/// column goes before it.
+#[test]
+fn a_column_is_added_and_removed_each_undone() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = add_switcher(&mut editor);
+    let before = columns(&editor, scene);
+    let cell = GridCell {
+        layer,
+        column: before[2],
+    };
+    let clip = fill(&mut editor, scene, cell, "generator.fs");
+
+    let answer = editor.run_command_json(AddColumn { scene, name: None });
+    let added: GridColumnId = serde_json::from_value(answer["column"].clone()).unwrap();
+    editor.settle();
+    assert_eq!(columns(&editor, scene), [&before[..], &[added]].concat());
+    undo(&mut editor);
+    assert_eq!(columns(&editor, scene), before);
+
+    let first = before[0];
+    editor
+        .run_command(RemoveColumn {
+            scene,
+            column: first,
+        })
+        .unwrap();
+    assert_eq!(columns(&editor, scene), before[1..]);
+    assert_eq!(cell_of(&editor, clip), Some(cell));
+    undo(&mut editor);
+    assert_eq!(columns(&editor, scene), before);
 }
 
 /// The columns holding a clip stay.
@@ -167,15 +200,15 @@ fn a_layer_is_added_moved_and_removed_each_undone() {
 fn a_column_holding_a_clip_is_not_removed() {
     let mut editor = TestEditor::new();
     let (scene, layer) = add_switcher(&mut editor);
+    let column = columns(&editor, scene)[2];
     fill(
         &mut editor,
         scene,
-        GridCell { layer, column: 2 },
+        GridCell { layer, column },
         "generator.fs",
     );
-    assert!(is_unavailable(&mut editor, SetColumns { scene, count: 2 }));
-    editor.run_command(SetColumns { scene, count: 3 }).unwrap();
-    assert_eq!(editor.document().switcher(scene).unwrap().column_count(), 3);
+    assert!(is_unavailable(&mut editor, RemoveColumn { scene, column }));
+    assert!(columns(&editor, scene).contains(&column));
 }
 
 /// A column set on a layer's selection as any value is set: what its simulation reads.
@@ -212,10 +245,11 @@ fn a_column_is_selected_through_the_layer_selection() {
 fn a_switcher_is_there_after_a_restart() {
     let mut editor = TestEditor::new();
     let (scene, layer) = add_switcher(&mut editor);
+    let column = columns(&editor, scene)[1];
     fill(
         &mut editor,
         scene,
-        GridCell { layer, column: 1 },
+        GridCell { layer, column },
         "generator.fs",
     );
     let before = editor.document().to_switcher(scene).unwrap();

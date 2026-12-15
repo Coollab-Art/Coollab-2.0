@@ -9,7 +9,9 @@
 
 use super::project::{files_under, folder};
 use super::{connect, place, undo};
-use crate::command::commands::{asset as asset_commands, conflicts, graph, project, user_settings};
+use crate::command::commands::{
+    asset as asset_commands, conflicts, graph, project, switcher, user_settings,
+};
 use crate::document::test_support::scene_kind;
 use crate::document::{
     AssetFile, AssetId, AuthoredIdMinter, CellSettlement, Conflict, Document, Edit, Field,
@@ -20,6 +22,7 @@ use crate::project::{
 };
 use crate::test_harness::TestEditor;
 use crate::whos_here::live_persons;
+use coollab_formats::GridColumnId;
 use egui::{Pos2, Vec2};
 use loro::{ExportMode, LoroDoc};
 use slots::SlotId;
@@ -1060,7 +1063,11 @@ fn a_cell_both_filled_is_offered_and_moved_by_default() {
     editor.settle();
     let mut teammate = Teammate::join(&folder(&editor));
     teammate.introduce("Bob (laptop)");
-    let cell = GridCell { layer, column: 1 };
+    let columns = super::switcher::columns(&editor, scene);
+    let cell = GridCell {
+        layer,
+        column: columns[1],
+    };
     let mine = super::switcher::fill(&mut editor, scene, cell, "generator.fs");
     let theirs: NodeId = AuthoredIdMinter::new().unwrap().mint();
     let kind = scene_kind(&mut teammate.document, "generator.fs");
@@ -1095,7 +1102,37 @@ fn a_cell_both_filled_is_offered_and_moved_by_default() {
     let switcher = editor.document().switcher(scene).unwrap();
     let moved = switcher.clips()[&hidden].cell;
     assert_eq!(moved.layer, layer);
-    assert_eq!(moved.column.abs_diff(cell.column), 1);
+    assert!([columns[0], columns[2]].contains(&moved.column));
     assert_eq!(switcher.clips_in(cell).count(), 1);
     assert!(conflicts(&editor).is_empty());
+}
+
+/// Two sessions each adding a column at once: the merged Switcher has both new columns, after
+/// the ones both had, and no other.
+#[test]
+fn columns_both_added_are_both_kept_and_no_other() {
+    let mut editor = TestEditor::new();
+    let (scene, _) = super::switcher::add_switcher(&mut editor);
+    editor.settle();
+    let before = super::switcher::columns(&editor, scene);
+    let mut teammate = Teammate::join(&folder(&editor));
+    let answer = editor.run_command_json(switcher::AddColumn { scene, name: None });
+    let mine: GridColumnId = serde_json::from_value(answer["column"].clone()).unwrap();
+    let theirs: GridColumnId = AuthoredIdMinter::new().unwrap().mint();
+    // At the order the command gives: the two columns tie, and sit by their ids.
+    let order = (teammate.document.switcher(scene).unwrap()).order_after_last_column();
+    teammate.apply(Edit::AddGridColumn {
+        scene,
+        id: theirs,
+        name: None,
+        order,
+    });
+    editor.step_until("the teammate's column shows", |editor| {
+        super::switcher::columns(editor, scene).contains(&theirs)
+    });
+
+    let after = super::switcher::columns(&editor, scene);
+    assert_eq!(after.len(), before.len() + 2, "{after:?}");
+    assert_eq!(after[..before.len()], before);
+    assert!(after.contains(&mine));
 }

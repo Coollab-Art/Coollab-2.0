@@ -151,8 +151,9 @@ impl Document {
             | Edit::RemoveLayer(_)
             | Edit::SetLayerOrder { .. }
             | Edit::RenameLayer { .. }
-            | Edit::SetColumnCount { .. }
-            | Edit::RenameColumn { .. }
+            | Edit::AddGridColumn { .. }
+            | Edit::RemoveGridColumn { .. }
+            | Edit::RenameGridColumn { .. }
             | Edit::SetWhileHidden { .. }
             | Edit::AddRow { .. }
             | Edit::RemoveRow { .. }
