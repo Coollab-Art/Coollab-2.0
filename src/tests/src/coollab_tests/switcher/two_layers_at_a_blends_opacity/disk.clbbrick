@@ -1,0 +1,15 @@
+```md
+An opaque orange disk, transparent around it.
+```
+
+```json5
+{
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "generator.output"}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    return select(vec4f(0.0), vec4f(1.0, 0.3, 0.0, 1.0), length(p) < 0.6);
+}
+```

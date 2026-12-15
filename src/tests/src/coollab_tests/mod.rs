@@ -8,6 +8,7 @@ mod built_in;
 mod graph;
 mod particles;
 mod plots;
+mod switcher;
 mod table;
 mod video;
 
@@ -43,6 +44,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     all.extend(graph::tests());
     all.extend(particles::tests());
     all.extend(plots::tests());
+    all.extend(switcher::tests());
     all.extend(table::tests());
     all.extend(video::tests());
     verify_all_files_registered(&all, "coollab_tests")?;

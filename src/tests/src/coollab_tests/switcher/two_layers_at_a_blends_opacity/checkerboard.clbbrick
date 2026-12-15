@@ -1,0 +1,16 @@
+```md
+Opaque squares, white and blue.
+```
+
+```json5
+{
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "generator.output"}],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    let cell = vec2i(floor(p / 0.25));
+    return select(vec4f(0.05, 0.1, 0.8, 1.0), vec4f(1.0), (cell.x + cell.y) % 2 == 0);
+}
+```
