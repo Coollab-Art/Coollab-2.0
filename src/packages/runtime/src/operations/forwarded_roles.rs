@@ -55,9 +55,13 @@ mod tests {
             }],
             per_body: vec![vec![0]],
         };
+        let row_body = ExecutableBuilder::new()
+            .add(DataFunctionCode::default())
+            .unwrap();
         for row in 0..3u64 {
-            let call = CallIndex::Repeated(Key::of(&row));
-            let arguments: Vec<_> = roles.arguments_of(call.body(), 2).unwrap().collect();
+            let call = CallIndex::Keyed(Key::of(&row));
+            let body = call.body(&Callees::Repeated(row_body)).unwrap();
+            let arguments: Vec<_> = roles.arguments_of(body, 2).unwrap().collect();
             assert!(
                 matches!(arguments[..], [PlannedArgument::Pin(2)]),
                 "{arguments:?}"

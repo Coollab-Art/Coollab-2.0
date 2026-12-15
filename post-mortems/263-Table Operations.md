@@ -8,7 +8,7 @@ A Table could be loaded and drawn, but not worked on. Now a table wired into an 
 
 **The map is implicit, vs a Map UiNode (decided with the user).** Wiring a table into an input that takes one value is what plugging a table means: the inputs wired to a table are per row, those wired to a single value shared, and the output is a table, one column per output. A Map UiNode would add a step every time for something a wire already says. An input taking the whole table still takes it as is: step 11's matching decides (`SlotType::row_source_for`), never a guess. The editor draws a mapped wire double.
 
-**Each row's call keyed by its element id, vs by its index.** A row's call path is `CallIndex::Repeated(key)`, its `element_id` when the table has one, so its state and cached outputs follow it through a sort; by index, sorting would hand every row another's state. Without ids it keys by index.
+**Each row's call keyed by its element id, vs by its index.** A row's call path is `CallIndex::Keyed(key)`, its `element_id` when the table has one, so its state and cached outputs follow it through a sort; by index, sorting would hand every row another's state. Without ids it keys by index.
 
 **Two tables paired by element id, else by index with equal counts.** When every table has ids, rows pair by id in the first table's order, one missing from another table left out (an inner join); otherwise by index, a different count being a user error naming both inputs. Add columns pairs its two tables by the same rules (`row_pairing.rs`, shared).
 

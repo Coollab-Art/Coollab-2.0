@@ -145,7 +145,7 @@ fn clip_steps(simulation: &Simulation) -> Vec<u64> {
     (0..2_usize)
         .map(|clip| {
             let path =
-                CallPath::entry().child(entry, OpIndex(0), CallIndex::Repeated(Key::of(&clip)));
+                CallPath::entry().child(entry, OpIndex(0), CallIndex::Keyed(Key::of(&clip)));
             simulation.state.steps_of(&path)
         })
         .collect()

@@ -46,7 +46,7 @@ pub struct OpSwitcher {
 /// One clip of a switcher.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct Clip {
-    /// What its call is kept under (`CallIndex::Repeated`), unique among its switcher's clips:
+    /// What its call is kept under (`CallIndex::Keyed`), unique among its switcher's clips:
     /// its clock and its scene's state follow it as clips are added, removed or moved.
     pub key: Key,
     /// A generator of a `Color` image.
@@ -190,7 +190,7 @@ pub struct ShownColumns {
 
 /// The clock of one clip, kept with its call (`CallSteps`): where its time is, and whether its
 /// last step showed it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ClipClock {
     clock: Clock,
     shown_last_step: bool,
@@ -199,11 +199,8 @@ pub(crate) struct ClipClock {
 }
 
 impl ClipClock {
-    /// The clock of a clip one step on, from `previous`, `mode` what it does while hidden,
-    /// `is_shown` whether it is shown this step, `frame` the frame its switcher receives: a
-    /// shown clip's time moves by the frame's delta, a hidden one's as its mode says, every
-    /// clip's jumping to the frame's time where the frame jumped. A clip first shown starts at 0;
-    /// one never shown has no clock. Its step index never goes back, a restart's included.
+    /// The clock of a clip one step on from `previous`, hidden as `mode` says: `None` for one
+    /// never shown yet. Its step index never goes back.
     fn advanced(
         previous: Option<ClipClock>,
         mode: WhileHidden,
@@ -291,31 +288,44 @@ enum Requested {
     Column(usize),
 }
 
+/// One of a switcher's callees.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SwitcherCallee {
+    /// The clip at this index in `clips`.
+    Clip(usize),
+    Transition,
+    TransparentFill,
+}
+
+impl SwitcherCallee {
+    /// Its body in `switcher`'s `roles`: the clips', then the transition's, then
+    /// `transparent_fill`'s.
+    fn body(self, switcher: &OpSwitcher) -> usize {
+        let clips = switcher.clips.len();
+        match self {
+            SwitcherCallee::Clip(clip) => clip,
+            SwitcherCallee::Transition => clips,
+            SwitcherCallee::TransparentFill => clips + usize::from(switcher.transition.is_some()),
+        }
+    }
+
+    /// Its call, as `OpSwitcher::callees` lists them.
+    fn call(self, switcher: &OpSwitcher) -> Result<CallIndex> {
+        Ok(match self {
+            SwitcherCallee::Clip(clip) => {
+                let clip = (switcher.clips.get(clip))
+                    .with_internal_context(|| format!("no clip {clip}"))?;
+                CallIndex::Keyed(clip.key)
+            }
+            SwitcherCallee::Transition => CallIndex::Fixed(0),
+            SwitcherCallee::TransparentFill => {
+                CallIndex::Fixed(usize::from(switcher.transition.is_some()))
+            }
+        })
+    }
+}
+
 impl OpSwitcher {
-    /// The transition's body in `roles`, after the clips'.
-    fn transition_body(&self) -> usize {
-        self.clips.len()
-    }
-
-    /// The body of `transparent_fill` in `roles`, after the clips and the transition.
-    fn transparent_fill_body(&self) -> usize {
-        self.clips.len() + usize::from(self.transition.is_some())
-    }
-
-    /// The call of the transition, the first of the fixed callees.
-    const TRANSITION_CALL: CallIndex = CallIndex::Fixed(0);
-
-    /// The call of `transparent_fill`, after the transition.
-    fn transparent_fill_call(&self) -> CallIndex {
-        CallIndex::Fixed(usize::from(self.transition.is_some()))
-    }
-
-    /// The call of the clip at `clip` in `clips`, by its key.
-    fn clip_call(&self, clip: usize) -> Result<CallIndex> {
-        let clip = (self.clips.get(clip)).with_internal_context(|| format!("no clip {clip}"))?;
-        Ok(CallIndex::Repeated(clip.key))
-    }
-
     /// The function each call runs: the transition, then `transparent_fill`, by position; the
     /// clips' scenes by their keys.
     fn callees(&self) -> Callees {
@@ -433,20 +443,20 @@ impl OpSwitcher {
         ))
     }
 
-    /// The arguments of the call `call`, of the body `body` in `roles`: its role pins, its clock
-    /// roles given `clock` for a clip.
+    /// The arguments of the call of `callee`: its role pins, its clock roles given `clock` for a
+    /// clip.
     fn arguments_of(
         &self,
         ctx: &PlanContext<'_>,
-        (body, call): (usize, CallIndex),
+        callee: SwitcherCallee,
         clock: Option<&Clock>,
     ) -> Result<Vec<PlannedArgument>> {
-        let pins: Vec<PlannedArgument> = self.roles.arguments_of(body, 0)?.collect();
+        let pins: Vec<PlannedArgument> = self.roles.arguments_of(callee.body(self), 0)?.collect();
         let Some(clock) = clock else {
             return Ok(pins);
         };
         let mut arguments = pins;
-        for (&index, parameter) in ctx.callee_parameters(call)? {
+        for (&index, parameter) in ctx.callee_parameters(callee.call(self)?)? {
             if let Some(InheritedRole::Clock(role)) = parameter.inherited_role() {
                 let argument = arguments
                     .get_mut(index)
@@ -462,14 +472,24 @@ impl OpSwitcher {
     /// switcher is keyed, so a render after it plans the same calls.
     fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
         let mut state = ctx.switcher_state().cloned().unwrap_or_default();
-        let mut clocks: Vec<Option<ClipClock>> = (0..self.clips.len())
-            .map(|clip| ctx.clip_clock(self.clip_call(clip)?))
-            .collect::<Result<_>>()?;
         let crossfade_duration = self.crossfade_duration(ctx)?;
+        // The clips' clocks, by their indices in `clips`: a step advances every clip's, a render
+        // reads those of the clips it shows.
+        let mut clocks: Vec<Option<ClipClock>> = vec![None; self.clips.len()];
         let mut stepped_hidden = Vec::new();
-        if ctx.pull_kind() == PullKind::Step && state.advanced_in != Some(ctx.step_generation()) {
+        let advances =
+            ctx.pull_kind() == PullKind::Step && state.advanced_in != Some(ctx.step_generation());
+        if advances {
             stepped_hidden =
                 self.advance_on_step(ctx, &mut state, &mut clocks, crossfade_duration)?;
+        }
+        let (shown, outgoing) = self.shown_clips(&state);
+        if !advances {
+            for clip in shown.into_iter().chain(outgoing) {
+                let clock = ctx.clip_clock(SwitcherCallee::Clip(clip).call(self)?)?;
+                *(clocks.get_mut(clip)).with_internal_context(|| format!("no clip {clip}"))? =
+                    clock;
+            }
         }
         // A render reads the clocks its step left, a jump told to that step alone.
         let held = |clip: usize| {
@@ -480,20 +500,13 @@ impl OpSwitcher {
             })
         };
         let call_of = |ctx: &PlanContext<'_>, clip: Option<usize>| -> Result<PlannedCall> {
-            Ok(match clip {
-                Some(clip) => {
-                    let call = self.clip_call(clip)?;
-                    let arguments = self.arguments_of(ctx, (clip, call), held(clip).as_ref())?;
-                    PlannedCall::whole(call, arguments)
-                }
-                None => {
-                    let call = self.transparent_fill_call();
-                    let body = self.transparent_fill_body();
-                    PlannedCall::whole(call, self.arguments_of(ctx, (body, call), None)?)
-                }
-            })
+            let (callee, clock) = match clip {
+                Some(clip) => (SwitcherCallee::Clip(clip), held(clip)),
+                None => (SwitcherCallee::TransparentFill, None),
+            };
+            let arguments = self.arguments_of(ctx, callee, clock.as_ref())?;
+            Ok(PlannedCall::whole(callee.call(self)?, arguments))
         };
-        let (shown, outgoing) = self.shown_clips(&state);
         let mut calls = vec![call_of(ctx, shown)?];
         let mut output = 0;
         let progress = match (state.crossfade, crossfade_duration) {
@@ -505,21 +518,21 @@ impl OpSwitcher {
         if let Some(progress) = progress {
             calls.push(call_of(ctx, outgoing)?);
             output = calls.len();
-            let transition = (self.transition_body(), Self::TRANSITION_CALL);
+            let transition = SwitcherCallee::Transition;
             let mut arguments = vec![
                 PlannedArgument::OutputOf { call: 1, output: 0 },
                 PlannedArgument::OutputOf { call: 0, output: 0 },
                 PlannedArgument::Data(KeyedData::of_value(Value::Number(NumberValue(progress)))),
             ];
             arguments.extend(self.arguments_of(ctx, transition, None)?);
-            calls.push(PlannedCall::whole(Self::TRANSITION_CALL, arguments));
+            calls.push(PlannedCall::whole(transition.call(self)?, arguments));
         }
         let callee_steps = (stepped_hidden.into_iter())
             .map(|clip| {
-                let call = self.clip_call(clip)?;
+                let callee = SwitcherCallee::Clip(clip);
                 Ok(PlannedCall {
-                    callee: call,
-                    arguments: self.arguments_of(ctx, (clip, call), held(clip).as_ref())?,
+                    callee: callee.call(self)?,
+                    arguments: self.arguments_of(ctx, callee, held(clip).as_ref())?,
                     half: CallHalf::StepHalf,
                 })
             })
@@ -533,9 +546,9 @@ impl OpSwitcher {
         })
     }
 
-    /// Moves `state` and `clocks` one step on, from the selection and the frame it receives,
-    /// and keeps them in the simulation's state. Returns the hidden clips kept running, which
-    /// this step steps.
+    /// Moves `state` and every clip's clock one step on, from the selection and the frame it
+    /// receives, into `clocks` and the simulation's state. Returns the hidden clips kept
+    /// running, which this step steps.
     fn advance_on_step(
         &self,
         ctx: &mut PlanContext<'_>,
@@ -555,10 +568,15 @@ impl OpSwitcher {
         let showing: Vec<usize> = shown.into_iter().chain(outgoing).collect();
         let mut stepped_hidden = Vec::new();
         for (index, (clip, clock)) in self.clips.iter().zip(clocks.iter_mut()).enumerate() {
+            let call = SwitcherCallee::Clip(index).call(self)?;
+            let previous = ctx.clip_clock(call)?;
             let is_shown = showing.contains(&index);
-            *clock = ClipClock::advanced(*clock, clip.while_hidden, is_shown, &frame);
-            let Some(clock) = clock else { continue };
-            ctx.set_clip_clock(CallIndex::Repeated(clip.key), *clock)?;
+            *clock = ClipClock::advanced(previous, clip.while_hidden, is_shown, &frame);
+            let Some(advanced) = *clock else { continue };
+            // A hidden clip's clock left as it was is not written again.
+            if previous != Some(advanced) {
+                ctx.set_clip_clock(call, advanced)?;
+            }
             if !is_shown && clip.while_hidden == WhileHidden::KeepRunning {
                 stepped_hidden.push(index);
             }

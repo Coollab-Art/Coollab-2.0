@@ -527,9 +527,11 @@ impl Operation {
                 {
                     // After the planner's own, as `argument_pins` lists them.
                     let planner_pin_count = (planner.argument_pins)(op).len();
+                    let callees = (planner.callees)(op, &ctx.function.code)?;
                     for call in calls.iter_mut().chain(&mut plan.callee_steps) {
+                        let body = call.callee.body(&callees)?;
                         call.arguments
-                            .extend(roles.arguments_of(call.callee.body(), planner_pin_count)?);
+                            .extend(roles.arguments_of(body, planner_pin_count)?);
                     }
                 }
                 Ok(plan)
@@ -623,7 +625,7 @@ pub enum Callees {
     /// when running: a row's (`OpForEachRow`), a row count being data.
     Repeated(DataFunctionId),
     /// Functions by position, then functions each called under a key of its own
-    /// (`CallIndex::Repeated`), so a call's state follows its callee as the others come and go: a
+    /// (`CallIndex::Keyed`), so a call's state follows its callee as the others come and go: a
     /// switcher's transition and transparent fill, then its clips.
     Keyed {
         fixed: Vec<DataFunctionId>,
@@ -640,17 +642,23 @@ pub enum CallIndex {
     /// One call of `Callees::Repeated`'s body, or the callee of this key of `Callees::Keyed`, by
     /// what tells it from the others (a row's element id, else its index; a clip's placement):
     /// its state follows it wherever it falls among them.
-    Repeated(Key),
+    Keyed(Key),
 }
 
 impl CallIndex {
-    /// Which of its op's bodies it runs, for an op whose roles are forwarded for it
-    /// (`Planner::forwarded_roles`): a fixed callee its own, every repeated call the one repeated
-    /// body. An op of keyed callees (`Callees::Keyed`) forwards its roles itself.
-    pub fn body(self) -> usize {
-        match self {
-            CallIndex::Fixed(callee) => callee,
-            CallIndex::Repeated(_) => 0,
+    /// Which of its op's bodies it runs, its op making the calls of `callees`, for an op whose
+    /// roles are forwarded for it (`Planner::forwarded_roles`): a fixed callee its own, every
+    /// call of a repeated body that body. A keyed callee (`Callees::Keyed`) has none: its op
+    /// forwards its roles itself.
+    pub fn body(self, callees: &Callees) -> Result<usize> {
+        match (self, callees) {
+            (CallIndex::Fixed(callee), _) => Ok(callee),
+            (CallIndex::Keyed(_), Callees::Repeated(_)) => Ok(0),
+            (CallIndex::Keyed(key), Callees::None | Callees::Fixed(_) | Callees::Keyed { .. }) => {
+                Err(internal_error!(
+                    "the keyed call {key:?} has no body its roles are forwarded to"
+                ))
+            }
         }
     }
 }
@@ -660,13 +668,13 @@ impl Callees {
     pub fn function_at(&self, call: CallIndex) -> Option<DataFunctionId> {
         match (self, call) {
             (Callees::Fixed(functions), CallIndex::Fixed(callee)) => functions.get(callee).copied(),
-            (Callees::Repeated(function), CallIndex::Repeated(_)) => Some(*function),
+            (Callees::Repeated(function), CallIndex::Keyed(_)) => Some(*function),
             (Callees::Keyed { fixed, .. }, CallIndex::Fixed(callee)) => fixed.get(callee).copied(),
-            (Callees::Keyed { keyed, .. }, CallIndex::Repeated(key)) => (keyed.iter())
+            (Callees::Keyed { keyed, .. }, CallIndex::Keyed(key)) => (keyed.iter())
                 .find(|(callee, _)| *callee == key)
                 .map(|(_, function)| *function),
             (Callees::None, _)
-            | (Callees::Fixed(_), CallIndex::Repeated(_))
+            | (Callees::Fixed(_), CallIndex::Keyed(_))
             | (Callees::Repeated(_), CallIndex::Fixed(_)) => None,
         }
     }
