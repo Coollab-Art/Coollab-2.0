@@ -1,0 +1,200 @@
+//! The Inspector of what a Switcher's grid selects: a clip, its values and what it does while
+//! hidden, or a layer, its values, its transition and its blend, and its Switcher's default
+//! behaviour while hidden.
+
+use super::hint;
+use super::node::{InspectorContext, implementation_dropdown, owned_inspector, show_inputs};
+use super::quality::quality_editor;
+use super::value_widgets::value_widget;
+use crate::command::CommandQueue;
+use crate::command::commands::switcher::{SetWhileHidden, WhileHiddenOf};
+use crate::command::commands::{graph, history};
+use crate::document::{
+    Document, NodeId, PlacementAt, SceneId, SwitcherSource, ValueAddress, layer_node_id,
+};
+use crate::editor_state::WidgetRenders;
+use coollab_formats::{LayerId, blend_input, transition_input};
+use egui::Ui;
+use runtime::operations::prelude::WhileHidden;
+use slots::SlotId;
+use strum::IntoEnumIterator;
+
+/// The Inspector of `id`, a clip, a layer, or a placement nested in either, of the Switcher
+/// `switcher`.
+pub(super) fn show_in_switcher(
+    ui: &mut Ui,
+    context: &InspectorContext,
+    (scene, switcher): (SceneId, &SwitcherSource),
+    id: NodeId,
+    widget_renders: &mut WidgetRenders,
+    commands: &mut CommandQueue,
+) {
+    let document = context.document();
+    if let Some((layer, _)) = switcher.layer_of_node(id) {
+        return show_layer(ui, context, (scene, switcher), layer, widget_renders, commands);
+    }
+    let Some(placed) = document.placement(id) else {
+        return hint(ui, "That clip is gone.");
+    };
+    if let Some(name) = document.name_of(id) {
+        ui.heading(name);
+    }
+    if !matches!(placed.at, PlacementAt::InCell { .. }) {
+        return hint(ui, "Select its clip, or its layer, to see it.");
+    }
+    let shown = show_inputs(
+        ui,
+        context,
+        (id, placed.input_values()),
+        &document.wired_inputs(id),
+        widget_renders,
+        commands,
+    );
+    if shown == 0 {
+        hint(ui, "Nothing to set: it has no input taking a value.");
+    }
+    ui.separator();
+    let while_hidden = switcher.clips().get(&id).and_then(|clip| clip.while_hidden);
+    let default = switcher.settings().while_hidden;
+    ui.horizontal(|ui| {
+        ui.label("While hidden");
+        let shown = while_hidden.map_or_else(
+            || format!("{} (the Switcher's)", default.label()),
+            |while_hidden| while_hidden.label().to_owned(),
+        );
+        egui::ComboBox::from_id_salt(("clip_while_hidden", id))
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                let choices =
+                    std::iter::once(None).chain(WhileHidden::iter().map(Some));
+                for choice in choices {
+                    let label = choice.map_or_else(
+                        || format!("The Switcher's ({})", default.label()),
+                        |choice| choice.label().to_owned(),
+                    );
+                    if ui.selectable_label(choice == while_hidden, label).clicked() {
+                        commands.push(SetWhileHidden {
+                            of: WhileHiddenOf::Clip {
+                                clip: id,
+                                while_hidden: choice,
+                            },
+                        });
+                    }
+                }
+            });
+    });
+    quality_editor(
+        ui,
+        id,
+        placed.placement.quality,
+        context.bake_decisions,
+        commands,
+    );
+}
+
+/// The layer `layer`: its values, its transition and its blend, each picked and its values below
+/// it, and its Switcher's default behaviour while hidden.
+fn show_layer(
+    ui: &mut Ui,
+    context: &InspectorContext,
+    (scene, switcher): (SceneId, &SwitcherSource),
+    layer: LayerId,
+    widget_renders: &mut WidgetRenders,
+    commands: &mut CommandQueue,
+) {
+    let document = context.document();
+    let id = layer_node_id(layer);
+    let Some(values) = document.input_values(id) else {
+        return hint(ui, "That layer is gone.");
+    };
+    if let Some(name) = document.name_of(id) {
+        ui.heading(name);
+    }
+    show_inputs(
+        ui,
+        context,
+        (id, values),
+        &document.wired_inputs(id),
+        widget_renders,
+        commands,
+    );
+    for slot in [transition_input(), blend_input()] {
+        let Some(nested) = document.owned_at(id, &slot) else {
+            continue;
+        };
+        nested_pick(ui, context, document, nested, widget_renders, commands);
+    }
+    ui.separator();
+    let default = switcher.settings().while_hidden;
+    ui.horizontal(|ui| {
+        ui.label("Clips while hidden");
+        egui::ComboBox::from_id_salt(("switcher_while_hidden", scene))
+            .selected_text(default.label())
+            .show_ui(ui, |ui| {
+                for choice in WhileHidden::iter() {
+                    if ui.selectable_label(choice == default, choice.label()).clicked() {
+                        commands.push(SetWhileHidden {
+                            of: WhileHiddenOf::Switcher {
+                                scene,
+                                while_hidden: choice,
+                            },
+                        });
+                    }
+                }
+            });
+    })
+    .response
+    .on_hover_text("What a clip of this Switcher does while hidden, unless it says otherwise.");
+}
+
+/// The scene implementing the layer's transition or its blend, `nested`, picked among its group,
+/// and its values.
+fn nested_pick(
+    ui: &mut Ui,
+    context: &InspectorContext,
+    document: &Document,
+    nested: NodeId,
+    widget_renders: &mut WidgetRenders,
+    commands: &mut CommandQueue,
+) {
+    let Some(placed) = document.placement(nested) else {
+        return;
+    };
+    if let Some(scene) = placed.placement.placed.scene() {
+        implementation_dropdown(ui, context, (nested, placed.derived()), scene, commands);
+    }
+    owned_inspector(ui, context, nested, widget_renders, commands, |_, _| {});
+}
+
+/// The widget of the input `slot` of the placement `id`, as the Inspector shows it, issuing
+/// `graph.set_slot_value`, one undo entry per gesture; nothing for an input it has not, or one
+/// no widget edits: `None`.
+pub(crate) fn slot_value_widget(
+    ui: &mut Ui,
+    document: &Document,
+    (id, slot): (NodeId, &SlotId),
+    commands: &mut CommandQueue,
+) -> Option<()> {
+    let values = document.input_values(id)?;
+    let input = (values.derived().scene_inputs()).find(|input| &input.contract.id == slot)?;
+    let dimension = values.derived().dimension();
+    let default = input.fields(dimension).default.as_ref()?;
+    let held = values.slot_value_if_it_fits(input).unwrap_or(default);
+    let widget_id = egui::Id::unique(("slot_value_widget", id, slot));
+    let (edited, released) = value_widget(ui, widget_id, held, input, dimension)?;
+    if edited != *held {
+        commands.push(graph::SetSlotValue {
+            node: id,
+            slot: slot.clone(),
+            value: Some(edited),
+        });
+    }
+    let target = ValueAddress::NodeInput {
+        node: id,
+        slot: slot.clone(),
+    };
+    if released && let Some(key) = target.coalesce_key() {
+        commands.push(history::EndEntry { key });
+    }
+    Some(())
+}

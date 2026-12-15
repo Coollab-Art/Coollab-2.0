@@ -387,6 +387,7 @@ impl EditorState {
         let preview_values = preview_source.values;
         let preview_size = &mut self.preview_size;
         let widget_renders = &mut self.widget_renders;
+        let thumbnails = &mut self.thumbnails;
         let bake_decisions = &self.preview_bake_decisions;
         let errors = &mut self.errors;
         let toasts = &mut self.toasts;
@@ -505,6 +506,8 @@ impl EditorState {
             frames_per_second,
             busy,
             performance_badges,
+            switchers_shown: &switchers_shown,
+            thumbnails,
         };
         egui_dock::DockArea::new(dock_state)
             .style(style)

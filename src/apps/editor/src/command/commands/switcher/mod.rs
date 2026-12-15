@@ -27,7 +27,7 @@ pub use remove_column::RemoveColumn;
 pub use remove_layer::RemoveLayer;
 pub use rename_column::RenameColumn;
 pub use rename_layer::RenameLayer;
-pub use set_while_hidden::SetWhileHidden;
+pub use set_while_hidden::{SetWhileHidden, WhileHiddenOf};
 
 use crate::command::{Availability, CommandContext};
 use crate::document::{GridCell, NodeId, SceneId, SwitcherSource, layer_node_id};

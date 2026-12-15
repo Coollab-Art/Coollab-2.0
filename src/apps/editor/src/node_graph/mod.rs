@@ -12,8 +12,11 @@
 mod content;
 mod scene_bar;
 mod style;
+mod switcher_grid;
 
 pub use content::{GraphContent, PerformanceBadges, node_toggles};
+#[cfg(test)]
+pub(crate) use switcher_grid::{cell_label, column_name, selection_value};
 
 use crate::command::commands::Placing;
 use crate::command::keymap::Chord;
@@ -22,10 +25,12 @@ use crate::document::{
     Document, GridCell, NodeId, OutputUiNode, Pin, PinKind, ProjectedNode, SceneId, UiNodeKind,
     WirePlug, output_ui_nodes,
 };
+use crate::editor_state::Thumbnails;
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::placeable::PlaceAt;
 use crate::placeable::{DanglingWire, WireToFit};
 use crate::project::Origins;
+use crate::switchers_shown::SwitchersShown;
 use crate::theme::Theme;
 use crate::widgets::{self, Enabled};
 use egui::{Key, Modifiers, Stroke, Ui, Vec2};
@@ -37,6 +42,7 @@ use slots::{QuickFix, Side, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use style::v1_style;
+use switcher_grid::{GridContext, GridView};
 
 pub struct NodeGraphState {
     /// The shown scene's: its pan, zoom and selection.
@@ -75,6 +81,8 @@ pub struct NodeGraphState {
     /// The UiNodes offered to insert on a wire dropped on an input it does not
     /// plug into, while the menu is open.
     quick_fix_menu: Option<QuickFixMenu>,
+    /// The grid of a Switcher scene shown, in place of the canvas.
+    grid: GridView,
 }
 
 /// A scene's view, kept while another scene is shown.
@@ -156,6 +164,7 @@ impl NodeGraphState {
             node_menu: None,
             update_menu: None,
             quick_fix_menu: None,
+            grid: GridView::default(),
         }
     }
 
@@ -279,9 +288,13 @@ impl NodeGraphState {
         self.canvas.set_selection(selection);
     }
 
-    /// Draws the canvas and turns what the user did into commands. The menu
-    /// the commands may open is drawn by the app, outside the dock, so it can
+    /// Draws the canvas, or the grid of a Switcher scene, and turns what the user did into
+    /// commands. The menu the commands may open is drawn by the app, outside the dock, so it can
     /// be centred on screen.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent handles into the app, not a configuration to bundle"
+    )]
     pub fn show(
         &mut self,
         ui: &mut Ui,
@@ -290,6 +303,7 @@ impl NodeGraphState {
         commands: &mut CommandQueue,
         errors: &Errors,
         performance_badges: Option<PerformanceBadges>,
+        (switchers_shown, thumbnails): (&SwitchersShown, &mut Thumbnails),
     ) {
         let Some(scene) = self.shown_scene(document) else {
             return;
@@ -303,6 +317,21 @@ impl NodeGraphState {
             performance_badges.is_some(),
             commands,
         );
+        if let Some(switcher) = document.switcher(scene) {
+            let context = GridContext {
+                document,
+                scene,
+                switcher,
+                switchers_shown,
+                thumbnails,
+                selected: single(&self.canvas.selection().nodes).copied(),
+                commands,
+            };
+            if let Some(clicked) = switcher_grid::show(ui, &mut self.grid, context) {
+                self.set_selection(document, Selection::of_nodes([clicked]));
+            }
+            return;
+        }
         let Some(graph) = document.scene_graph(scene) else {
             return;
         };
@@ -746,7 +775,8 @@ impl NodeGraphState {
         let Some(scene) = self.shown_scene(document) else {
             return;
         };
-        let at = self.canvas.hovered().pos;
+        // A Switcher's grid takes what is dropped on its cells itself.
+        let at = (self.canvas.hovered().pos).filter(|_| document.scene_graph(scene).is_some());
         if let Some(at) = at
             && ui.input(|input| input.pointer.any_released())
             && let Some(placing) = egui::DragAndDrop::take_payload::<Placing>(ui.ctx())

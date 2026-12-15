@@ -67,7 +67,7 @@ pub(super) fn show_node(
         UiNodeKind::Placement(placement) => match &placement.placed {
             Placed::Rule(_) => {}
             Placed::Scene(scene, placed_as) => {
-                implementation_dropdown(ui, context, (id, node), *scene, commands);
+                implementation_dropdown(ui, context, (id, node.derived()), *scene, commands);
                 placed_as_editor(ui, document, id, (*scene, *placed_as), commands);
             }
             Placed::Inline(InlineScene::Expression(expression)) => {
@@ -252,7 +252,7 @@ impl<'a> InspectorContext<'a> {
 
 /// Each input of `node` set in the inspector: the picks of its function inputs, the inputs of
 /// the UiNodes they own nested under them, its values and its tables. Returns how many it shows.
-fn show_inputs(
+pub(super) fn show_inputs(
     ui: &mut Ui,
     context: &InspectorContext,
     (id, values): (NodeId, InputValues<'_>),
@@ -268,14 +268,14 @@ fn show_inputs(
 
 /// For a UiNode of a group - a Blend of colours, a Transition between them - which scene
 /// implements it (`coollab_scenes::group_of`); nothing for any other.
-fn implementation_dropdown(
+pub(super) fn implementation_dropdown(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, &ProjectedNode),
+    (id, derived): (NodeId, &Derived),
     scene: SceneId,
     commands: &mut CommandQueue,
 ) {
-    let Some(group) = node.derived().interface().and_then(group_of) else {
+    let Some(group) = derived.interface().and_then(group_of) else {
         return;
     };
     let (document, library) = (context.document(), context.library);

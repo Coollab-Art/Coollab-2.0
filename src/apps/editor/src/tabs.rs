@@ -5,7 +5,7 @@ use utils::ImageSize;
 use crate::command::CommandQueue;
 use crate::command::commands::table::shown_table;
 use crate::controller_widgets::MappingContext;
-use crate::editor_state::WidgetRenders;
+use crate::editor_state::{Thumbnails, WidgetRenders};
 use crate::errors::Errors;
 use crate::inspector::{InspectorContext, show_inspector};
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
@@ -14,6 +14,7 @@ use crate::preview::{
 };
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
+use crate::switchers_shown::SwitchersShown;
 use crate::table_tab::show_table_tab;
 use compiler::BakeDecisions;
 use coollab_scenes::SceneLibrary;
@@ -52,6 +53,10 @@ pub struct TabViewerImpl<'a> {
     pub busy: Option<Busy>,
     /// Each UiNode's time, while `graph.show_performance` is on.
     pub performance_badges: Option<PerformanceBadges<'a>>,
+    /// What each layer of the Switchers the preview runs shows, which a Switcher's grid marks.
+    pub switchers_shown: &'a SwitchersShown,
+    /// The thumbnails of the scenes a Switcher's grid shows in its cells.
+    pub thumbnails: &'a mut Thumbnails,
 }
 
 impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
@@ -103,6 +108,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                     self.commands,
                     self.errors,
                     self.performance_badges,
+                    (self.switchers_shown, self.thumbnails),
                 );
             }
             Tab::Inspector => show_inspector(

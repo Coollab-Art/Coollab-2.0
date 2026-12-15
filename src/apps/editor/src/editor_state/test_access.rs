@@ -59,6 +59,10 @@ impl EditorState {
         &self.node_graph
     }
 
+    pub fn thumbnails(&self) -> &super::Thumbnails {
+        &self.thumbnails
+    }
+
     /// Shows the scene of `node` and renders `node` in place of its output,
     /// or the output again for `None` ([`NodeGraphState::render_in_tests`]).
     #[cfg(test)]

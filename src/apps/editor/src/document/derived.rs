@@ -597,13 +597,6 @@ pub(super) fn refresh_one_placement(
 #[derive(Clone, Debug)]
 pub struct PlacementView<'a> {
     pub placement: &'a Placement,
-    #[cfg_attr(
-        not(any(test, feature = "test-support")),
-        expect(
-            dead_code,
-            reason = "a placement in a Switcher's cell, which no Inspector shows yet, is told apart by it"
-        )
-    )]
     pub at: PlacementAt,
 }
 

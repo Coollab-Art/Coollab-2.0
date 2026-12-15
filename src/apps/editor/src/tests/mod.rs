@@ -47,6 +47,7 @@ mod settings;
 mod slot_values;
 mod split_pins;
 mod switcher;
+mod switcher_grid;
 mod sync;
 mod tables;
 mod templates;

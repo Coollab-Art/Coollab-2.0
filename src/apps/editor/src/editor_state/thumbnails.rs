@@ -105,7 +105,7 @@ impl Thumbnails {
         self.thumbnails.get(&scene)?.rendered_at
     }
 
-    /// How many renders of thumbnails ended, for a test to see a new one.
+    /// The version of its scene the thumbnail of `scene` shows, for a test to see a new one.
     #[cfg(any(test, feature = "test-support"))]
     pub fn shown_version(&self, scene: SceneId) -> Option<u64> {
         self.thumbnails.get(&scene)?.shown_version

@@ -6,7 +6,8 @@
 //! (`table_input`); a Value UiNode its label, its value and the range a drag
 //! of it spans, an Input its label, default and range, an Output its label.
 //! A Value's value and an Input's default are inputs of their own nobody
-//! wires (`coollab_formats::VALUE_INPUT`), edited like any other. A value a
+//! wires (`coollab_formats::VALUE_INPUT`), edited like any other. A Switcher's clip or layer
+//! selected in its grid shows its own (`switcher`). A value a
 //! controller can drive shows the controls mapped onto it (`controller_widgets`). A hint
 //! when several things are selected; with nothing selected, the shown
 //! scene's name, categories and keywords.
@@ -23,6 +24,7 @@ mod keys;
 mod node;
 mod quality;
 mod scene;
+mod switcher;
 mod table_input;
 mod value_widgets;
 mod wire;
@@ -35,6 +37,8 @@ use egui::{RichText, Ui};
 pub use node::InspectorContext;
 use node::show_node;
 use scene::show_scene;
+pub(crate) use switcher::slot_value_widget;
+use switcher::show_in_switcher;
 use wire::show_wire;
 
 /// What the Inspector is named for a screen reader.
@@ -58,7 +62,14 @@ pub fn show_inspector(
     let selection = node_graph.canvas.selection();
     match (selection.nodes.first(), selection.wires.first()) {
         (Some(node), None) if selection.nodes.len() == 1 => {
-            show_node(ui, &context, *node, widget_renders, errors, commands);
+            let switcher = (document.scene_of(*node))
+                .and_then(|scene| Some((scene, document.switcher(scene)?)));
+            match switcher {
+                Some(switcher) => {
+                    show_in_switcher(ui, &context, switcher, *node, widget_renders, commands);
+                }
+                None => show_node(ui, &context, *node, widget_renders, errors, commands),
+            }
         }
         (None, Some(wire)) if selection.wires.len() == 1 => {
             show_wire(ui, &context, *wire, widget_renders, commands);
