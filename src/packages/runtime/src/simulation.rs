@@ -1,7 +1,7 @@
 use crate::Clock;
 use crate::UiNodePath;
 use crate::gpu::wgpu_context::DeviceGeneration;
-use crate::graph::{CallPath, CallingOp, LoadedExecutable, SimulationState};
+use crate::graph::{CallingOp, LoadedExecutable, SimulationState};
 use crate::jobs::HeldJobs;
 use crate::operations::prelude::ShownColumns;
 use crate::prelude::*;
@@ -189,19 +189,20 @@ impl Simulation {
         self.stepped_on
     }
 
-    /// What each switcher a UiNode placed shows after the last step, by the UiNode placing it
-    /// and the call it runs in: listed once per call reaching it, so a scene placed twice lists
-    /// its switchers twice. Sorted by the UiNode, then the call.
-    pub fn switchers_shown(&self) -> Vec<(UiNodePath, CallPath, ShownColumns)> {
+    /// What each switcher a UiNode placed shows after the last step, by the UiNode placing it:
+    /// listed once per call reaching it, so a scene placed twice lists its switchers twice.
+    /// Sorted by the UiNode; the calls of one UiNode in an order that means nothing, but the
+    /// same from one frame to the next.
+    pub fn switchers_shown(&self) -> impl Iterator<Item = (&UiNodePath, ShownColumns)> {
         let mut shown: Vec<_> = (self.state.switchers.iter())
             .filter_map(|((path, calling_op), state)| match calling_op {
-                CallingOp::Placed(site) => Some((site.clone(), path.clone(), state.shown())),
+                CallingOp::Placed(site) => Some((site, path, state.shown())),
                 CallingOp::Unplaced(_) => None,
             })
             .collect();
         shown.sort_by(|(site, path, _), (other_site, other_path, _)| {
             (site, path).cmp(&(other_site, other_path))
         });
-        shown
+        shown.into_iter().map(|(site, _, shown)| (site, shown))
     }
 }

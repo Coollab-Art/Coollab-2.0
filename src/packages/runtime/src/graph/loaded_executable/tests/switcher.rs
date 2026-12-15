@@ -218,13 +218,11 @@ fn what_a_placed_switcher_shows_is_published() {
         .unwrap();
     let clock = Clock::of_fixed_step(0, 0, Duration::from_millis(16), 60.0);
     shown_at(&mut runtime, &mut simulation, clock, 1);
-    let shown: Vec<_> = (simulation.switchers_shown().into_iter())
-        .map(|(site, _, shown)| (site, shown))
-        .collect();
+    let shown: Vec<_> = simulation.switchers_shown().collect();
     assert_eq!(
         shown,
         [(
-            UiNodePath::of_ui_node(AuthoredId::new(0, 9)),
+            &UiNodePath::of_ui_node(AuthoredId::new(0, 9)),
             ShownColumns {
                 current: Some(column_id(1)),
                 outgoing: None
@@ -265,7 +263,9 @@ fn crossfading_clips(arrange: impl FnOnce(&mut OpSwitcher)) -> Arc<Executable> {
 
 /// What the one switcher of `simulation` shows.
 fn shown_by(simulation: &Simulation) -> ShownColumns {
-    let [(_, _, shown)] = simulation.switchers_shown().try_into().unwrap();
+    let [(_, shown)] = (simulation.switchers_shown().collect::<Vec<_>>())
+        .try_into()
+        .unwrap();
     shown
 }
 

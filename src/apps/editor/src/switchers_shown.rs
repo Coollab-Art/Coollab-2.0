@@ -9,8 +9,8 @@ use runtime::{AuthoredId, Simulation};
 use runtime::operations::prelude::ShownColumns;
 use std::collections::BTreeMap;
 
-/// What each layer shows, by layer: once per call of its Switcher the preview runs, the outermost
-/// call first. Empty while nothing is compiled, or the preview reaches no Switcher.
+/// What each layer shows, by layer: once per call of its Switcher the preview runs, in an order
+/// that means nothing. Empty while nothing is compiled, or the preview reaches no Switcher.
 #[derive(Default, Debug, Clone)]
 pub struct SwitchersShown {
     by_layer: BTreeMap<LayerId, Vec<ShownColumns>>,
@@ -29,15 +29,15 @@ impl SwitchersShown {
     /// called from the UiNode its layer's id names (`coollab_formats::Switcher`'s placement).
     pub fn of(simulation: Option<&Simulation>) -> Self {
         let mut by_layer: BTreeMap<LayerId, Vec<ShownColumns>> = BTreeMap::new();
-        for (site, _, shown) in simulation.into_iter().flat_map(Simulation::switchers_shown) {
+        for (site, shown) in simulation.into_iter().flat_map(Simulation::switchers_shown) {
             let layer = LayerId::from_authored(site.own());
             by_layer.entry(layer).or_default().push(shown);
         }
         Self { by_layer }
     }
 
-    /// What `layer` of the Switcher `scene` shows where the preview first reaches it; nothing
-    /// where it reaches none.
+    /// What `layer` of the Switcher `scene` shows in one of the calls of it the preview runs;
+    /// nothing where it runs none.
     pub fn clips_of(&self, document: &Document, scene: SceneId, layer: LayerId) -> ShownClips {
         let Some(shown) = self.by_layer.get(&layer).and_then(|calls| calls.first()) else {
             return ShownClips::default();
