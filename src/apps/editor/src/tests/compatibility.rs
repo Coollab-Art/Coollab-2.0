@@ -10,7 +10,7 @@ use super::project::{files_under, folder};
 use crate::command::commands::graph::{AddNode, Connect};
 use crate::command::commands::{Placing, SceneToRun, process, project, scene};
 use crate::command::{CommandCompletion, CommandOutput};
-use crate::document::{AuthoredId, SceneId};
+use crate::document::{NodeId, SceneId};
 use crate::placeable::{self, PlaceAt};
 use crate::test_harness::TestEditor;
 use coollab_formats::ui_graph::ParticleHint;
@@ -160,7 +160,7 @@ fn place_everything(editor: &mut TestEditor, scene: SceneId, shipped: &BTreeSet<
                 }
             })
             .collect();
-    let mut previous: Option<AuthoredId> = None;
+    let mut previous: Option<NodeId> = None;
     for (index, placing) in placings.into_iter().enumerate() {
         let top_left = Pos2::new((index % 8) as f32 * 300.0, (index / 8) as f32 * 300.0);
         let placed = editor.try_run_command(AddNode {

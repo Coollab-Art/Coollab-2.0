@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, Edit};
+use crate::document::{Edit, NodeId};
 use egui_noodle::{InputId, OutputId, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -15,9 +15,9 @@ use utils::Result;
 /// wire's old target, and the nodes on either side slide apart to make room.
 #[derive(Deserialize, JsonSchema)]
 pub struct MoveNodeIntoWire {
-    pub node: AuthoredId,
+    pub node: NodeId,
     #[schemars(with = "schema::Wire")]
-    pub wire: Wire<AuthoredId>,
+    pub wire: Wire<NodeId>,
     #[schemars(with = "u64")]
     pub input: InputId,
     #[schemars(with = "u64")]

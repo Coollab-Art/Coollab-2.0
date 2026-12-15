@@ -6,7 +6,7 @@
 use super::tables::keys_of;
 use super::{click_at, place};
 use crate::command::commands::canvas::Select;
-use crate::document::AuthoredId;
+use crate::document::NodeId;
 use crate::inspector::{ADD_LABEL, DELETE_LABEL, MARK_HALF_WIDTH, RAMP_LABEL};
 use crate::test_harness::{TestEditor, primary_button};
 use egui::accesskit::{Action, ActionData, ActionRequest};
@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use table::AuthoredTable;
 
 /// A Color Ramp, placed and selected: its keys at 0 and 1, black to white.
-fn selected_ramp(editor: &mut TestEditor) -> AuthoredId {
+fn selected_ramp(editor: &mut TestEditor) -> NodeId {
     let node = place(editor, "Bricks/Color Ramp.clbbrick", Pos2::ZERO);
     editor
         .run_command(Select {
@@ -47,7 +47,7 @@ fn on_mark(editor: &TestEditor, position: f32) -> Pos2 {
 }
 
 /// The position of each key, in the order its row was added.
-fn positions(editor: &TestEditor, node: AuthoredId) -> Vec<f64> {
+fn positions(editor: &TestEditor, node: NodeId) -> Vec<f64> {
     let table = editor.document().authored_table(&keys_of(node)).unwrap();
     let column = table.columns_by_slot_id()[&slots::SlotId::new("position").unwrap()];
     (table.rows.iter())

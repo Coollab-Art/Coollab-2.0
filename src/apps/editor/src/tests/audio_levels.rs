@@ -10,7 +10,7 @@ use crate::command::commands::graph::{Connect, Duplicate, SetSlotValue};
 use crate::command::commands::{controllers, virtual_controller};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::{
-    MappingId, AuthoredId, UiNodeKind, ValueAddress, input_id, output_id, output_ui_node_pin,
+    MappingId, NodeId, UiNodeKind, ValueAddress, input_id, output_id, output_ui_node_pin,
 };
 use crate::inspector::{ADD_BAND_LABEL, REMOVE_BAND_LABEL, SPECTRUM_LABEL};
 use crate::test_harness::TestEditor;
@@ -381,7 +381,7 @@ fn minus_removes_the_selected_band_then_its_neighbour_until_one_is_left() {
 
 /// An Audio Levels UiNode in a blank graph scene, its Bass wired into a Number Output, which the
 /// preview shows; and the wire.
-fn levels_wired_out(editor: &mut TestEditor) -> (AuthoredId, Wire<AuthoredId>) {
+fn levels_wired_out(editor: &mut TestEditor) -> (NodeId, Wire<NodeId>) {
     editor.add_blank_graph_scene();
     let scene = editor.shown_scene();
     let levels = add_intrinsic(editor, scene, "audio.levels", Pos2::ZERO);
@@ -416,7 +416,7 @@ fn output_pin(band: BandId) -> String {
     format!("band_{band}")
 }
 
-fn band_names(editor: &TestEditor, node: AuthoredId) -> Vec<String> {
+fn band_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
     let UiNodeKind::AudioLevels(bands) = editor.document().node(node).unwrap().payload.kind()
     else {
         panic!("node {node} is no Audio Levels node");
@@ -426,7 +426,7 @@ fn band_names(editor: &TestEditor, node: AuthoredId) -> Vec<String> {
         .collect()
 }
 
-fn output_pins(editor: &TestEditor, node: AuthoredId) -> Vec<String> {
+fn output_pins(editor: &TestEditor, node: NodeId) -> Vec<String> {
     (editor
         .document()
         .node(node)
@@ -451,7 +451,7 @@ fn default_bands() -> Vec<BandId> {
 }
 
 /// An Audio Levels UiNode, placed and selected: its band editor shown in the Inspector.
-fn selected_levels(editor: &mut TestEditor) -> AuthoredId {
+fn selected_levels(editor: &mut TestEditor) -> NodeId {
     let scene = editor.shown_scene();
     let levels = add_intrinsic(editor, scene, "audio.levels", Pos2::ZERO);
     editor
@@ -494,7 +494,7 @@ fn width_slot(band: BandId) -> String {
 }
 
 /// The number the input `slot` of `node` takes: the value set on it, else its default.
-fn number_set(editor: &TestEditor, node: AuthoredId, slot: &str) -> f64 {
+fn number_set(editor: &TestEditor, node: NodeId, slot: &str) -> f64 {
     let payload = &editor.document().node(node).unwrap().payload;
     let input = payload.scene_input(input_id(slot)).unwrap();
     let (value, _) = payload.slot_value_or_default(input).unwrap();
@@ -504,7 +504,7 @@ fn number_set(editor: &TestEditor, node: AuthoredId, slot: &str) -> f64 {
     }
 }
 
-fn bands_of(editor: &TestEditor, node: AuthoredId) -> Vec<BandId> {
+fn bands_of(editor: &TestEditor, node: NodeId) -> Vec<BandId> {
     let UiNodeKind::AudioLevels(bands) = editor.document().node(node).unwrap().payload.kind()
     else {
         panic!("node {node} is no Audio Levels node");
@@ -514,7 +514,7 @@ fn bands_of(editor: &TestEditor, node: AuthoredId) -> Vec<BandId> {
 
 /// Maps the virtual controller's slider 0 onto the input `slot` of `node`, its position winning
 /// at once.
-fn map_slider(editor: &mut TestEditor, node: AuthoredId, slot: &str) -> MappingId {
+fn map_slider(editor: &mut TestEditor, node: NodeId, slot: &str) -> MappingId {
     let answer = editor.run_command_json(controllers::Map {
         target: ValueAddress::NodeInput {
             node,

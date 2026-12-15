@@ -4,14 +4,14 @@
 
 use super::{nodes, place};
 use crate::command::commands::{canvas, graph, history, scene};
-use crate::document::{AuthoredId, QualityTrade};
+use crate::document::{NodeId, QualityTrade};
 use crate::test_harness::TestEditor;
 use compiler::BakeSetting;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use slots::ResolutionScale;
 
-fn quality_of(editor: &TestEditor, node: AuthoredId) -> QualityTrade {
+fn quality_of(editor: &TestEditor, node: NodeId) -> QualityTrade {
     editor.document().node(node).unwrap().payload.quality()
 }
 

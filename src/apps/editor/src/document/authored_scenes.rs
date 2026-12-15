@@ -1,7 +1,7 @@
 //! Which authored scenes place which, and the `Scene` of each, derived from its projected graph
 //! after the scenes it places: a scene placing itself, directly or through others, does not load.
 
-use super::{AuthoredSceneSpec, Document, EntrySource, AuthoredId, SceneId};
+use super::{AuthoredSceneSpec, Document, EntrySource, NodeId, SceneId};
 use coollab_formats::{GraphScene, ParticleScene, RuleId};
 use scene_format::{InterfaceState, Scene, SceneHashes};
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,7 +84,7 @@ impl Document {
         if placing.is_empty() {
             return Ok(false);
         }
-        let shaped: BTreeSet<AuthoredId> = match self
+        let shaped: BTreeSet<NodeId> = match self
             .scenes
             .get(&graph)
             .and_then(|scene| scene.graph_source())
@@ -363,7 +363,7 @@ mod tests {
         minter: &mut AuthoredIdMinter,
         scene: SceneId,
         kind: UiNodeKind,
-    ) -> AuthoredId {
+    ) -> NodeId {
         let id = minter.mint();
         Edit::AddNode {
             id,
@@ -397,7 +397,7 @@ mod tests {
 
     /// A graph scene taking an image `source`, which it gives on as
     /// `image` through `post.fs`; and its Input UiNode.
-    fn post_scene(document: &mut Document, minter: &mut AuthoredIdMinter) -> (SceneId, AuthoredId) {
+    fn post_scene(document: &mut Document, minter: &mut AuthoredIdMinter) -> (SceneId, NodeId) {
         let scene = new_graph(document, "Post scene");
         let source = add(document, minter, scene, image_input_kind("source"));
         let post_fs = scene_kind(document, "post.fs");
@@ -422,7 +422,7 @@ mod tests {
 
     /// What the preview of `node` compiles to, built against the
     /// document's scenes.
-    fn compile_preview(document: &Document, node: AuthoredId) -> utils::Result<()> {
+    fn compile_preview(document: &Document, node: NodeId) -> utils::Result<()> {
         let ui_graph = document.to_ui_graph(document.scene_of(node).unwrap())?;
         let previewed = UiNodeIndex(
             ui_graph

@@ -7,7 +7,7 @@ use super::color_ramp::color_ramp;
 use super::keyframe_editor::keyframe_editor;
 use crate::command::CommandQueue;
 use crate::command::commands::table::{AddRow, RemoveRow, RowAt, table_at};
-use crate::document::{Document, AuthoredId, TableAt, UiNode, input_id};
+use crate::document::{Document, NodeId, TableAt, UiNode, input_id};
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
 use crate::table_tab::show_cell;
@@ -23,7 +23,7 @@ use utils::Result;
 pub(super) fn table_inputs(
     ui: &mut Ui,
     document: &Document,
-    id: AuthoredId,
+    id: NodeId,
     node: &UiNode,
     wired: &BTreeSet<InputId>,
     widget_renders: &mut WidgetRenders,

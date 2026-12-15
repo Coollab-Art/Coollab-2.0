@@ -4,8 +4,8 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AudioSource, AuthoredId, AuthoredSceneSpec, ControllerMapping, Dependencies,
-    Document, MappingId, Origin, Person, PinAddress, PortableScene, SceneId, TableAt, UiNodeKind,
+    Asset, AssetId, AudioSource, AuthoredSceneSpec, ControllerMapping, Dependencies, Document,
+    MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId, TableAt, UiNodeKind,
     store,
 };
 use compiler::BakeSetting;
@@ -108,7 +108,7 @@ pub enum Edit {
     /// into it, holding `table`: the rows the input declares, made when the UiNode is placed
     /// (`Document::edits_holding_node_tables`), or a pasted UiNode's. Recompiles nothing.
     AddNodeTable {
-        node: AuthoredId,
+        node: NodeId,
         slot: SlotPath,
         table: AuthoredTable,
     },
@@ -177,7 +177,7 @@ pub enum Edit {
     /// it later are separate edits. A user error when it places, directly or
     /// through others, the scene it is added to.
     AddNode {
-        id: AuthoredId,
+        id: NodeId,
         scene: SceneId,
         kind: UiNodeKind,
         pos: Pos2,
@@ -186,8 +186,8 @@ pub enum Edit {
     /// nested in its owner, which it goes with, and wired into it by being held there. Its scene's
     /// defaults copied as `AddNode` copies them. Recompiles.
     AddOwned {
-        id: AuthoredId,
-        owner: AuthoredId,
+        id: NodeId,
+        owner: NodeId,
         input: SlotId,
         output: OutputId,
         kind: UiNodeKind,
@@ -195,27 +195,27 @@ pub enum Edit {
     },
     /// With those it owns, and every wire touching it, those the graph hides included - into an
     /// input the UiNode lost.
-    RemoveNode(AuthoredId),
+    RemoveNode(NodeId),
     /// The wire's input must be free. `conversion` is stored on it: the one of the wire it copies,
     /// or for a new one what connecting it stores (`Document::conversion_on_plugging`).
     AddWire {
-        wire: Wire<AuthoredId>,
+        wire: Wire<NodeId>,
         conversion: Option<Conversion>,
     },
-    RemoveWire(Wire<AuthoredId>),
+    RemoveWire(Wire<NodeId>),
     /// The wire into `wire.to`, which must hold one, comes from `wire.from`
     /// from now on: changed in place, its conversion kept, so a peer's
     /// change to that conversion meanwhile holds.
-    Rewire(Wire<AuthoredId>),
+    Rewire(Wire<NodeId>),
     /// The conversion chosen on the wire into `to`, which must hold one;
     /// `None` puts each part back to its default. Recompiles: the
     /// conversion is compiled into the graph.
     SetWireConversion {
-        to: InPin<AuthoredId>,
+        to: InPin<NodeId>,
         conversion: Option<Conversion>,
     },
     MoveNode {
-        id: AuthoredId,
+        id: NodeId,
         to: Pos2,
     },
     /// Replaces what the UiNode is - everything authored on it besides its
@@ -226,7 +226,7 @@ pub enum Edit {
     /// present and future. A user error when it places, directly or through
     /// others, the scene it is in.
     SetKind {
-        id: AuthoredId,
+        id: NodeId,
         kind: UiNodeKind,
     },
     /// The value of one of the UiNode's inputs; `None` puts it back to its
@@ -236,7 +236,7 @@ pub enum Edit {
     /// is the command's to check - after a reload the input may be gone while
     /// the value stays.
     SetSlotValue {
-        id: AuthoredId,
+        id: NodeId,
         input: InputId,
         value: Option<Value>,
     },
@@ -245,39 +245,39 @@ pub enum Edit {
     /// wiring.
     /// Recompiles.
     SetEnabled {
-        id: AuthoredId,
+        id: NodeId,
         enabled: bool,
     },
     /// The input of another UiNode it feeds as the function placed there, and the values that
     /// function's default sets on its inputs (`ui_graph::UiNode::owner`): set when it is placed
     /// for its owner, `None` once it is a UiNode of its own. Recompiles.
     SetOwner {
-        id: AuthoredId,
+        id: NodeId,
         owner: Option<Owner>,
         values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     },
     /// Which particles a rule's stages run on, or a renderer draws.
     /// Recompiles.
     SetFilter {
-        id: AuthoredId,
-        filter: ParticleFilter<AuthoredId>,
+        id: NodeId,
+        filter: ParticleFilter<NodeId>,
     },
     /// What the UiNode places renders at, times the graph's render size
     /// (`QualityTrade::resolution_scale`). Recompiles.
     SetResolutionScale {
-        id: AuthoredId,
+        id: NodeId,
         scale: ResolutionScale,
     },
     /// Whether a function the UiNode outputs is read baked
     /// (`QualityTrade::bake`). Recompiles.
     SetBake {
-        id: AuthoredId,
+        id: NodeId,
         bake: BakeSetting,
     },
     /// Whether one of the UiNode's Bundle pins is split into its members'
     /// pins. The wires into or out of its members are separate edits.
     SetSplit {
-        id: AuthoredId,
+        id: NodeId,
         pin: PinAddress,
         split: bool,
     },
@@ -307,7 +307,7 @@ pub enum Edit {
 impl Edit {
     pub fn apply(self, document: &mut Document) -> Result<()> {
         let loro = &document.loro;
-        let scene_of = |id: AuthoredId, doing: &str| {
+        let scene_of = |id: NodeId, doing: &str| {
             document
                 .scene_of(id)
                 .with_internal_context(|| format!("{doing} node {id}, which is in no scene"))
@@ -816,8 +816,8 @@ mod tests {
     /// What the round-trip tests compare: the wires, and where every UiNode is,
     /// what it is and the values set on its inputs.
     type Shape = (
-        BTreeSet<Wire<AuthoredId>>,
-        Vec<(AuthoredId, Pos2, String, BTreeMap<InputId, Value>)>,
+        BTreeSet<Wire<NodeId>>,
+        Vec<(NodeId, Pos2, String, BTreeMap<InputId, Value>)>,
     );
 
     fn shape(document: &Document) -> Shape {
@@ -943,7 +943,7 @@ mod tests {
         assert!(scene.stored_wires.is_empty());
     }
 
-    fn mapping_onto(node: AuthoredId, slot: &str) -> ControllerMapping {
+    fn mapping_onto(node: NodeId, slot: &str) -> ControllerMapping {
         let control = control::Control {
             device: control::DeviceName("Test".into()),
             channel: 0,
@@ -1528,7 +1528,7 @@ mod tests {
     /// An edit of an Audio Levels' bands, as a command makes it.
     type BandsEdit<'a> = dyn Fn(&AudioBands) -> Result<AudioBands> + 'a;
 
-    fn bands_of(document: &Document, node: AuthoredId) -> AudioBands {
+    fn bands_of(document: &Document, node: NodeId) -> AudioBands {
         let UiNodeKind::AudioLevels(bands) = document.node(node).unwrap().payload.kind() else {
             panic!("node {node} is no Audio Levels node");
         };

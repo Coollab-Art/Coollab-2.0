@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, Edit};
+use crate::document::{Edit, NodeId};
 use egui_noodle::Wire;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -19,7 +19,7 @@ pub struct ResetWireConversion {
     /// The selected wire when left out.
     #[serde(default)]
     #[schemars(with = "Option<schema::Wire>")]
-    pub wire: Option<Wire<AuthoredId>>,
+    pub wire: Option<Wire<NodeId>>,
 }
 
 impl Command for ResetWireConversion {

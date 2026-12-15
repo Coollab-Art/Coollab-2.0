@@ -11,6 +11,7 @@ use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
+use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{IntegerValue, Value};
@@ -76,7 +77,7 @@ fn scenes() -> Result<Scenes> {
 fn pin_key(node: &UiNode, input: &str) -> Result<ValueKey> {
     Ok(ValueKey::AuthoredValue {
         scene: ROOT,
-        of: node.id,
+        of: AuthoredId::from(node.id),
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }

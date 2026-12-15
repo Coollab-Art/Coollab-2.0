@@ -87,6 +87,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use utils::{Error, OptionExt, Result, internal_error, user_error};
 
+runtime::authored_id_type!(
+    /// Identifies a UiNode of a graph's canvas, across every edit: what its document keys it by.
+    /// A UiNode placing a scene shares its value with its placement's id.
+    NodeId
+);
+
 /// Addresses a UiNode within one [`UiGraph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct UiNodeIndex(pub usize);
@@ -100,7 +106,7 @@ pub struct UiNode {
     /// Which UiNode it is, across every edit: what its scene's state is kept
     /// under, what the values of its inputs left unwired are keyed by, and
     /// what its errors and warnings point at.
-    pub id: AuthoredId,
+    pub id: NodeId,
     pub kind: UiNodeKind,
     /// How often it steps its scene, and at what rate: a constant, which
     /// placing it wires into its call's rate pin.
@@ -128,7 +134,7 @@ pub struct UiNode {
     pub compile_time_values: BTreeMap<SlotId, Value>,
     /// Which particles a rule's stages run on, or a renderer draws, its sources by the UiNode
     /// placing each in its particle scene: every particle for any other UiNode.
-    pub filter: ParticleFilter<AuthoredId>,
+    pub filter: ParticleFilter<NodeId>,
     /// The input it feeds as the function placed there, a default or one picked: placed by its
     /// owner, which its role inputs inherit from (a renderer's particle shape), hidden from the
     /// canvas, and deleted, copied and undone with it. `None` for a UiNode the user placed.
@@ -164,14 +170,14 @@ pub enum Owner {
     /// The UiNode `node`, whose input `input` it feeds: the input's default function, or one
     /// the user picked or collapsed into it, alike. Never a wire of the user's: a wire reading
     /// its owner as a function takes the input as an argument, ignoring it.
-    Input { node: AuthoredId, input: SlotId },
+    Input { node: NodeId, input: SlotId },
     /// The particle scene holding it: the renderer drawing its particles while it places none
     /// of its own ([`implicit_renderer_id`]).
     Scene,
     /// The wire into the input `input` of the UiNode `node`, which a bridge routes through it, its
     /// `hop`-th scene ([`BridgedWire`]): a wire is keyed by its target, one per input.
     Wire {
-        node: AuthoredId,
+        node: NodeId,
         input: SlotId,
         hop: u8,
     },
@@ -180,7 +186,7 @@ pub enum Owner {
 impl Owner {
     /// The UiNode whose input it feeds, and that input; `None` for the scene's own, and for one a
     /// wire is routed through.
-    pub fn fed(&self) -> Option<(AuthoredId, &SlotId)> {
+    pub fn fed(&self) -> Option<(NodeId, &SlotId)> {
         match self {
             Owner::Input { node, input, .. } => Some((*node, input)),
             Owner::Scene | Owner::Wire { .. } => None,
@@ -189,7 +195,7 @@ impl Owner {
 
     /// The UiNode its id is derived from: its owner, or the target of the wire owning it; `None`
     /// for the scene's own.
-    pub fn node(&self) -> Option<AuthoredId> {
+    pub fn node(&self) -> Option<NodeId> {
         match self {
             Owner::Input { node, .. } | Owner::Wire { node, .. } => Some(*node),
             Owner::Scene => None,
@@ -198,7 +204,7 @@ impl Owner {
 
     /// The id of the UiNode placing `scene` it owns, were [`Self::node`] `node`; `None` for the
     /// scene's own, which is no derived id.
-    pub fn derived_id(&self, node: AuthoredId, scene: SceneId) -> Option<AuthoredId> {
+    pub fn derived_id(&self, node: NodeId, scene: SceneId) -> Option<NodeId> {
         match self {
             Owner::Input { input, .. } => Some(owned_id(node, input, scene)),
             Owner::Wire { input, hop, .. } => Some(bridge_step_id(node, input, *hop, scene)),
@@ -219,7 +225,7 @@ impl Owner {
 impl UiNode {
     /// The UiNode `id` of `kind`, labelled `instance_label`, as placed: stepped every frame,
     /// enabled, nothing split nor set on it, owned by no UiNode.
-    pub fn new(id: AuthoredId, instance_label: impl Into<String>, kind: UiNodeKind) -> Self {
+    pub fn new(id: NodeId, instance_label: impl Into<String>, kind: UiNodeKind) -> Self {
         UiNode {
             instance_label: instance_label.into(),
             id,
@@ -347,7 +353,7 @@ impl UiGraph {
             scene,
             (kinds.into_iter().zip(1..))
                 .map(|(kind, counter)| {
-                    UiNode::new(AuthoredId::new(0, counter), format!("node {counter}"), kind)
+                    UiNode::new(NodeId::new(0, counter), format!("node {counter}"), kind)
                 })
                 .collect(),
             Vec::new(),
@@ -600,7 +606,7 @@ pub(crate) fn at_node(node: &UiNode) -> impl Fn(Error) -> Error + '_ {
     move |error: Error| {
         error
             .context(format!("the node '{}'", node.instance_label))
-            .attach(node.id)
+            .attach(AuthoredId::from(node.id))
     }
 }
 

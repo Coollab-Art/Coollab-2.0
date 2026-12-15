@@ -13,7 +13,7 @@ use super::{node_pos, place, reload_entries, reload_library_file_with_vertex_sha
 use crate::command::commands::canvas::Select;
 use crate::command::commands::{controllers, graph, table, virtual_controller};
 use crate::document::test_support::{SPRAY_SIZED, location};
-use crate::document::{AuthoredId, ValueAddress, output_id};
+use crate::document::{NodeId, ValueAddress, output_id};
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
 use control::{ControlKind, Takeover, VirtualController};
@@ -338,7 +338,7 @@ fn nodes_off_screen_draw_nothing() {
     let far = Pos2::new(100_000.0, 100_000.0);
     place(&mut editor, "generator.fs", far);
     for round in 1..=8 {
-        let off_screen: BTreeSet<AuthoredId> = editor
+        let off_screen: BTreeSet<NodeId> = editor
             .shown_graph()
             .nodes()
             .map(|(id, _)| id)
@@ -424,7 +424,7 @@ fn switching_a_colour_space_recompiles_nothing() {
 }
 
 /// A virtual slider mapped onto `amount` of a `float_then_image.fs`, following it at once.
-fn slider_driving_amount(editor: &mut TestEditor) -> AuthoredId {
+fn slider_driving_amount(editor: &mut TestEditor) -> NodeId {
     let node = place(editor, "float_then_image.fs", Pos2::ZERO);
     editor.settle();
     let answer = editor.run_command_json(controllers::Map {

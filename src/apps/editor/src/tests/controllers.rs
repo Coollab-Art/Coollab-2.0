@@ -8,7 +8,7 @@ use crate::command::commands::graph::{CollapseIntoInput, Connect, Delete};
 use crate::command::commands::preview::{Pause, Seek, SeekBy};
 use crate::command::commands::{canvas, controllers, project, virtual_controller};
 use crate::document::test_support::input;
-use crate::document::{MappingId, AuthoredId, PreviewEvent, PreviewValue, ValueAddress, output_id};
+use crate::document::{MappingId, NodeId, PreviewEvent, PreviewValue, ValueAddress, output_id};
 use crate::project::MANIFEST;
 use crate::test_harness::TestEditor;
 use control::{
@@ -90,7 +90,7 @@ fn a_learned_slider_drives_its_value_one_undo_entry_per_gesture() {
 #[test]
 fn learn_mode_maps_values_in_a_row() {
     let mut editor = TestEditor::new();
-    let values: Vec<AuthoredId> = (0..3)
+    let values: Vec<NodeId> = (0..3)
         .map(|index| number_value(&mut editor, index as f32 * 200.0))
         .collect();
     editor
@@ -442,7 +442,7 @@ fn deleting_a_node_leaves_the_preview_mappings_alone() {
 }
 
 /// Maps the virtual controller's slider `index` onto the input `slot` of `node`.
-fn map_slider(editor: &mut TestEditor, node: AuthoredId, slot: &str, index: u8) -> MappingId {
+fn map_slider(editor: &mut TestEditor, node: NodeId, slot: &str, index: u8) -> MappingId {
     let target = ValueAddress::NodeInput {
         node,
         slot: SlotId::new(slot).unwrap(),
@@ -464,7 +464,7 @@ fn speed(editor: &TestEditor) -> f64 {
 }
 
 /// The UiNode the mapping `id` drives an input of.
-fn target(editor: &TestEditor, id: MappingId) -> AuthoredId {
+fn target(editor: &TestEditor, id: MappingId) -> NodeId {
     (editor
         .document()
         .controller_mapping(id)
@@ -475,7 +475,7 @@ fn target(editor: &TestEditor, id: MappingId) -> AuthoredId {
 }
 
 /// The value of the Value UiNode `node`, as a mapping names it.
-fn value_address(node: AuthoredId) -> ValueAddress {
+fn value_address(node: NodeId) -> ValueAddress {
     ValueAddress::NodeInput {
         node,
         slot: value_input_id(),
@@ -483,7 +483,7 @@ fn value_address(node: AuthoredId) -> ValueAddress {
 }
 
 /// A Number Value UiNode, placed at `x`.
-fn number_value(editor: &mut TestEditor, x: f32) -> AuthoredId {
+fn number_value(editor: &mut TestEditor, x: f32) -> NodeId {
     let scene = editor.shown_scene();
     let node = add_intrinsic(editor, scene, "value.number", Pos2::new(x, 0.0));
     editor.settle();
@@ -491,7 +491,7 @@ fn number_value(editor: &mut TestEditor, x: f32) -> AuthoredId {
 }
 
 /// What the compiled graph reads for the value of the Value UiNode `node`.
-fn value_of(editor: &TestEditor, node: AuthoredId) -> Value {
+fn value_of(editor: &TestEditor, node: NodeId) -> Value {
     let (value, _) = editor
         .document()
         .node(node)
@@ -502,7 +502,7 @@ fn value_of(editor: &TestEditor, node: AuthoredId) -> Value {
     value.into_owned()
 }
 
-fn number_of(editor: &TestEditor, node: AuthoredId) -> f64 {
+fn number_of(editor: &TestEditor, node: NodeId) -> f64 {
     let Value::Number(NumberValue(number)) = value_of(editor, node) else {
         panic!("not a Number")
     };
@@ -510,7 +510,7 @@ fn number_of(editor: &TestEditor, node: AuthoredId) -> f64 {
 }
 
 /// Waits for a control moved onto the value of the Value UiNode `node`.
-fn learn(editor: &mut TestEditor, node: AuthoredId) {
+fn learn(editor: &mut TestEditor, node: NodeId) {
     editor
         .run_command(controllers::Learn {
             target: value_address(node),
@@ -533,7 +533,7 @@ fn press_button(editor: &mut TestEditor, button: usize, pressed: bool) {
 }
 
 /// The mappings onto the value of the Value UiNode `node`.
-fn mappings_of(editor: &TestEditor, node: AuthoredId) -> Vec<MappingId> {
+fn mappings_of(editor: &TestEditor, node: NodeId) -> Vec<MappingId> {
     let target = value_address(node);
     (editor.document().controller_mappings_of(&target))
         .map(|(id, _)| id)
@@ -541,7 +541,7 @@ fn mappings_of(editor: &TestEditor, node: AuthoredId) -> Vec<MappingId> {
 }
 
 /// The mapping onto `node` makes its control's position win at once, and its range.
-fn jump(editor: &mut TestEditor, node: AuthoredId) -> (f64, f64) {
+fn jump(editor: &mut TestEditor, node: NodeId) -> (f64, f64) {
     let mapping = mappings_of(editor, node)[0];
     editor
         .run_command(controllers::SetTakeover {

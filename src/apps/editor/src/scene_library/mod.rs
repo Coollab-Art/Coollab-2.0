@@ -151,6 +151,7 @@ pub fn apply_library_file_changes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::NodeId;
     use crate::document::{Document, NewVersion, SceneId};
     use compiler::BoundSlots;
     use compiler::hir_graph::HirGraph;
@@ -376,7 +377,7 @@ void main() { gl_FragColor = vec4(1.0); }
                         // The graph placing it: any does.
                         SceneId::from_raw(0),
                         vec![UiNode::new(
-                            AuthoredId::new(0, 0),
+                            NodeId::new(0, 0),
                             entry.to_string(),
                             UiNodeKind::Scene(PlacedScene::new(scene)),
                         )],

@@ -12,7 +12,7 @@ use super::driven_simulation::bind_texture;
 use super::widget_renders::WidgetSubject;
 use crate::command::PreviewSource;
 use crate::debug_options::{self, CACHE_TINY_BUDGET, FAULT_COMPILE, FAULT_GPU_DEVICE};
-use crate::document::{AuthoredId, SceneId, TranslatedParticleScene};
+use crate::document::{NodeId, SceneId, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
 use crate::preview_png::GraphPng;
@@ -23,7 +23,7 @@ use coollab_formats::ui_graph::{
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
 use runtime::debug_options::FAULT_CALL;
-use runtime::{DeviceLost, OutOfGpuMemory};
+use runtime::{AuthoredId, DeviceLost, OutOfGpuMemory};
 use runtime::{
     LiveClock, LiveEvaluation, Runtime, RuntimeHandle, SetOutcome, Simulation, ValueKey,
     ValueStore, WriteOrigin,
@@ -43,13 +43,13 @@ use web_time::Instant;
 /// `AuthoredId` the build or the compile attached, if it points at one. The
 /// outermost first: a scene's own UiNodes, attached inside it, are not the
 /// graph's.
-pub(super) fn node_of(error: &Error, node_ids: &[AuthoredId]) -> Option<AuthoredId> {
+pub(super) fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
     let attached = error.find_all::<AuthoredId>();
     attached
         .into_iter()
         .rev()
+        .map(|node| NodeId::from(*node))
         .find(|node| node_ids.contains(node))
-        .copied()
 }
 
 /// What a [`GraphCompile`] gives: its graph instantiated, with the warnings of compiling it and
@@ -64,7 +64,7 @@ pub(super) struct CompiledSimulation {
 pub(super) struct Compiling {
     handle: TaskHandle<CompiledSimulation>,
     /// The UiNodes of the graph it builds: where a failure points.
-    node_ids: Vec<AuthoredId>,
+    node_ids: Vec<NodeId>,
 }
 
 impl Compiling {
@@ -245,7 +245,7 @@ impl EditorState {
             Ok(built) => built,
             Err(error) => return self.fail_to_start_compile(error, None),
         };
-        let node_ids: Vec<AuthoredId> = ui_graph.nodes.iter().map(|node| node.id).collect();
+        let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
         let Some(index) = node_ids.iter().position(|id| *id == previewed) else {
             let error = internal_error!("node {previewed} is not in the graph of its scene");
             return self.fail_to_start_compile(error, None);
@@ -309,7 +309,7 @@ impl EditorState {
         if makes_no_particles(roles) {
             return self.show_empty_preview();
         }
-        let node_ids: Vec<AuthoredId> = ui_graph.nodes.iter().map(|node| node.id).collect();
+        let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
         let packs = (self.document.entries())
             .particle_scenes_among(ui_graph.nodes.iter().flat_map(|node| node.kind.scene()));
         let started = self.tasks.spawn(GraphCompile {
@@ -466,8 +466,8 @@ impl EditorState {
 
     /// Each UiNode's scene warnings, of the build and of the compile, as its
     /// status, replacing those of the last compile.
-    fn show_scene_warnings(&mut self, warnings: Vec<Error>, node_ids: &[AuthoredId]) {
-        let mut by_node: BTreeMap<AuthoredId, Vec<Error>> = BTreeMap::new();
+    fn show_scene_warnings(&mut self, warnings: Vec<Error>, node_ids: &[NodeId]) {
+        let mut by_node: BTreeMap<NodeId, Vec<Error>> = BTreeMap::new();
         for warning in warnings {
             match node_of(&warning, node_ids) {
                 Some(node) => by_node.entry(node).or_default().push(warning),
@@ -683,7 +683,7 @@ impl EditorState {
 /// What the preview shows ([`EditorState::previewed`]), worked out once a frame.
 #[derive(Clone, Copy)]
 pub(super) struct Previewed {
-    pub ui_node: Option<AuthoredId>,
+    pub ui_node: Option<NodeId>,
     pub scene: Option<SceneId>,
 }
 
@@ -787,7 +787,7 @@ impl PreviewSource for RuntimePreview<'_> {
 pub(super) struct CompileKey {
     /// The shown scene's (`Document::compiled_scene_key`).
     pub(super) scene_key: Option<u64>,
-    previewed_ui_node: Option<AuthoredId>,
+    previewed_ui_node: Option<NodeId>,
     /// `fault.compile_error`: switching it recompiles.
     pretend_failure: bool,
     /// `fault.call_error`: switching it recompiles, so a pull that
@@ -841,13 +841,19 @@ mod tests {
     /// around it, and at none when only another graph's UiNode is attached.
     #[test]
     fn an_error_points_at_the_outermost_of_the_graph_s_ui_nodes() {
-        let (inside, placing, other) = (AuthoredId::new(1, 0), AuthoredId::new(1, 1), AuthoredId::new(2, 0));
+        let (inside, placing, other) = (NodeId::new(1, 0), NodeId::new(1, 1), NodeId::new(2, 0));
         let graph = [placing, other];
         let error = user_error!("broken")
-            .attach(inside)
+            .attach(AuthoredId::from(inside))
             .context("the scene")
-            .attach(placing);
+            .attach(AuthoredId::from(placing));
         assert_eq!(node_of(&error, &graph), Some(placing));
-        assert_eq!(node_of(&user_error!("broken").attach(inside), &graph), None);
+        assert_eq!(
+            node_of(
+                &user_error!("broken").attach(AuthoredId::from(inside)),
+                &graph
+            ),
+            None
+        );
     }
 }

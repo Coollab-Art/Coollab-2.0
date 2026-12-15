@@ -2,7 +2,7 @@
 //! `slots::Interface::plug_into`, given the UiNodes' pins and what else is
 //! wired. See `265-Wires in the Editor.md`.
 
-use super::{AuthoredId, Document, GraphSource, input_id};
+use super::{Document, GraphSource, NodeId, input_id};
 use crate::wire_conversion::wire_badge;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use slots::{
@@ -36,7 +36,7 @@ pub enum WirePlug {
 pub struct ProjectedPlug {
     /// Where the wire comes from: a wire from another output into the same
     /// input is another wire.
-    from: OutPin<AuthoredId>,
+    from: OutPin<NodeId>,
     pub plug: WirePlug,
     /// The inputs of its source taking the arguments of the function it reads its source as, in
     /// place of its value (`slots::Interface::read_as_function_by`); `None` where it reads its
@@ -118,7 +118,7 @@ impl WirePlug {
 
 impl Document {
     /// What wiring `from` into `to` takes - the wire there or not.
-    pub fn compute_plug(&self, from: OutPin<AuthoredId>, to: InPin<AuthoredId>) -> WirePlug {
+    pub fn compute_plug(&self, from: OutPin<NodeId>, to: InPin<NodeId>) -> WirePlug {
         if self.scene_of(from.node) != self.scene_of(to.node) {
             return WirePlug::Refused {
                 error: user_error!("the two nodes are in different scenes")
@@ -137,8 +137,8 @@ impl Document {
     /// the wire's target.
     pub fn verify_move_into_wire(
         &self,
-        node: AuthoredId,
-        wire: Wire<AuthoredId>,
+        node: NodeId,
+        wire: Wire<NodeId>,
         input: InputId,
         output: OutputId,
     ) -> Result<()> {
@@ -150,7 +150,7 @@ impl Document {
 
     /// What the wire `wire`, shown, takes, as the projection keeps it;
     /// `None` once it is gone.
-    pub fn projected_plug(&self, wire: Wire<AuthoredId>) -> Option<&ProjectedPlug> {
+    pub fn projected_plug(&self, wire: Wire<NodeId>) -> Option<&ProjectedPlug> {
         self.graph_source_of(wire.to.node)?
             .plugs
             .get(&wire.to)
@@ -159,14 +159,14 @@ impl Document {
 
     /// The conversion chosen on the wire into `to`; `None` while every
     /// part is at its default.
-    pub fn wire_conversion(&self, to: InPin<AuthoredId>) -> Option<&Conversion> {
+    pub fn wire_conversion(&self, to: InPin<NodeId>) -> Option<&Conversion> {
         self.graph_source_of(to.node)?.conversion(to)
     }
 
     /// The span the control of the input `to` shows, when it has both ends: what a percentage
     /// wired into it is remapped onto, copied onto the wire when connected. `None` for a member of
     /// a split pin, which no control edits on its own.
-    pub fn input_shown_range(&self, to: InPin<AuthoredId>) -> Option<ValueRange> {
+    pub fn input_shown_range(&self, to: InPin<NodeId>) -> Option<ValueRange> {
         let node = &self.node(to.node)?.payload;
         (node.scene_input(to.input)?)
             .display_range(node.dimension())
@@ -175,7 +175,7 @@ impl Document {
 
     /// What `wire`, new, stores once connected: from a percentage into an input showing a range,
     /// that range copied onto it ([`Offer::choice_on_plugging`]); `None` where it stores nothing.
-    pub fn conversion_on_plugging(&self, wire: Wire<AuthoredId>) -> Option<Conversion> {
+    pub fn conversion_on_plugging(&self, wire: Wire<NodeId>) -> Option<Conversion> {
         // Checked before the plug, which only a percentage's wire needs computed.
         let Some(SlotType::Leaf(source)) = self.output_type(wire.from) else {
             return None;
@@ -188,14 +188,14 @@ impl Document {
 
     /// Whether the graph shows `wire`: the document also holds wires it hides, from an output
     /// their source no longer has.
-    pub fn shows_wire(&self, wire: Wire<AuthoredId>) -> bool {
+    pub fn shows_wire(&self, wire: Wire<NodeId>) -> bool {
         (self.graph_of(wire.to.node)).is_some_and(|graph| graph.wires().contains(&wire))
     }
 
     /// Whether a UiNode of the user's feeds the function input `slot` of `node`, through a wire
     /// the graph shows, rather than one `node` owns: the input then shows the wire, and no scene
     /// is picked there.
-    pub fn is_fed_by_the_user(&self, node: AuthoredId, slot: &SlotId) -> bool {
+    pub fn is_fed_by_the_user(&self, node: NodeId, slot: &SlotId) -> bool {
         let to = InPin {
             node,
             input: input_id(slot.as_str()),
@@ -205,36 +205,36 @@ impl Document {
 
     /// Whether the graph shows a wire into `to`: the document also holds wires it hides
     /// ([`Self::holds_wire_into`]).
-    pub fn shows_wire_into(&self, to: InPin<AuthoredId>) -> bool {
+    pub fn shows_wire_into(&self, to: InPin<NodeId>) -> bool {
         (self.graph_of(to.node)).is_some_and(|graph| graph.wires().iter().any(|wire| wire.to == to))
     }
 
     /// Whether the document holds a wire into `to`, shown or not.
-    pub fn holds_wire_into(&self, to: InPin<AuthoredId>) -> bool {
+    pub fn holds_wire_into(&self, to: InPin<NodeId>) -> bool {
         self.wire_into(to).is_some()
     }
 
     /// The wire the document holds into `to`, shown or not.
-    pub fn wire_into(&self, to: InPin<AuthoredId>) -> Option<Wire<AuthoredId>> {
+    pub fn wire_into(&self, to: InPin<NodeId>) -> Option<Wire<NodeId>> {
         (self.graph_source_of(to.node)?.held_wires()).find(|wire| wire.to == to)
     }
 
     /// The UiNode nested in `to.node` as the function of the input `to`: held by nesting it, with
     /// no wire stored ([`GraphSource::held_wires`]).
-    pub fn nested_into(&self, to: InPin<AuthoredId>) -> Option<AuthoredId> {
+    pub fn nested_into(&self, to: InPin<NodeId>) -> Option<NodeId> {
         let source = self.graph_source_of(to.node)?;
         (source.owned_wires.iter()).find_map(|(nested, wire)| (wire.to == to).then_some(*nested))
     }
 
     /// Whether the document holds `wire` by nesting its source in the input it feeds, rather than
     /// storing it: no wire edit reaches it.
-    pub fn is_nesting(&self, wire: Wire<AuthoredId>) -> bool {
+    pub fn is_nesting(&self, wire: Wire<NodeId>) -> bool {
         (self.graph_source_of(wire.to.node))
             .is_some_and(|source| source.owned_wires.get(&wire.from.node) == Some(&wire))
     }
 
     /// The wires the document holds into or out of `node`, shown or not.
-    pub fn wires_of(&self, node: AuthoredId) -> Vec<Wire<AuthoredId>> {
+    pub fn wires_of(&self, node: NodeId) -> Vec<Wire<NodeId>> {
         let Some(source) = self.graph_source_of(node) else {
             return Vec::new();
         };
@@ -245,7 +245,7 @@ impl Document {
 
     /// The type the output `from` gives; `None` while its UiNode's pins are
     /// not known.
-    pub fn output_type(&self, from: OutPin<AuthoredId>) -> Option<SlotType> {
+    pub fn output_type(&self, from: OutPin<NodeId>) -> Option<SlotType> {
         Some(
             self.node(from.node)?
                 .payload
@@ -256,7 +256,7 @@ impl Document {
 
     /// What the output `from` gives ([`Self::output_type`]), and the encoding it arrives in where
     /// its UiNode's placement knows it (`UiNode::output_encoding`).
-    pub fn output_arriving(&self, from: OutPin<AuthoredId>) -> Option<Arriving> {
+    pub fn output_arriving(&self, from: OutPin<NodeId>) -> Option<Arriving> {
         let producer = &self.node(from.node)?.payload;
         Some(Arriving {
             slot_type: producer.output_pin(from.output)?.slot_type,
@@ -267,7 +267,7 @@ impl Document {
 
     /// The type the input `to` takes; `None` while its UiNode's pins are not
     /// known.
-    pub fn input_type(&self, to: InPin<AuthoredId>) -> Option<SlotType> {
+    pub fn input_type(&self, to: InPin<NodeId>) -> Option<SlotType> {
         Some(self.node(to.node)?.payload.input_pin(to.input)?.slot_type)
     }
 
@@ -276,7 +276,7 @@ impl Document {
     /// the dimension to `placed_in`, when given.
     pub fn plug_output_into_entry(
         &self,
-        from: OutPin<AuthoredId>,
+        from: OutPin<NodeId>,
         interface: &Interface,
         placed_in: Option<Dimension>,
         input: &InputSlot,
@@ -306,7 +306,7 @@ impl Document {
         &self,
         slot_type: &SlotType,
         contract: &OutputSlotContract,
-        to: InPin<AuthoredId>,
+        to: InPin<NodeId>,
     ) -> WirePlug {
         let from_end = OutputEnd {
             slot_type: slot_type.clone(),
@@ -319,7 +319,7 @@ impl Document {
         }
     }
 
-    pub(super) fn graph_source_of(&self, node: AuthoredId) -> Option<&GraphSource> {
+    pub(super) fn graph_source_of(&self, node: NodeId) -> Option<&GraphSource> {
         self.scene(self.scene_of(node)?)?.graph_source()
     }
 }
@@ -327,7 +327,7 @@ impl Document {
 impl GraphSource {
     /// What wiring `from` into `to`, its UiNodes in this graph, takes:
     /// [`Interface::plug_into`] at the UiNodes' pins and what else is wired.
-    pub(super) fn compute_plug(&self, from: OutPin<AuthoredId>, to: InPin<AuthoredId>) -> WirePlug {
+    pub(super) fn compute_plug(&self, from: OutPin<NodeId>, to: InPin<NodeId>) -> WirePlug {
         let passable = self.passable_scene(from.node);
         self.plug_and_function_arguments(from, to, passable.as_ref())
             .0
@@ -337,8 +337,8 @@ impl GraphSource {
     /// source as, if it does: `passable` is its UiNode's scene ([`Self::passable_scene`]).
     fn plug_and_function_arguments(
         &self,
-        from: OutPin<AuthoredId>,
-        to: InPin<AuthoredId>,
+        from: OutPin<NodeId>,
+        to: InPin<NodeId>,
         passable: Option<&PassableScene>,
     ) -> (WirePlug, Option<Vec<SlotId>>) {
         match self.output_end(from, passable) {
@@ -349,7 +349,7 @@ impl GraphSource {
 
     /// The scene of the UiNode `node`, as what a wire out of it may read it as; `None` while its
     /// UiNode's pins are not known.
-    fn passable_scene(&self, node: AuthoredId) -> Option<PassableScene<'_>> {
+    fn passable_scene(&self, node: NodeId) -> Option<PassableScene<'_>> {
         let producer = &self.graph.node(node)?.payload;
         Some(PassableScene {
             interface: producer.interface()?,
@@ -363,7 +363,7 @@ impl GraphSource {
     /// `passable`; `None` while its UiNode's pins are not known.
     fn output_end<'a>(
         &'a self,
-        from: OutPin<AuthoredId>,
+        from: OutPin<NodeId>,
         passable: Option<&'a PassableScene<'a>>,
     ) -> Option<OutputEnd<'a>> {
         let producer = &self.graph.node(from.node)?.payload;
@@ -378,13 +378,13 @@ impl GraphSource {
 
     /// What the user wired into each input of each UiNode (`UiNode::users_wires`).
     fn project_users_wires(&mut self) {
-        let sources: BTreeMap<InPin<AuthoredId>, OutPin<AuthoredId>> = (self.graph.wires().iter())
+        let sources: BTreeMap<InPin<NodeId>, OutPin<NodeId>> = (self.graph.wires().iter())
             .map(|wire| (wire.to, wire.from))
             .collect();
-        let is_owned = |node: AuthoredId| {
+        let is_owned = |node: NodeId| {
             (self.graph.node(node)).is_some_and(|node| node.payload.owner().is_some())
         };
-        let users_wires: Vec<(AuthoredId, UsersWires)> = (self.graph.nodes())
+        let users_wires: Vec<(NodeId, UsersWires)> = (self.graph.nodes())
             .filter_map(|(node, placed)| {
                 let interface = placed.payload.interface()?;
                 let wired = (interface.inputs.iter()).filter_map(|input| {
@@ -408,7 +408,7 @@ impl GraphSource {
     /// as its placement reads it ([`Self::output_arriving`]), with the conversion chosen on the
     /// wire: the wire into its own pin, not one into a member of it, whose pin has an id of its
     /// own.
-    pub(super) fn wired_arriving(&self, node: AuthoredId, slot: &SlotId) -> Option<Arriving> {
+    pub(super) fn wired_arriving(&self, node: NodeId, slot: &SlotId) -> Option<Arriving> {
         let from = self.source_of(node, slot)?;
         let to = InPin {
             node,
@@ -422,7 +422,7 @@ impl GraphSource {
 
     /// What the output `from` of a UiNode of this graph gives ([`Self::output_type`]), and the
     /// encoding it arrives in where its placement knows it (`UiNode::output_encoding`).
-    pub(super) fn output_arriving(&self, from: OutPin<AuthoredId>) -> Option<Arriving> {
+    pub(super) fn output_arriving(&self, from: OutPin<NodeId>) -> Option<Arriving> {
         let producer = &self.graph.node(from.node)?.payload;
         Some(Arriving {
             slot_type: producer.output_pin(from.output)?.slot_type,
@@ -433,14 +433,14 @@ impl GraphSource {
 
     /// The output wired whole into the input `slot` of the UiNode `node`, as its placement
     /// reads it ([`Self::wired_arriving`]).
-    pub(super) fn source_of(&self, node: AuthoredId, slot: &SlotId) -> Option<OutPin<AuthoredId>> {
+    pub(super) fn source_of(&self, node: NodeId, slot: &SlotId) -> Option<OutPin<NodeId>> {
         let input = input_id(slot.as_str());
         self.graph.sources_of(InPin { node, input }).next()
     }
 
     /// The type the output `from` of a UiNode of this graph gives; `None` while its pins are not
     /// known.
-    pub(super) fn output_type(&self, from: OutPin<AuthoredId>) -> Option<SlotType> {
+    pub(super) fn output_type(&self, from: OutPin<NodeId>) -> Option<SlotType> {
         let producer = &self.graph.node(from.node)?.payload;
         Some(producer.output_pin(from.output)?.slot_type)
     }
@@ -451,7 +451,7 @@ impl GraphSource {
     fn plug_end_into(
         &self,
         from: &OutputEnd<'_>,
-        to: InPin<AuthoredId>,
+        to: InPin<NodeId>,
     ) -> (WirePlug, Option<Vec<SlotId>>) {
         let Some(consumer) = self.graph.node(to.node).map(|node| &node.payload) else {
             return (WirePlug::Unknown, None);
@@ -541,7 +541,7 @@ impl GraphSource {
     /// it as: the intersection of the arguments each wire reads, none where one reads its value,
     /// which reads them as they are.
     fn project_function_arguments(&mut self) {
-        let mut arguments: BTreeMap<AuthoredId, Option<BTreeSet<SlotId>>> = BTreeMap::new();
+        let mut arguments: BTreeMap<NodeId, Option<BTreeSet<SlotId>>> = BTreeMap::new();
         for projected in self.plugs.values() {
             let wire_arguments = projected.function_arguments.as_ref();
             match arguments.entry(projected.from.node) {

@@ -11,7 +11,7 @@ use crate::command::commands::graph::{Paste, PortableNodes};
 use crate::command::registry::{self, CommandCall};
 use crate::command::{Answer, Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::library;
-use crate::document::{AuthoredId, SceneId, UiNode};
+use crate::document::{NodeId, SceneId, UiNode};
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::Errors;
 use crate::frame_times::WindowPresence;
@@ -402,7 +402,7 @@ impl TestEditor {
 
     /// The graph of the scene the canvas shows: what a test places its
     /// UiNodes in.
-    pub fn shown_graph(&self) -> &Graph<UiNode, AuthoredId> {
+    pub fn shown_graph(&self) -> &Graph<UiNode, NodeId> {
         let scene = self.shown_scene();
         self.document()
             .scene_graph(scene)
@@ -418,14 +418,14 @@ impl TestEditor {
 
     /// Where `node`'s header is on screen, as the canvas last drew it: what
     /// grabs it to drag it.
-    pub fn header_on_screen(&self, node: AuthoredId) -> egui::Pos2 {
+    pub fn header_on_screen(&self, node: NodeId) -> egui::Pos2 {
         let layout = self.node_graph().canvas.layout();
         layout.to_global * layout.nodes[&node].grab_point()
     }
 
     /// Pastes a copy of `nodes` into the shown scene, its top-left corner at
     /// `at`.
-    pub fn paste_copy_of(&mut self, nodes: BTreeSet<AuthoredId>, at: egui::Pos2) {
+    pub fn paste_copy_of(&mut self, nodes: BTreeSet<NodeId>, at: egui::Pos2) {
         let text = self.portable_text(nodes);
         let scene = self.shown_scene();
         self.run_command(Paste { scene, at, text }).unwrap();
@@ -447,7 +447,7 @@ impl TestEditor {
     }
 
     /// `nodes` as `graph.copy` puts them on the clipboard.
-    pub fn portable_text(&mut self, nodes: BTreeSet<AuthoredId>) -> String {
+    pub fn portable_text(&mut self, nodes: BTreeSet<NodeId>) -> String {
         let answer = self.run_command_json(PortableNodes { nodes });
         answer
             .as_str()
@@ -543,7 +543,7 @@ impl TestEditor {
     }
 
     /// Runs a command that must succeed and hand back a UiNode.
-    pub fn node(&mut self, command: impl Command + 'static) -> AuthoredId {
+    pub fn node(&mut self, command: impl Command + 'static) -> NodeId {
         match self.run_command(command).unwrap() {
             CommandOutput::Node(id) => id,
             other => panic!("expected a node, got {other:?}"),

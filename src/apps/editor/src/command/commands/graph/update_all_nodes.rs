@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::AuthoredId;
+use crate::document::NodeId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -14,7 +14,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateAllNodes {
-    pub node: AuthoredId,
+    pub node: NodeId,
 }
 
 impl Command for UpdateAllNodes {

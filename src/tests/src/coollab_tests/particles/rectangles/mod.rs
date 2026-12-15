@@ -12,13 +12,13 @@ use crate::test_definition::Authored;
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::shipped_modules;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings, ParticleScenes,
     PlacedScene, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::AuthoredId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{SlotId, SlotType};
 use std::path::Path;
@@ -102,5 +102,5 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(AuthoredId::new(0, counter), label, kind)
+    UiNode::new(NodeId::new(0, counter), label, kind)
 }

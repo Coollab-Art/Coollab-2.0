@@ -6,7 +6,7 @@ use super::store::{
     ASSETS, AUDIO, CONTROL_READINGS, CONTROLLER_MAPPINGS, MISSING, NODES, PLAYBACK, SCENES,
     SESSIONS, WIRES, wire_key_input,
 };
-use super::{AuthoredId, SceneId};
+use super::{NodeId, SceneId};
 use egui_noodle::InPin;
 use loro::event::{Diff, DiffEvent};
 use loro::{ContainerID, Index, LoroDoc, Subscription};
@@ -24,10 +24,10 @@ pub(super) struct Touched {
     /// order, its source): read whole again.
     pub scenes: BTreeSet<SceneId>,
     /// By scene, the UiNodes added, removed or changed.
-    pub nodes: BTreeMap<SceneId, BTreeSet<AuthoredId>>,
+    pub nodes: BTreeMap<SceneId, BTreeSet<NodeId>>,
     /// By scene, the wires added, removed or changed, by the input they go
     /// into.
-    pub wires: BTreeMap<SceneId, BTreeSet<InPin<AuthoredId>>>,
+    pub wires: BTreeMap<SceneId, BTreeSet<InPin<NodeId>>>,
     /// The authored tables whose rows - their cells, their order - changed.
     pub table_rows: BTreeSet<SceneId>,
     /// The scenes whose categories, keywords or description changed: only
@@ -127,7 +127,7 @@ impl Touched {
                 let nodes = updated()?
                     .into_iter()
                     .map(parse)
-                    .collect::<Option<Vec<AuthoredId>>>()?;
+                    .collect::<Option<Vec<NodeId>>>()?;
                 self.nodes.entry(parse(scene)?).or_default().extend(nodes);
             }
             [SCENES, scene, NODES, node, ..] => {

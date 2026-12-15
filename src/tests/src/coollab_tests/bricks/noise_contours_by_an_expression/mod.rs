@@ -7,16 +7,16 @@ use super::{ROOT, placing};
 use crate::Result;
 use crate::coollab_tests::{Project, add_shipped_brick, image_output_node, wire};
 use crate::test_definition::Authored;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{ExpressionDeclaration, GRAPH_UI_NODE_PIN, UiNodeKind};
-use runtime::AuthoredId;
 use scene_format::{SceneId, Scenes};
 use slots::ValueType;
 
 pub fn test() -> Result<Project> {
     const NOISE: SceneId = SceneId::from_raw(1);
     let expression = UiNode::new(
-        AuthoredId::new(0, utils::stable_hash("expression")),
+        NodeId::new(0, utils::stable_hash("expression")),
         "Contours",
         UiNodeKind::Expression(ExpressionDeclaration::new(
             "1.0 - smoothstep(0.45, 0.55, a)",

@@ -20,8 +20,9 @@ use compiler::pin::{
     TypedAtConstruction,
 };
 use compiler::plug_unwired_value_inputs_with_stored_reads;
+use runtime::AuthoredId;
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
-use runtime::{AuthoredId, UiNodePath, ValueKey};
+use runtime::{UiNodePath, ValueKey};
 use slots::prelude::Value;
 use slots::{Dimension, Interface, LiftedAlpha, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

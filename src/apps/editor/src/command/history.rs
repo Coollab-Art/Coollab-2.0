@@ -342,12 +342,12 @@ impl History {
 mod tests {
     use super::*;
     use crate::document::test_support::*;
-    use crate::document::{Edit, AuthoredId, AuthoredIdMinter};
+    use crate::document::{AuthoredIdMinter, Edit, NodeId};
     use egui::Pos2;
     use std::collections::BTreeSet;
     use std::time::Duration;
 
-    fn positions(document: &Document) -> Vec<(AuthoredId, Pos2)> {
+    fn positions(document: &Document) -> Vec<(NodeId, Pos2)> {
         document
             .graph()
             .nodes()
@@ -357,7 +357,7 @@ mod tests {
 
     /// A document holding `count` generators, placed before the history
     /// starts so undo can't walk past them.
-    fn fixture(count: usize) -> (Document, History, AuthoredIdMinter, Vec<AuthoredId>) {
+    fn fixture(count: usize) -> (Document, History, AuthoredIdMinter, Vec<NodeId>) {
         let mut minter = AuthoredIdMinter::new().unwrap();
         let mut document = Document::new();
         let ids = (0..count)
@@ -382,14 +382,14 @@ mod tests {
         history.commit_entry(document).unwrap();
     }
 
-    fn move_to(id: AuthoredId, x: f32) -> Edit {
+    fn move_to(id: NodeId, x: f32) -> Edit {
         Edit::MoveNode {
             id,
             to: Pos2::new(x, 0.0),
         }
     }
 
-    fn positions_key(ids: &[AuthoredId]) -> Coalesce {
+    fn positions_key(ids: &[NodeId]) -> Coalesce {
         Coalesce {
             key: CoalesceKey::NodePositions(ids.iter().copied().collect::<BTreeSet<_>>()),
             idle_timeout: None,

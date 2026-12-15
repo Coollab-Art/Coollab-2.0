@@ -37,6 +37,60 @@ impl AuthoredId {
     }
 }
 
+/// Declares `$name`, an [`AuthoredId`] typed by what it identifies (a canvas UiNode, a scene
+/// placement), so two kinds cannot be mixed up: written, read and serialized as the
+/// [`AuthoredId`] it wraps, so typing an id changes no text a document stores.
+#[macro_export]
+macro_rules! authored_id_type {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(
+            Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize,
+            serde::Deserialize, schemars::JsonSchema,
+        )]
+        #[serde(transparent)]
+        pub struct $name(pub $crate::AuthoredId);
+
+        impl $name {
+            /// As [`AuthoredId::new`]($crate::AuthoredId::new).
+            pub fn new(site: u64, counter: u64) -> Self {
+                Self($crate::AuthoredId::new(site, counter))
+            }
+
+            /// As [`AuthoredId::derived`]($crate::AuthoredId::derived).
+            pub fn derived(self, key: &str) -> Self {
+                Self(self.0.derived(key))
+            }
+        }
+
+        impl From<$crate::AuthoredId> for $name {
+            fn from(id: $crate::AuthoredId) -> Self {
+                Self(id)
+            }
+        }
+
+        impl From<$name> for $crate::AuthoredId {
+            fn from(id: $name) -> Self {
+                id.0
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                self.0.fmt(formatter)
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = utils::Error;
+
+            fn from_str(text: &str) -> utils::Result<Self> {
+                text.parse().map(Self)
+            }
+        }
+    };
+}
+
 /// A UiNode placed through the UiNodes placing the scenes inlined into the one compiled, the
 /// outermost first: what tells apart two placements of one scene across recompiles - a call's
 /// site, a particle system's member (a rule, a population, a Table spawner or a renderer). A

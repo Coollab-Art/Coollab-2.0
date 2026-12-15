@@ -3,7 +3,7 @@
 //! wire ([`Owner::Wire`]). Compiling routes it through them ([`routed_through_bridges`]).
 
 use super::{Owner, UiConnection, UiGraph, UiNodeIndex, interface_of};
-use runtime::AuthoredId;
+use crate::ui_graph::NodeId;
 use scene_format::{SceneId, Scenes};
 use slots::{ArchetypePart, Bridge, Interface, PlugEnd, PlugInto, SlotId, SlotPath};
 use std::borrow::Cow;
@@ -13,7 +13,7 @@ use utils::{Result, ResultExt, internal_error};
 /// A wire plugging through a bridge, by its target: the input `input` of the UiNode `node`.
 #[derive(Clone, PartialEq, Debug)]
 pub struct BridgedWire {
-    pub node: AuthoredId,
+    pub node: NodeId,
     pub input: SlotId,
     pub bridge: Bridge,
 }
@@ -21,7 +21,7 @@ pub struct BridgedWire {
 /// The id of the UiNode placing `scene`, the `hop`-th scene of the bridge of the wire into the
 /// input `input` of `node`: derived, so two peers placing it make one UiNode. A wire keeps it
 /// whatever its source: it is keyed by its target, one wire per input.
-pub fn bridge_step_id(node: AuthoredId, input: &SlotId, hop: u8, scene: SceneId) -> AuthoredId {
+pub fn bridge_step_id(node: NodeId, input: &SlotId, hop: u8, scene: SceneId) -> NodeId {
     node.derived(&format!("{input}/bridge {hop}/{scene}"))
 }
 
@@ -47,7 +47,7 @@ pub(crate) fn routed_through_bridges<'a>(
     ui_graph: &'a UiGraph,
     scenes: &Scenes,
 ) -> Result<Cow<'a, UiGraph>> {
-    let mut hops: BTreeMap<(AuthoredId, &SlotId), BTreeMap<u8, UiNodeIndex>> = BTreeMap::new();
+    let mut hops: BTreeMap<(NodeId, &SlotId), BTreeMap<u8, UiNodeIndex>> = BTreeMap::new();
     for (at, node) in ui_graph.nodes.iter().enumerate() {
         if let Some(Owner::Wire {
             node: to,

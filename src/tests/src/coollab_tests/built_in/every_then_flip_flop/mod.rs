@@ -10,6 +10,7 @@ use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNodeIndex};
 use coollab_formats::{BuiltInSource, PlacedScene, UiNodeKind};
 use coollab_scenes::SceneCopySource;
+use runtime::AuthoredId;
 use runtime::ValueKey;
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{DurationValue, Value};
@@ -25,7 +26,7 @@ pub fn test() -> Result<Project> {
     let period = (
         ValueKey::AuthoredValue {
             scene: ROOT,
-            of: every.id,
+            of: AuthoredId::from(every.id),
             slot: SlotPath::of_slot(SlotId::new("period")?),
         },
         Value::Duration(DurationValue::from_seconds_f64(0.5)),

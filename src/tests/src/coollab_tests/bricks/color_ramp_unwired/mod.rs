@@ -8,6 +8,7 @@ use crate::coollab_tests::{Project, add_shipped_brick, image_output_node, ui_nod
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, UiNodeKind};
+use runtime::AuthoredId;
 use runtime::ValueKey;
 use runtime::{AuthoredTables, TableId};
 use scene_format::{SceneId, Scenes};
@@ -41,12 +42,16 @@ pub(super) fn red_to_blue_alone(
     });
     let extrapolation_key = ValueKey::AuthoredValue {
         scene: ROOT,
-        of: ramp.id,
+        of: AuthoredId::from(ramp.id),
         slot: SlotPath::of_slot(SlotId::new("extrapolation")?),
     };
     let mut tables = AuthoredTables::new();
     tables.set(
-        TableId::of_unwired_input(ROOT, ramp.id, &SlotPath::of_slot(SlotId::new("keys")?)),
+        TableId::of_unwired_input(
+            ROOT,
+            AuthoredId::from(ramp.id),
+            &SlotPath::of_slot(SlotId::new("keys")?),
+        ),
         AuthoredTable::of_declared(&named, &TableRows::read(&named, &keys)?)?.cells()?,
     );
     let mut scenes = Scenes::new();

@@ -2,7 +2,7 @@ use super::{
     CONVERSION, WIRE_NODE, WIRE_OUTPUT, WIRES, child_map_or_inserted, from_loro, parse_id,
     scene_child, write_fields,
 };
-use crate::document::{AuthoredId, SceneId};
+use crate::document::{NodeId, SceneId};
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, LoroDoc, LoroMap, ValueOrContainer};
 use serde::Deserialize;
@@ -15,7 +15,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 /// integer (signed) can't hold.
 #[derive(Deserialize)]
 pub(super) struct WireFields {
-    node: AuthoredId,
+    node: NodeId,
     output: String,
     conversion: Conversion,
 }
@@ -25,7 +25,7 @@ pub(super) struct WireFields {
 pub(in crate::document) fn add_wire(
     doc: &LoroDoc,
     scene: SceneId,
-    wire: Wire<AuthoredId>,
+    wire: Wire<NodeId>,
 ) -> Result<()> {
     let map = scene_child(doc, scene, WIRES)?
         .insert_container(&wire_key(wire.to), LoroMap::new())
@@ -38,11 +38,7 @@ pub(in crate::document) fn add_wire(
 
 /// The wire into `wire.to` comes from `wire.from` from now on: its source
 /// changes in place, so a peer's change to its conversion meanwhile holds.
-pub(in crate::document) fn rewire(
-    doc: &LoroDoc,
-    scene: SceneId,
-    wire: Wire<AuthoredId>,
-) -> Result<()> {
+pub(in crate::document) fn rewire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> Result<()> {
     write_wire_source(&wire_map(doc, scene, wire.to)?, wire.from)
 }
 
@@ -52,7 +48,7 @@ pub(in crate::document) fn rewire(
 pub(in crate::document) fn set_wire_conversion(
     doc: &LoroDoc,
     scene: SceneId,
-    to: InPin<AuthoredId>,
+    to: InPin<NodeId>,
     conversion: Option<&Conversion>,
 ) -> Result<()> {
     let map = child_map_or_inserted(&wire_map(doc, scene, to)?, CONVERSION)?;
@@ -73,7 +69,7 @@ pub(in crate::document) fn set_wire_conversion(
 }
 
 /// The map of the wire into `to`.
-fn wire_map(doc: &LoroDoc, scene: SceneId, to: InPin<AuthoredId>) -> Result<LoroMap> {
+fn wire_map(doc: &LoroDoc, scene: SceneId, to: InPin<NodeId>) -> Result<LoroMap> {
     let key = wire_key(to);
     match scene_child(doc, scene, WIRES)?.get(&key) {
         Some(ValueOrContainer::Container(Container::Map(map))) => Ok(map),
@@ -82,7 +78,7 @@ fn wire_map(doc: &LoroDoc, scene: SceneId, to: InPin<AuthoredId>) -> Result<Loro
     }
 }
 
-fn write_wire_source(map: &LoroMap, from: OutPin<AuthoredId>) -> Result<()> {
+fn write_wire_source(map: &LoroMap, from: OutPin<NodeId>) -> Result<()> {
     map.insert(WIRE_NODE, from.node.to_string())
         .and_then(|()| map.insert(WIRE_OUTPUT, from.output.0.to_string()))
         .internal_context("could not write where a wire comes from")
@@ -91,7 +87,7 @@ fn write_wire_source(map: &LoroMap, from: OutPin<AuthoredId>) -> Result<()> {
 pub(in crate::document) fn remove_wire(
     doc: &LoroDoc,
     scene: SceneId,
-    wire: Wire<AuthoredId>,
+    wire: Wire<NodeId>,
 ) -> Result<()> {
     scene_child(doc, scene, WIRES)?
         .delete(&wire_key(wire.to))
@@ -103,8 +99,8 @@ pub(in crate::document) fn remove_wire(
 pub(in crate::document) fn wire_read(
     doc: &LoroDoc,
     scene: SceneId,
-    to: InPin<AuthoredId>,
-) -> Result<Option<(Wire<AuthoredId>, Option<Conversion>)>> {
+    to: InPin<NodeId>,
+) -> Result<Option<(Wire<NodeId>, Option<Conversion>)>> {
     let key = wire_key(to);
     let fields = match scene_child(doc, scene, WIRES)?.get(&key) {
         Some(ValueOrContainer::Container(Container::Map(map))) => from_loro(map.get_deep_value())?,
@@ -115,7 +111,7 @@ pub(in crate::document) fn wire_read(
 }
 
 /// The input a wire key names: what replaces or removes the wire into it.
-pub(in crate::document) fn wire_key_input(key: &str) -> Result<InPin<AuthoredId>> {
+pub(in crate::document) fn wire_key_input(key: &str) -> Result<InPin<NodeId>> {
     let (to_node, input) = key
         .split_once('/')
         .internal_context("a wire in the document is not keyed by its input")?;
@@ -130,7 +126,7 @@ pub(in crate::document) fn wire_key_input(key: &str) -> Result<InPin<AuthoredId>
 pub(super) fn parse_wire(
     key: &str,
     fields: WireFields,
-) -> Result<(Wire<AuthoredId>, Option<Conversion>)> {
+) -> Result<(Wire<NodeId>, Option<Conversion>)> {
     let wire = Wire {
         from: OutPin {
             node: fields.node,
@@ -142,7 +138,7 @@ pub(super) fn parse_wire(
     Ok((wire, conversion))
 }
 
-fn wire_key(to: InPin<AuthoredId>) -> String {
+fn wire_key(to: InPin<NodeId>) -> String {
     format!("{}/{}", to.node, to.input.0)
 }
 
@@ -170,11 +166,11 @@ mod tests {
         .unwrap();
         let wire = Wire {
             from: OutPin {
-                node: "1:1".parse::<AuthoredId>().unwrap(),
+                node: "1:1".parse::<NodeId>().unwrap(),
                 output: OutputId(0),
             },
             to: InPin {
-                node: "1:2".parse::<AuthoredId>().unwrap(),
+                node: "1:2".parse::<NodeId>().unwrap(),
                 input: InputId(0),
             },
         };

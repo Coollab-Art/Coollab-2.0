@@ -4,6 +4,7 @@ use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirConstant, HirParameterDyn};
 use compiler::pin::InputPinGroup;
 use compiler::table::HirLoadCsv;
+use runtime::AuthoredId;
 use runtime::operations::prelude::DataType;
 use runtime::operations::prelude::{DataFunction, OpIndex, Operand, Operation};
 use runtime::operations::{OpCall, OpConvert};
@@ -341,7 +342,7 @@ fn a_missing_gone_or_misfit_pick_is_an_error_on_its_ui_node() {
         assert_eq!(error.kind(), utils::ErrorKind::User, "{picked:?}");
         assert_eq!(
             error.find::<AuthoredId>(),
-            Some(&previewed.graph.nodes[1].id),
+            Some(&previewed.graph.nodes[1].id.into()),
             "{picked:?}"
         );
     }
@@ -1054,7 +1055,7 @@ mod graph_scenes {
         let error = build_scene_graph(&graph, &number_scenes(), &interface, &BoundSlots::default())
             .unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
-        assert_eq!(error.find::<AuthoredId>(), Some(&graph.nodes[1].id));
+        assert_eq!(error.find::<AuthoredId>(), Some(&graph.nodes[1].id.into()));
     }
 
     const PNG_ID: SceneId = SceneId::from_raw(34);
@@ -1301,7 +1302,7 @@ mod graph_scenes {
             key,
             ValueKey::AuthoredValue {
                 scene: GRAPH_ID,
-                of: previewed.graph.nodes[0].id,
+                of: previewed.graph.nodes[0].id.into(),
                 slot: SlotPath::of_slot(crate::value_input_id()),
             }
         );

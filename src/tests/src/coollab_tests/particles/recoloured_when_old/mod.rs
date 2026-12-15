@@ -12,13 +12,15 @@ use compiler::particles::ParticleShape;
 use compiler::particles::{Dimension, ParticleFilter};
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::shipped_modules;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
     RuleCall, RuleId, UiNodeKind,
 };
 use glam::DVec2;
-use runtime::{AuthoredId, ValueKey};
+use runtime::AuthoredId;
+use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
@@ -49,9 +51,9 @@ pub fn test() -> Result<Project> {
     );
     let blue = Value::Color(ColorValue::new(0.1, 0.3, 1.0, 1.0));
     let values = vec![
-        (pin_key(AuthoredId::new(0, 1), "origin")?, vector(0.0, -0.8)),
-        (pin_key(AuthoredId::new(0, 3), "start")?, blue.clone()),
-        (pin_key(AuthoredId::new(0, 3), "end")?, blue),
+        (pin_key(NodeId::new(0, 1), "origin")?, vector(0.0, -0.8)),
+        (pin_key(NodeId::new(0, 3), "start")?, blue.clone()),
+        (pin_key(NodeId::new(0, 3), "end")?, blue),
     ];
     Ok(Project {
         graph: root()?,
@@ -139,10 +141,10 @@ fn beside_the_test(file: &str) -> PathBuf {
 
 /// What the value set on the pin `input` of the UiNode `node` of the particle scene, left
 /// unwired, is kept under.
-fn pin_key(node: AuthoredId, input: &str) -> Result<ValueKey> {
+fn pin_key(node: NodeId, input: &str) -> Result<ValueKey> {
     Ok(ValueKey::AuthoredValue {
         scene: PARTICLES,
-        of: node,
+        of: AuthoredId::from(node),
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }
@@ -156,5 +158,5 @@ fn rule(entry: RuleId) -> UiNodeKind {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(AuthoredId::new(0, counter), label, kind)
+    UiNode::new(NodeId::new(0, counter), label, kind)
 }

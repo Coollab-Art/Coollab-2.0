@@ -13,13 +13,15 @@ use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::shipped_modules;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
     RuleCall, RuleId, UiNodeKind,
 };
 use glam::DVec2;
-use runtime::{AuthoredId, ValueKey};
+use runtime::AuthoredId;
+use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
@@ -176,5 +178,5 @@ fn rule(entry: RuleId) -> UiNodeKind {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(AuthoredId::new(0, counter), label, kind)
+    UiNode::new(NodeId::new(0, counter), label, kind)
 }

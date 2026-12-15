@@ -2,7 +2,7 @@
 //! history: always on, its cost being within noise (`233-Op Profiler.md`,
 //! `237-Node Costs.md`).
 
-use crate::document::{Document, AuthoredId};
+use crate::document::{Document, NodeId};
 use runtime::{
     FramesInFlight, OpProfiler, OpSample, OpStatistics, PullGpuTime, PullKind, PullOutcome,
     PullProfile, Runtime,
@@ -21,7 +21,7 @@ pub struct PreviewProfile {
     /// Each UiNode's time in each of the last frames counted, the latest last:
     /// `None` in a frame it did not run in. A UiNode can run in no time at all
     /// - its code composed into another's pass - and still runs.
-    recent_node_times: HashMap<AuthoredId, VecDeque<Option<Duration>>>,
+    recent_node_times: HashMap<NodeId, VecDeque<Option<Duration>>>,
     /// The latest step and render pulls seen, by their index: what tells a
     /// frame's pulls from the earlier ones.
     last_seen: (Option<u64>, Option<u64>),
@@ -56,7 +56,7 @@ pub struct LastFrame<'a> {
     pub rows: Vec<OpRow<'a>>,
     /// The UiNodes whose calls it reused, which decided nothing: their ops
     /// have no row.
-    pub reused_nodes: Vec<(AuthoredId, String)>,
+    pub reused_nodes: Vec<(NodeId, String)>,
 }
 
 /// One op of the preview's last frame, with its recent times.
@@ -64,7 +64,7 @@ pub struct OpRow<'a> {
     pub pull: PullKind,
     pub sample: &'a OpSample,
     /// The UiNode it serves, and that UiNode's name.
-    pub node: Option<(AuthoredId, String)>,
+    pub node: Option<(NodeId, String)>,
     pub cpu: Option<OpStatistics>,
     pub gpu: Option<OpStatistics>,
 }
@@ -142,8 +142,8 @@ impl PreviewProfile {
 
     /// The few UiNodes of `document` that cost the preview the most
     /// (`costliest`), the costliest first, with their names and times.
-    pub fn costliest_nodes(&self, document: &Document) -> Vec<(AuthoredId, String, DurationSummary)> {
-        let timings: Vec<(AuthoredId, DurationSummary)> = self
+    pub fn costliest_nodes(&self, document: &Document) -> Vec<(NodeId, String, DurationSummary)> {
+        let timings: Vec<(NodeId, DurationSummary)> = self
             .recent_node_times
             .keys()
             .filter_map(|node| Some((*node, self.node_timing(*node)?)))
@@ -156,7 +156,7 @@ impl PreviewProfile {
     }
 
     /// Over the last frames counted, zero in those it did not run in.
-    pub fn node_timing(&self, node: AuthoredId) -> Option<DurationSummary> {
+    pub fn node_timing(&self, node: NodeId) -> Option<DurationSummary> {
         DurationSummary::of(
             self.recent_node_times
                 .get(&node)?
@@ -239,15 +239,17 @@ impl PreviewProfile {
                     sample,
                     node: sample
                         .call_site
+                        .map(NodeId::from)
                         .and_then(|node| Some((node, names.get(&node)?.clone()))),
                     cpu: self.profiler.cpu_statistics(&sample.id),
                     gpu: self.profiler.gpu_statistics(&sample.id),
                 })
             })
             .collect();
-        let reused: BTreeSet<AuthoredId> = pulls
+        let reused: BTreeSet<NodeId> = pulls
             .iter()
             .flat_map(|pull_profile| pull_profile.reused_calls.iter().flatten().copied())
+            .map(NodeId::from)
             .collect();
         let reused_nodes = reused
             .into_iter()
@@ -294,7 +296,7 @@ impl PreviewProfile {
     /// of the kept frames is forgotten. Never on its times being zero: a
     /// UiNode composed into another's pass takes none of its own, and would
     /// be forgotten and found again every frame, its badge flashing.
-    fn count_frame(&mut self, mut frame: HashMap<AuthoredId, Duration>) {
+    fn count_frame(&mut self, mut frame: HashMap<NodeId, Duration>) {
         for (node, times) in &mut self.recent_node_times {
             times.push_back(frame.remove(node));
             if times.len() > KEPT_FRAMES {
@@ -340,7 +342,7 @@ fn costliest<T: Copy>(timings: &[(T, DurationSummary)]) -> Vec<(T, DurationSumma
 }
 
 /// The name of each UiNode of `document`.
-fn node_names(document: &Document) -> HashMap<AuthoredId, String> {
+fn node_names(document: &Document) -> HashMap<NodeId, String> {
     document
         .nodes()
         .map(|(id, node)| (id, node.payload.name(document.entries())))
@@ -351,8 +353,8 @@ fn node_names(document: &Document) -> HashMap<AuthoredId, String> {
 fn node_times<'a>(
     pulls: impl Iterator<Item = &'a PullProfile>,
     timed: bool,
-) -> HashMap<AuthoredId, Duration> {
-    let mut times: HashMap<AuthoredId, Duration> = HashMap::new();
+) -> HashMap<NodeId, Duration> {
+    let mut times: HashMap<NodeId, Duration> = HashMap::new();
     for pull in pulls {
         for (node, cost) in pull.cost_by_node() {
             let time = if timed {
@@ -360,7 +362,7 @@ fn node_times<'a>(
             } else {
                 cost.cpu_time
             };
-            *times.entry(node).or_default() += time;
+            *times.entry(NodeId::from(node)).or_default() += time;
         }
     }
     times
@@ -445,7 +447,7 @@ mod tests {
 
     #[test]
     fn a_node_running_in_no_time_keeps_its_timing_every_frame() {
-        let node = AuthoredId::new(1, 0);
+        let node = NodeId::new(1, 0);
         let mut profile = PreviewProfile::default();
         for _ in 0..3 {
             profile.count_frame(HashMap::from([(node, Duration::ZERO)]));
@@ -455,7 +457,7 @@ mod tests {
 
     #[test]
     fn a_node_is_forgotten_once_it_ran_in_none_of_the_kept_frames() {
-        let node = AuthoredId::new(1, 0);
+        let node = NodeId::new(1, 0);
         let mut profile = PreviewProfile::default();
         profile.count_frame(HashMap::from([(node, Duration::from_millis(1))]));
         for _ in 0..KEPT_FRAMES - 1 {

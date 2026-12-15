@@ -3,7 +3,7 @@
 
 use super::add_intrinsic;
 use crate::command::commands::graph::{SetExpression, SetSlotValue};
-use crate::document::AuthoredId;
+use crate::document::NodeId;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use slots::prelude::{NumberValue, Value};
@@ -37,7 +37,7 @@ fn its_inputs_follow_its_code_keeping_the_values_of_those_it_still_reads() {
     assert_eq!(kept, [("a".to_owned(), &Value::Number(NumberValue(0.25)))]);
 }
 
-fn input_names(editor: &TestEditor, node: AuthoredId) -> Vec<String> {
+fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
     (editor
         .document()
         .node(node)
@@ -49,7 +49,7 @@ fn input_names(editor: &TestEditor, node: AuthoredId) -> Vec<String> {
     .collect()
 }
 
-fn set_number(editor: &mut TestEditor, node: AuthoredId, input: &str, number: f64) {
+fn set_number(editor: &mut TestEditor, node: NodeId, input: &str, number: f64) {
     editor
         .run_command(SetSlotValue {
             node,

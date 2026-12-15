@@ -1,5 +1,6 @@
 use super::place::SceneLowering;
 use super::{UiNode, UiNodeIndex, interface_of};
+use crate::ui_graph::NodeId;
 use compiler::hir_graph::HirGraph;
 use compiler::image::flat_color_image;
 use compiler::ir::{HirBundle, HirBundleMember};
@@ -10,7 +11,7 @@ use compiler::{
     convert, plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_stored_reads,
 };
 use runtime::operations::prelude::{DataType, DtyColorImage};
-use runtime::{AuthoredId, TableCellsSource, TableId, ValueKey};
+use runtime::{TableCellsSource, TableId, ValueKey};
 use scene_format::SceneId;
 use slots::prelude::ColorValue;
 use slots::{
@@ -77,7 +78,7 @@ fn plug_unwired_values(
         };
         let key = ValueKey::AuthoredValue {
             scene: wiring.scene,
-            of: wiring.node,
+            of: wiring.node.into(),
             slot,
         };
         Ok((key, set_here))
@@ -121,7 +122,7 @@ fn plug_unwired_tables(
         let slot = path(SlotId::new(pin.name())?);
         // The rows its owner's default sets are the ones the table it holds starts at.
         let source = TableCellsSource::Stored {
-            table: TableId::of_unwired_input(wiring.scene, wiring.node, &slot),
+            table: TableId::of_unwired_input(wiring.scene, wiring.node.into(), &slot),
         };
         let mut read = named_table_read(source, &named)?;
         read.label = Some(pin.label().to_owned());
@@ -313,7 +314,7 @@ pub(super) struct NodeWires<'a> {
     /// The authored scene and the UiNode keying what its inputs left unwired read: an entry of
     /// the value store, or for a Table, the table the UiNode holds of it.
     scene: SceneId,
-    node: AuthoredId,
+    node: NodeId,
     /// What those start at, by input, in place of their scene's defaults
     /// ([`UiNode::values_set_by_owner`]).
     values_set_by_owner: &'a BTreeMap<SlotId, serde_json::Value>,

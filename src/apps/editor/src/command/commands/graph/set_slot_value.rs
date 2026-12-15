@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::{AuthoredId, Edit, input_id};
+use crate::document::{Edit, NodeId, input_id};
 use runtime::operations::prelude::DataType;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -23,7 +23,7 @@ use utils::{OptionExt, Result, ResultExt};
 /// `EndEntry` with the same key closes.
 #[derive(Deserialize, JsonSchema)]
 pub struct SetSlotValue {
-    pub node: AuthoredId,
+    pub node: NodeId,
     /// The input's id, as its scene declares it: `own_value` for a Value
     /// UiNode's value or an Input UiNode's default.
     pub slot: SlotId,
@@ -91,7 +91,7 @@ impl StaticRisk for SetSlotValue {
 /// [`SetSlotValue`]'s availability, which a controller driving it shares.
 pub(crate) fn slot_value_availability(
     ctx: &CommandContext,
-    node: AuthoredId,
+    node: NodeId,
     slot: &SlotId,
     value: Option<&Value>,
 ) -> Availability {

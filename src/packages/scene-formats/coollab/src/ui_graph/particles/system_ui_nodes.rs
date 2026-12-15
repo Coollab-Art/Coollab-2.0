@@ -3,6 +3,7 @@ use super::role::{ParticleRole, draws_particles};
 use super::{ParticleSceneParts, include_renderers_id};
 use crate::graph_scene::wired_type;
 use crate::particle_scene::{ParticleScene, RuleReflection, reflected_in_scene_of};
+use crate::ui_graph::NodeId;
 use crate::ui_graph::{Owner, UiGraph, UiNode, UiNodeIndex, at_node};
 use crate::{RuleId, TableUse};
 use compiler::particles::{
@@ -10,7 +11,8 @@ use compiler::particles::{
     ParticlePopulation, ParticleRule, ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
     ReflectedRule, RuleDeclaration, drive_toggle_id, highest_min_rate, toggle_is_off,
 };
-use runtime::{AuthoredId, UiNodePath};
+use runtime::AuthoredId;
+use runtime::UiNodePath;
 use scene_format::SceneId;
 use slots::prelude::FrequencyValue;
 use slots::{ElementRole, InputSlot, Interface, SlotId, Table, ValueType};
@@ -226,8 +228,8 @@ impl<'a> ParticleSystemUiNodes<'a> {
     fn collect(&mut self, parts: ParticleSceneParts<'a>, hosts: &[SceneId], path: &[AuthoredId]) {
         // Each member's filter, by its index, and each pack's, by its index and that of its
         // first member, as their UiNodes author them.
-        let mut authored: Vec<(usize, ParticleFilter<AuthoredId>)> = Vec::new();
-        let mut packs: Vec<(usize, usize, ParticleFilter<AuthoredId>)> = Vec::new();
+        let mut authored: Vec<(usize, ParticleFilter<NodeId>)> = Vec::new();
+        let mut packs: Vec<(usize, usize, ParticleFilter<NodeId>)> = Vec::new();
         for (index, node) in parts.ui_graph.nodes.iter().enumerate() {
             // Left out, kept with its wiring, whatever it is. The renderer the scene owns draws
             // only when no other does, which the lowering decides.
@@ -235,7 +237,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
                 continue;
             }
             let index = UiNodeIndex(index);
-            let id = UiNodePath::inside(path, node.id);
+            let id = UiNodePath::inside(path, node.id.into());
             let role = parts.role_of(&node.kind);
             // The editor clears a filter its UiNode does not take, a rule become a spawner's.
             if !role.may_hold_a_filter() && !node.filter.lets_every_particle_pass() {
@@ -375,7 +377,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
         };
         let (first_member, first_pack, first_error) =
             (self.members.len(), self.packs.len(), self.errors.len());
-        let id = UiNodePath::inside(path, node.id);
+        let id = UiNodePath::inside(path, node.id.into());
         let pack_path = id.ui_nodes();
         self.packs.push(Pack {
             host: parts,
@@ -444,18 +446,18 @@ impl<'a> ParticleSystemUiNodes<'a> {
     fn read_authored_filters(
         &mut self,
         path: &[AuthoredId],
-        authored: Vec<(usize, ParticleFilter<AuthoredId>)>,
-        packs: Vec<(usize, usize, ParticleFilter<AuthoredId>)>,
+        authored: Vec<(usize, ParticleFilter<NodeId>)>,
+        packs: Vec<(usize, usize, ParticleFilter<NodeId>)>,
     ) {
-        let read = |packs_of_scene: &[Pack], filter: &ParticleFilter<AuthoredId>| {
+        let read = |packs_of_scene: &[Pack], filter: &ParticleFilter<NodeId>| {
             let sources = (filter.sources.iter())
                 .flat_map(|source| {
                     let pack = (packs_of_scene.iter())
-                        .find(|pack| pack.id.enclosing() == path && pack.id.own() == *source);
+                        .find(|pack| pack.id.enclosing() == path && pack.id.own() == source.0);
                     match pack {
                         // A pack of no source keeps its own id, which no particle's source is.
                         Some(pack) if !pack.sources.is_empty() => pack.sources.clone(),
-                        Some(_) | None => vec![UiNodePath::inside(path, *source)],
+                        Some(_) | None => vec![UiNodePath::inside(path, source.0)],
                     }
                 })
                 .collect();
@@ -636,8 +638,8 @@ impl<'a> ParticleSystemUiNodes<'a> {
     /// `conflict`, read at the UiNodes of the scene compiled ([`UiNodePath::outermost`]),
     /// each named once: a pack as one rule. `None` for a conflict within one pack, its own
     /// scene's to resolve.
-    pub fn conflict_as_ui_nodes(&self, conflict: &Conflict) -> Option<Conflict<AuthoredId>> {
-        match conflict.map_ids(UiNodePath::outermost) {
+    pub fn conflict_as_ui_nodes(&self, conflict: &Conflict) -> Option<Conflict<NodeId>> {
+        match conflict.map_ids(|path| NodeId::from(path.outermost())) {
             Conflict::TwoPopulations(populations) => {
                 let owners = first_per_key(populations, |owner| *owner);
                 (owners.len() > 1).then_some(Conflict::TwoPopulations(owners))
@@ -695,7 +697,7 @@ fn at_ui_node_in<'n>(
 ) -> impl Fn(Error) -> Error + 'n {
     let own = parts.ui_graph.nodes.get(index.0);
     let outermost =
-        (path.first()).and_then(|pack| compiled.nodes.iter().find(|node| node.id == *pack));
+        (path.first()).and_then(|pack| compiled.nodes.iter().find(|node| node.id.0 == *pack));
     move |error| {
         [own, outermost]
             .into_iter()

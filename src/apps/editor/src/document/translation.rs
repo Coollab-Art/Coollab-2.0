@@ -1,7 +1,7 @@
 //! What compilation reads of the document: an authored scene, in the form
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
-use super::{Document, AuthoredId, SceneId, UiNode, UiNodeKind};
+use super::{Document, NodeId, SceneId, UiNode, UiNodeKind};
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
 use egui_noodle::Node;
@@ -33,13 +33,13 @@ impl Document {
         let graph = source.graph();
         // UiNode ids are sparse; `UiGraph` wants dense indices. `ids[index]` is
         // the UiNode at `UiNodeIndex(index)`, whatever order `nodes()` yields.
-        let ids: Vec<AuthoredId> = graph.nodes().map(|(id, _)| id).collect();
-        let indices: BTreeMap<AuthoredId, UiNodeIndex> = ids
+        let ids: Vec<NodeId> = graph.nodes().map(|(id, _)| id).collect();
+        let indices: BTreeMap<NodeId, UiNodeIndex> = ids
             .iter()
             .enumerate()
             .map(|(index, id)| (*id, UiNodeIndex(index)))
             .collect();
-        let index_of = |id: AuthoredId| {
+        let index_of = |id: NodeId| {
             indices
                 .get(&id)
                 .copied()
@@ -84,7 +84,7 @@ impl Document {
     /// scene's resolution scale: what it shows is what the scene computes of it. Owned by none,
     /// even the function placed into an input: its owner, left out, would place it, so a UiNode
     /// read from it would find it built by nobody.
-    pub fn ui_graph_of_node_alone(&self, scene: SceneId, node: AuthoredId) -> Result<UiGraph> {
+    pub fn ui_graph_of_node_alone(&self, scene: SceneId, node: NodeId) -> Result<UiGraph> {
         #[cfg(any(test, feature = "test-support"))]
         (self.ui_graphs_built).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let source = (self.scene(scene).and_then(|scene| scene.graph_source()))
@@ -103,7 +103,7 @@ impl Document {
 }
 
 /// The UiNode `id` as `coollab-formats` compiles it.
-fn ui_node(id: AuthoredId, node: &Node<UiNode>) -> ui_graph::UiNode {
+fn ui_node(id: NodeId, node: &Node<UiNode>) -> ui_graph::UiNode {
     ui_graph::UiNode {
         instance_label: node.payload.instance_label().to_owned(),
         id,

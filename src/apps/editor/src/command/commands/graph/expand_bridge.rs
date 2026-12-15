@@ -6,7 +6,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, Edit, input_id, output_id};
+use crate::document::{Edit, NodeId, input_id, output_id};
 use coollab_formats::ui_graph::bridge_step_pins;
 use egui::Vec2;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -23,7 +23,7 @@ use utils::{OptionExt, Result};
 pub struct ExpandBridge {
     /// The input the wire goes into.
     #[schemars(with = "schema::InPin")]
-    pub to: InPin<AuthoredId>,
+    pub to: InPin<NodeId>,
 }
 
 /// How far apart the expanded UiNodes land, leftwards from the UiNode the wire goes into. The
@@ -126,7 +126,7 @@ impl Command for ExpandBridge {
 
 /// A UiNode the wire goes through, as it is expanded.
 struct ExpandedStep {
-    node: AuthoredId,
+    node: NodeId,
     input: SlotId,
     output: SlotId,
     interface: Arc<Interface>,

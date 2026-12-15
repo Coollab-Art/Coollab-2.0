@@ -5,7 +5,7 @@
 //! history ([`Document::converge_owned_nodes_and_tables`]).
 
 use super::scene::GraphSource;
-use super::{AuthoredId, Document, Edit, PlacedScene, UiNodeKind, input_id, output_id};
+use super::{Document, Edit, NodeId, PlacedScene, UiNodeKind, input_id, output_id};
 use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{
@@ -24,7 +24,7 @@ use utils::{Error, OptionExt, Result, internal_error};
 /// An input of a UiNode taking a function ([`Document::function_inputs`]): what a scene picked
 /// for it, or wired into it, must fit.
 pub struct FunctionInput<'a> {
-    pub node: AuthoredId,
+    pub node: NodeId,
     pub slot: &'a InputSlot,
     pub takes: TakesAFunction<'a>,
 }
@@ -50,7 +50,7 @@ impl FunctionInput<'_> {
 
 impl Document {
     /// The UiNode `owner` owns for its input `input`.
-    pub fn owned_at(&self, owner: AuthoredId, input: &SlotId) -> Option<AuthoredId> {
+    pub fn owned_at(&self, owner: NodeId, input: &SlotId) -> Option<NodeId> {
         let source = self.graph_source_of(owner)?;
         let owned = *source.owned_by.get(&owner)?.iter().find(|owned| {
             (source.graph.node(**owned))
@@ -62,7 +62,7 @@ impl Document {
 
     /// The UiNodes the wire into `to` goes through, owned by it, in order
     /// (`ui_graph::Owner::Wire`).
-    pub fn bridge_nodes(&self, to: InPin<AuthoredId>) -> Vec<AuthoredId> {
+    pub fn bridge_nodes(&self, to: InPin<NodeId>) -> Vec<NodeId> {
         let Some(source) = self.graph_source_of(to.node) else {
             return Vec::new();
         };
@@ -72,13 +72,12 @@ impl Document {
         else {
             return Vec::new();
         };
-        let mut steps: Vec<(u8, AuthoredId)> =
-            (source.owned_by.get(&to.node).into_iter().flatten())
-                .filter_map(|owned| match source.graph.node(*owned)?.payload.owner()? {
-                    Owner::Wire { input, hop, .. } if *input == slot => Some((*hop, *owned)),
-                    Owner::Wire { .. } | Owner::Input { .. } | Owner::Scene => None,
-                })
-                .collect();
+        let mut steps: Vec<(u8, NodeId)> = (source.owned_by.get(&to.node).into_iter().flatten())
+            .filter_map(|owned| match source.graph.node(*owned)?.payload.owner()? {
+                Owner::Wire { input, hop, .. } if *input == slot => Some((*hop, *owned)),
+                Owner::Wire { .. } | Owner::Input { .. } | Owner::Scene => None,
+            })
+            .collect();
         steps.sort();
         steps.into_iter().map(|(_, step)| step).collect()
     }
@@ -87,7 +86,7 @@ impl Document {
     /// what says which of its inputs place a function. A rule's own pins, reflected for its
     /// kernels, keep none of its Brick's carriers. `None` for an intrinsic UiNode, or one not
     /// ready.
-    pub fn entry_interface(&self, node: AuthoredId) -> Option<&Arc<Interface>> {
+    pub fn entry_interface(&self, node: NodeId) -> Option<&Arc<Interface>> {
         let entry = self.node(node)?.payload.kind().scene_or_rule_entry()?;
         self.compilable_scenes().interface(entry)
     }
@@ -96,7 +95,7 @@ impl Document {
     /// calling it on each row, then those of the entry it places placing a function
     /// while nothing is wired into them (`coollab_formats::places_a_function`), in place of their
     /// default - none of these while it is not ready.
-    pub fn function_inputs(&self, node: AuthoredId) -> Vec<FunctionInput<'_>> {
+    pub fn function_inputs(&self, node: NodeId) -> Vec<FunctionInput<'_>> {
         let Some(placed) = self.node(node) else {
             return Vec::new();
         };
@@ -127,13 +126,13 @@ impl Document {
     }
 
     /// The input `slot` of `node` taking a function ([`Self::function_inputs`]).
-    pub fn function_input(&self, node: AuthoredId, slot: &SlotId) -> Option<FunctionInput<'_>> {
+    pub fn function_input(&self, node: NodeId, slot: &SlotId) -> Option<FunctionInput<'_>> {
         (self.function_inputs(node).into_iter()).find(|input| input.id() == slot)
     }
 
     /// The UiNodes `owner` owns, and those they own in turn, outermost first. A cycle of owners
     /// is refused where an owner is set (`Edit::SetOwner`), so the walk ends.
-    pub fn owned_descendants(&self, owner: AuthoredId) -> Vec<AuthoredId> {
+    pub fn owned_descendants(&self, owner: NodeId) -> Vec<NodeId> {
         let Some(source) = self.graph_source_of(owner) else {
             return Vec::new();
         };
@@ -150,7 +149,7 @@ impl Document {
 
     /// `node` and the UiNodes nested in it in turn, as the functions of their inputs
     /// (`Owner::Input`): what removing it removes with it.
-    pub fn nested_in(&self, node: AuthoredId) -> BTreeSet<AuthoredId> {
+    pub fn nested_in(&self, node: NodeId) -> BTreeSet<NodeId> {
         let mut nested = BTreeSet::from([node]);
         let Some(source) = self.graph_source_of(node) else {
             return nested;
@@ -170,7 +169,7 @@ impl Document {
 
     /// The UiNode the canvas shows `node` inside: the owner of its owner, up to one no UiNode
     /// owns; `node` itself when none owns it, or its scene does (a renderer it places).
-    pub fn outermost_owner(&self, node: AuthoredId) -> AuthoredId {
+    pub fn outermost_owner(&self, node: NodeId) -> NodeId {
         let mut outermost = node;
         while let Some(owner) = (self.node(outermost))
             .and_then(|it| it.payload.owner())
@@ -182,13 +181,13 @@ impl Document {
     }
 
     /// Whether setting `owner` as the UiNode owning `owned` would make a cycle of owners.
-    pub(super) fn makes_a_cycle_of_owners(&self, owned: AuthoredId, owner: AuthoredId) -> bool {
+    pub(super) fn makes_a_cycle_of_owners(&self, owned: NodeId, owner: NodeId) -> bool {
         owner == owned || self.owned_descendants(owned).contains(&owner)
     }
 
     /// Why each UiNode's defaults cannot be placed, as the convergence found since the last
     /// call: each shown as a status on it. `None` when none ran since.
-    pub fn take_default_failures(&mut self) -> Option<BTreeMap<AuthoredId, Error>> {
+    pub fn take_default_failures(&mut self) -> Option<BTreeMap<NodeId, Error>> {
         self.default_failures.take()
     }
 
@@ -251,7 +250,7 @@ impl Document {
 
     /// The edits [`Self::converge_owned_nodes_and_tables`] applies, of every graph, and why the
     /// defaults of each UiNode it names cannot be placed.
-    fn edits_converging_owned_nodes(&self) -> Result<(Vec<Edit>, BTreeMap<AuthoredId, Error>)> {
+    fn edits_converging_owned_nodes(&self) -> Result<(Vec<Edit>, BTreeMap<NodeId, Error>)> {
         let mut edits = Vec::new();
         let mut failures = BTreeMap::new();
         let renderer = self.implicit_renderer_copy();
@@ -291,8 +290,8 @@ impl Document {
 /// nested in its owner, each other owned UiNode placed at its owner.
 fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<Vec<Edit>> {
     // One nested in another removed goes with it.
-    let removed: BTreeSet<AuthoredId> = plan.removed.iter().copied().collect();
-    let nested_in_removed = |mut node: AuthoredId| {
+    let removed: BTreeSet<NodeId> = plan.removed.iter().copied().collect();
+    let nested_in_removed = |mut node: NodeId| {
         while let Some(Owner::Input { node: owner, .. }) =
             source.graph.node(node).and_then(|it| it.payload.owner())
         {
@@ -359,7 +358,7 @@ impl OwnedNodesView for GraphSource {
             .collect()
     }
 
-    fn wired_into(&self, node: AuthoredId, input: &SlotId) -> Option<AuthoredId> {
+    fn wired_into(&self, node: NodeId, input: &SlotId) -> Option<NodeId> {
         let to = InPin {
             node,
             input: input_id(input.as_str()),
@@ -367,11 +366,11 @@ impl OwnedNodesView for GraphSource {
         self.wired_into.get(&to).copied()
     }
 
-    fn holds_table(&self, node: AuthoredId, slot: &SlotPath) -> bool {
+    fn holds_table(&self, node: NodeId, slot: &SlotPath) -> bool {
         (self.graph.node(node)).is_some_and(|node| node.payload.tables().contains_key(slot))
     }
 
-    fn is_function_argument(&self, node: AuthoredId, input: &SlotId) -> bool {
+    fn is_function_argument(&self, node: NodeId, input: &SlotId) -> bool {
         (self.graph.node(node)).is_some_and(|node| node.payload.is_function_argument(input))
     }
 

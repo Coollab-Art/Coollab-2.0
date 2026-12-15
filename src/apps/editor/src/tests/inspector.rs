@@ -5,7 +5,7 @@
 use super::place;
 use crate::command::commands::graph::{AddNode, SetEditingSpec, SetSlotValue};
 use crate::command::commands::{Placing, canvas};
-use crate::document::{AuthoredId, input_id};
+use crate::document::{NodeId, input_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::{TestEditor, primary_button};
 use coollab_formats::VALUE_INPUT;
@@ -19,7 +19,7 @@ use slots::{EditingSpec, POINTS_PER_CM, SlotId};
 
 /// A Value UiNode of the type `id` names in the nodes menu (`value.color`),
 /// placed and selected.
-fn place_value(editor: &mut TestEditor, id: &str) -> AuthoredId {
+fn place_value(editor: &mut TestEditor, id: &str) -> NodeId {
     let scene = editor.shown_scene();
     let node = editor.node(AddNode {
         placing: Placing::Intrinsic(id.to_owned()),
@@ -35,7 +35,7 @@ fn place_value(editor: &mut TestEditor, id: &str) -> AuthoredId {
 }
 
 /// What is set on `node`'s input `input`.
-fn set_on(editor: &TestEditor, node: AuthoredId, input: &str) -> Option<Value> {
+fn set_on(editor: &TestEditor, node: NodeId, input: &str) -> Option<Value> {
     editor
         .document()
         .node(node)?
@@ -135,7 +135,7 @@ fn frames(editor: &mut TestEditor, events: Vec<egui::Event>) -> Vec<egui::Viewpo
     commands
 }
 
-fn number_on(editor: &TestEditor, node: AuthoredId) -> f64 {
+fn number_on(editor: &TestEditor, node: NodeId) -> f64 {
     match set_on(editor, node, VALUE_INPUT) {
         Some(Value::Number(NumberValue(number))) => number,
         None => 0.0,

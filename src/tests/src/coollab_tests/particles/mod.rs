@@ -7,6 +7,7 @@ use crate::coollab_tests;
 use crate::coollab_tests::{Project, add_sprites, shipped_brick};
 use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{
     ImplicitRenderer, UiConnection, UiGraph, UiNode, UiNodeIndex, place_owned_defaults,
 };
@@ -15,7 +16,8 @@ use coollab_formats::{
     ParticleScenes, PlacedScene, TableUse, UiNodeKind, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::{AuthoredId, ValueKey};
+use runtime::AuthoredId;
+use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, PercentageValue, Value};
 use slots::{SlotId, SlotPath, SlotType};
@@ -75,7 +77,7 @@ impl TableParticles {
             values,
         } = self;
         let ui_node =
-            |counter, label: &str, kind| UiNode::new(AuthoredId::new(0, counter), label, kind);
+            |counter, label: &str, kind| UiNode::new(NodeId::new(0, counter), label, kind);
         let particles = UiGraph::new(
             PARTICLES,
             [
@@ -206,7 +208,7 @@ impl SoftDisk {
     /// Placed in the particle scene `scene` by UiNodes of the counters `counters`, softened by
     /// `hardness`.
     pub(super) fn new(scene: SceneId, counters: [u64; 2], hardness: f64) -> Result<Self> {
-        let [disk, soft_shape] = counters.map(|counter| AuthoredId::new(0, counter));
+        let [disk, soft_shape] = counters.map(|counter| NodeId::new(0, counter));
         let pin_key = |node, input: &str| -> Result<ValueKey> {
             Ok(ValueKey::AuthoredValue {
                 scene,
@@ -229,12 +231,18 @@ impl SoftDisk {
                 ),
             ],
             values: vec![
-                (pin_key(disk, "radius")?, Value::Length(LengthValue(1.0))),
                 (
-                    pin_key(soft_shape, "hardness")?,
+                    pin_key(AuthoredId::from(disk), "radius")?,
+                    Value::Length(LengthValue(1.0)),
+                ),
+                (
+                    pin_key(AuthoredId::from(soft_shape), "hardness")?,
                     Value::Percentage(PercentageValue(hardness)),
                 ),
-                (pin_key(soft_shape, "align")?, Value::Enum(inside)),
+                (
+                    pin_key(AuthoredId::from(soft_shape), "align")?,
+                    Value::Enum(inside),
+                ),
             ],
         })
     }

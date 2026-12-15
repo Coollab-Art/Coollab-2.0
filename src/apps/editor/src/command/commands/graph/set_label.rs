@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, UiNodeKind};
+use crate::document::{NodeId, UiNodeKind};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{Result, internal_error};
@@ -14,7 +14,7 @@ use utils::{Result, internal_error};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetLabel {
-    pub node: AuthoredId,
+    pub node: NodeId,
     pub label: String,
 }
 

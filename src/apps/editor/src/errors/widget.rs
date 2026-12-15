@@ -3,7 +3,7 @@
 
 use super::{Location, Report};
 use crate::command::{CommandQueue, commands};
-use crate::document::AuthoredId;
+use crate::document::NodeId;
 use egui::{Color32, RichText, Ui};
 use utils::{Error, ErrorKind};
 
@@ -132,13 +132,13 @@ const HIGHLIGHTED_NODES: &str = "error_highlighted_nodes";
 
 /// The pointer is on an error that points at `nodes`: the canvas outlines
 /// them.
-pub fn highlight_nodes(ctx: &egui::Context, nodes: &[AuthoredId]) {
+pub fn highlight_nodes(ctx: &egui::Context, nodes: &[NodeId]) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::unique(HIGHLIGHTED_NODES), nodes.to_vec()));
 }
 
 /// The UiNodes to outline, if the pointer was on an error pointing at some
 /// since the last call, which clears them.
-pub fn take_highlighted_nodes(ctx: &egui::Context) -> Vec<AuthoredId> {
-    ctx.data_mut(|data| data.remove_temp::<Vec<AuthoredId>>(egui::Id::unique(HIGHLIGHTED_NODES)))
+pub fn take_highlighted_nodes(ctx: &egui::Context) -> Vec<NodeId> {
+    ctx.data_mut(|data| data.remove_temp::<Vec<NodeId>>(egui::Id::unique(HIGHLIGHTED_NODES)))
         .unwrap_or_default()
 }

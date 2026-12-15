@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, Document};
+use crate::document::{Document, NodeId};
 use coollab_formats::ui_graph::{Owner, owned_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -15,7 +15,7 @@ use utils::{OptionExt, Result, user_error};
 #[derive(Deserialize, JsonSchema, Clone, Hash)]
 #[serde(deny_unknown_fields)]
 pub struct CollapseIntoInput {
-    pub node: AuthoredId,
+    pub node: NodeId,
 }
 
 impl Command for CollapseIntoInput {
@@ -56,7 +56,7 @@ impl StaticRisk for CollapseIntoInput {
 
 /// The input the UiNode `id` would be owned by, collapsed: the one input it is wired into, which
 /// takes or places a function. A user error saying why it can't be collapsed otherwise.
-fn collapsed_into(document: &Document, id: AuthoredId) -> Result<Owner> {
+fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
     let node = document
         .node(id)
         .with_internal_context(|| format!("node {id} is gone"))?;

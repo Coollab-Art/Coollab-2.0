@@ -13,8 +13,8 @@ use super::{
     bridge_step_pins, rendered_table_input,
 };
 use crate::default_function::places_a_function;
+use crate::ui_graph::NodeId;
 use crate::{PlacedAs, PlacedScene, UiNodeKind};
-use runtime::AuthoredId;
 use scene_format::{Scene, SceneId, Scenes};
 use slots::{
     DefaultFunction, Dimension, InputSlot, Interface, LibraryEntryId, PassableScene, SlotId,
@@ -30,14 +30,14 @@ pub trait OwnedNodesView {
     fn ui_nodes(&self) -> Vec<UiNodeView<'_>>;
 
     /// The UiNode wired into the input `input` of `node`, hidden wires included.
-    fn wired_into(&self, node: AuthoredId, input: &SlotId) -> Option<AuthoredId>;
+    fn wired_into(&self, node: NodeId, input: &SlotId) -> Option<NodeId>;
 
     /// Whether `node` holds a table for its input `slot`.
-    fn holds_table(&self, node: AuthoredId, slot: &SlotPath) -> bool;
+    fn holds_table(&self, node: NodeId, slot: &SlotPath) -> bool;
 
     /// Whether the input `input` of `node` is an argument of the function every wire out of it
     /// passes it as: what reads it passes that input, so nothing is placed into it.
-    fn is_function_argument(&self, node: AuthoredId, input: &SlotId) -> bool;
+    fn is_function_argument(&self, node: NodeId, input: &SlotId) -> bool;
 
     /// Its wires plugging through a bridge, the scenes in `scenes`.
     fn bridged_wires(&self, scenes: &Scenes) -> Vec<BridgedWire>;
@@ -45,7 +45,7 @@ pub trait OwnedNodesView {
 
 /// What [`plan_owned_nodes`] reads of a UiNode.
 pub struct UiNodeView<'a> {
-    pub id: AuthoredId,
+    pub id: NodeId,
     pub kind: &'a UiNodeKind,
     pub owner: Option<&'a Owner>,
     pub enabled: bool,
@@ -65,14 +65,14 @@ pub struct ImplicitRenderer {
 pub struct OwnedPlan {
     /// Owned UiNodes to remove: those whose owner is gone, no longer reads them, or whose scene
     /// is gone, and every UiNode they own in turn.
-    pub removed: Vec<AuthoredId>,
+    pub removed: Vec<NodeId>,
     /// Owned UiNodes to place, each after its owner.
     pub placed: Vec<OwnedNode>,
     /// The tables to add for Table inputs of its UiNodes holding none, as placed ([`placed_table`]).
-    pub tables: Vec<(AuthoredId, SlotPath, AuthoredTable)>,
+    pub tables: Vec<(NodeId, SlotPath, AuthoredTable)>,
     /// Why a UiNode's defaults cannot be placed (one placing itself, or setting an input its
     /// function has not), by the UiNode: its inputs then stay unfed, for the compile to say so.
-    pub errors: Vec<(AuthoredId, Error)>,
+    pub errors: Vec<(NodeId, Error)>,
 }
 
 impl OwnedPlan {
@@ -85,7 +85,7 @@ impl OwnedPlan {
 /// An owned UiNode to place.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OwnedNode {
-    pub id: AuthoredId,
+    pub id: NodeId,
     pub name: String,
     pub scene: SceneId,
     pub owner: Owner,
@@ -150,14 +150,14 @@ pub fn plan_owned_nodes(
                 Owner::Wire { .. } => !bridge_steps.contains_key(&node.id),
             }
     };
-    let mut owned_by: BTreeMap<AuthoredId, Vec<AuthoredId>> = BTreeMap::new();
+    let mut owned_by: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
     for node in &ui_nodes {
         if let Some(owner) = node.owner.and_then(Owner::node) {
             owned_by.entry(owner).or_default().push(node.id);
         }
     }
     let mut removed = BTreeSet::new();
-    let mut to_remove: Vec<AuthoredId> = (ui_nodes.iter())
+    let mut to_remove: Vec<NodeId> = (ui_nodes.iter())
         .filter(|node| is_orphan(node))
         .map(|node| node.id)
         .collect();
@@ -188,7 +188,7 @@ pub fn plan_owned_nodes(
             Err(error) => plan.errors.push((id, error)),
         }
     }
-    let kept_ids: BTreeSet<AuthoredId> = kept().map(|node| node.id).collect();
+    let kept_ids: BTreeSet<NodeId> = kept().map(|node| node.id).collect();
     for step in bridge_steps.values() {
         if kept_ids.contains(&step.id) {
             continue;
@@ -270,13 +270,13 @@ pub fn plan_owned_nodes(
     Ok(plan)
 }
 
-fn at(node: AuthoredId) -> String {
+fn at(node: NodeId) -> String {
     format!("node {node}")
 }
 
 /// A UiNode a wire's bridge places, routed through ([`Owner::Wire`]).
 struct BridgeStepNode {
-    id: AuthoredId,
+    id: NodeId,
     scene: SceneId,
     owner: Owner,
     /// Its input the wire is routed into.
@@ -291,7 +291,7 @@ fn bridge_steps(
     graph: &impl OwnedNodesView,
     copies: &BTreeMap<LibraryEntryId, SceneId>,
     scenes: &Scenes,
-) -> (BTreeMap<AuthoredId, BridgeStepNode>, Vec<(AuthoredId, Error)>) {
+) -> (BTreeMap<NodeId, BridgeStepNode>, Vec<(NodeId, Error)>) {
     let (mut steps, mut errors) = (BTreeMap::new(), Vec::new());
     for wire in graph.bridged_wires(scenes) {
         let placed = (0..).zip(wire.bridge.steps()).map(|(hop, step)| {
@@ -342,13 +342,13 @@ fn is_renderer(graph: &impl OwnedNodesView, node: &UiNodeView, scenes: &Scenes) 
 
 /// The id of the renderer the particle scene `scene` draws with while it places none: derived,
 /// so two peers placing it make one UiNode.
-pub fn implicit_renderer_id(scene: SceneId) -> AuthoredId {
-    AuthoredId::new(0, 0).derived(&format!("the implicit renderer of {scene}"))
+pub fn implicit_renderer_id(scene: SceneId) -> NodeId {
+    NodeId::new(0, 0).derived(&format!("the implicit renderer of {scene}"))
 }
 
 /// The id of the UiNode `owner` owns for its input `input`, placing `scene`: derived, so two
 /// peers placing it make one UiNode.
-pub fn owned_id(owner: AuthoredId, input: &SlotId, scene: SceneId) -> AuthoredId {
+pub fn owned_id(owner: NodeId, input: &SlotId, scene: SceneId) -> NodeId {
     owner.derived(&format!("{input}/{scene}"))
 }
 
@@ -356,7 +356,7 @@ pub fn owned_id(owner: AuthoredId, input: &SlotId, scene: SceneId) -> AuthoredId
 fn push_owned_tree(
     plan: &mut OwnedPlan,
     scenes: &Scenes,
-    owner: AuthoredId,
+    owner: NodeId,
     defaults: &[DefaultToPlace],
 ) -> Result<()> {
     for default in defaults {
@@ -553,7 +553,7 @@ pub fn place_owned_defaults(
     ui_graph: &mut UiGraph,
     scenes: &Scenes,
     implicit: Option<ImplicitRenderer>,
-) -> Result<Vec<(AuthoredId, SlotPath, AuthoredTable)>> {
+) -> Result<Vec<(NodeId, SlotPath, AuthoredTable)>> {
     let OwnedPlan {
         removed,
         placed,
@@ -609,21 +609,21 @@ impl OwnedNodesView for UiGraph {
             .collect()
     }
 
-    fn wired_into(&self, node: AuthoredId, input: &SlotId) -> Option<AuthoredId> {
+    fn wired_into(&self, node: NodeId, input: &SlotId) -> Option<NodeId> {
         let to = self.nodes.iter().position(|ui_node| ui_node.id == node)?;
         let wire = (self.connections.iter())
             .find(|wire| wire.to == UiNodeIndex(to) && wire.to_input.slot == *input)?;
         Some(self.nodes.get(wire.from.0)?.id)
     }
 
-    fn holds_table(&self, _: AuthoredId, _: &SlotPath) -> bool {
+    fn holds_table(&self, _: NodeId, _: &SlotPath) -> bool {
         false
     }
 
     // Planned once, its nested defaults' arguments left out as they are placed
     // (`arguments_passed_by`); a UiNode wired into an input reading it as a function keeps its
     // defaults, which that input never reads.
-    fn is_function_argument(&self, _: AuthoredId, _: &SlotId) -> bool {
+    fn is_function_argument(&self, _: NodeId, _: &SlotId) -> bool {
         false
     }
 
@@ -652,7 +652,7 @@ pub fn placed_table(
 }
 
 /// `ui_graph` without the UiNodes `removed`, nor the wires into or out of them.
-fn remove_nodes(ui_graph: &mut UiGraph, removed: &[AuthoredId]) {
+fn remove_nodes(ui_graph: &mut UiGraph, removed: &[NodeId]) {
     if removed.is_empty() {
         return;
     }

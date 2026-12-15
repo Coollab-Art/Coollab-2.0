@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, Edit};
+use crate::document::{Edit, NodeId};
 use compiler::particles::ParticleFilter;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -18,9 +18,9 @@ use utils::Result;
 /// attribute as it was.
 #[derive(Deserialize, JsonSchema)]
 pub struct SetFilter {
-    pub node: AuthoredId,
+    pub node: NodeId,
     #[serde(default)]
-    pub sources: Vec<AuthoredId>,
+    pub sources: Vec<NodeId>,
     #[serde(default)]
     pub condition: Option<String>,
 }

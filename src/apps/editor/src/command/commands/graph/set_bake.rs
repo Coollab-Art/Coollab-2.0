@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, Edit};
+use crate::document::{Edit, NodeId};
 use compiler::BakeSetting;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -15,7 +15,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetBake {
-    pub node: AuthoredId,
+    pub node: NodeId,
     #[schemars(with = "crate::command::schema::BakeSetting")]
     pub bake: BakeSetting,
 }

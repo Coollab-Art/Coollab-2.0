@@ -5,6 +5,7 @@ use super::{
 use crate::TableUse;
 use crate::built_in::default_particle_renderer;
 use crate::graph_scene::{inherited_roles, input_slots};
+use crate::ui_graph::NodeId;
 use crate::ui_graph::{UiGraph, UiNodeIndex, at_node, node_at, upstream_of};
 use compiler::image::ADDED_LIGHT;
 use compiler::particles::{
@@ -95,7 +96,7 @@ pub(super) fn particle_system(
 fn conflict_within_a_pack(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
     let pack = (conflict.ids().first())
         .map(|id| id.outermost())
-        .and_then(|pack| ui_graph.nodes.iter().find(|node| node.id == pack));
+        .and_then(|pack| ui_graph.nodes.iter().find(|node| node.id.0 == pack));
     let Some(pack) = pack else {
         return internal_error!("a conflict within a pack names no UiNode of its host");
     };
@@ -108,8 +109,8 @@ fn conflict_within_a_pack(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
 /// The user's error `conflict` is, naming the UiNodes in it, each attached.
 /// The editor resolves conflicts as they arise (`resolve_particle_conflicts`),
 /// so what reaches here is what it cannot: what two sessions merged.
-fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<AuthoredId>) -> Error {
-    let label = |id: AuthoredId| {
+fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<NodeId>) -> Error {
+    let label = |id: NodeId| {
         (ui_graph.nodes.iter())
             .find(|node| node.id == id)
             .map_or_else(
@@ -146,7 +147,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<AuthoredId>) -> Error 
             writers,
             ..
         } => {
-            let ids: Vec<AuthoredId> = writers.iter().map(|writer| *writer.id()).collect();
+            let ids: Vec<NodeId> = writers.iter().map(|writer| *writer.id()).collect();
             let names: Vec<String> = ids.iter().map(|id| label(*id)).collect();
             let attribute = match attribute {
                 AttributeKey::Role(role) => role.label().to_owned(),
@@ -168,7 +169,7 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict<AuthoredId>) -> Error 
             )
         }
     };
-    (nodes.into_iter()).fold(error, |error, node| error.attach(node))
+    (nodes.into_iter()).fold(error, |error, node| error.attach(AuthoredId::from(node)))
 }
 
 /// What a particle scene takes and gives: an input per Input UiNode, in

@@ -4,7 +4,7 @@
 use super::{connect, load_library_file_after_opening, place, redo, render_node, replaced, undo};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph;
-use crate::document::AuthoredId;
+use crate::document::NodeId;
 use crate::document::test_support::POST_PROCESS_WITH_FLOAT;
 use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
@@ -13,7 +13,7 @@ use slots::SlotId;
 use slots::prelude::{IntegerValue, NumberValue, Value};
 use std::collections::BTreeSet;
 
-fn set_amount(editor: &mut TestEditor, node: AuthoredId, value: Option<Value>) {
+fn set_amount(editor: &mut TestEditor, node: NodeId, value: Option<Value>) {
     editor
         .run_command(graph::SetSlotValue {
             node,
@@ -23,7 +23,7 @@ fn set_amount(editor: &mut TestEditor, node: AuthoredId, value: Option<Value>) {
         .unwrap();
 }
 
-fn amount_read(editor: &TestEditor, node: AuthoredId) -> f64 {
+fn amount_read(editor: &TestEditor, node: NodeId) -> f64 {
     match editor.slot_value_read(node, "amount") {
         Some(Value::Number(NumberValue(value))) => value,
         other => panic!("the amount input reads a float, not {other:?}"),
@@ -144,7 +144,7 @@ fn a_duplicated_node_reads_its_inputs_under_keys_of_its_own() {
         original,
         Some(Value::Number(NumberValue(0.75))),
     );
-    let before: BTreeSet<AuthoredId> = editor.document().nodes().map(|(id, _)| id).collect();
+    let before: BTreeSet<NodeId> = editor.document().nodes().map(|(id, _)| id).collect();
     editor
         .run_command(graph::Duplicate {
             nodes: Some([original].into()),

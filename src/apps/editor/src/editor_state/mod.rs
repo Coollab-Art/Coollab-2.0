@@ -64,7 +64,7 @@ use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Rep
 use crate::controllers::Controllers;
 use crate::debug_options::{self, DebugMenu};
 use crate::directories::Directories;
-use crate::document::{AssetId, Document, AuthoredId, AuthoredIdMinter, SceneId};
+use crate::document::{AssetId, AuthoredIdMinter, Document, NodeId, SceneId};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -237,7 +237,7 @@ pub struct EditorState {
     compiling: Option<Compiling>,
     /// The UiNodes of the graph the preview's simulation was compiled from:
     /// where a render error or warning points.
-    simulated_node_ids: Vec<AuthoredId>,
+    simulated_node_ids: Vec<NodeId>,
     /// Whether each function the preview's simulation reads is read baked, and why: what a
     /// UiNode's Inspector says beside its bake switch, and the bakes viewer lists.
     preview_bake_decisions: BakeDecisions,

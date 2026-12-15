@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, UiNodeKind};
+use crate::document::{NodeId, UiNodeKind};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -16,7 +16,7 @@ use utils::Result;
 pub struct ConvertToLocalValue {
     /// The selected node when left out.
     #[serde(default)]
-    pub node: Option<AuthoredId>,
+    pub node: Option<NodeId>,
 }
 
 impl Command for ConvertToLocalValue {

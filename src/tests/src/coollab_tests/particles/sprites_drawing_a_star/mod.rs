@@ -8,9 +8,9 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use compiler::SharedModuleResolver;
 use compiler::particles::ParticleShape;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiNode, UiNodeIndex};
 use coollab_formats::{BrickText, PlacedScene, UiNodeKind};
-use runtime::AuthoredId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use std::path::Path;
 
@@ -32,12 +32,12 @@ pub fn test() -> Result<Project> {
         shape: ParticleShape::Disk,
         nodes: vec![
             UiNode::new(
-                AuthoredId::new(0, 3),
+                NodeId::new(0, 3),
                 "star",
                 UiNodeKind::Scene(PlacedScene::new(STAR)),
             ),
             UiNode::new(
-                AuthoredId::new(0, 4),
+                NodeId::new(0, 4),
                 "sprites",
                 UiNodeKind::Scene(PlacedScene::new(SPRITES)),
             ),

@@ -1,5 +1,6 @@
 use crate::random::random_u64;
-pub use runtime::AuthoredId;
+pub use coollab_formats::ui_graph::NodeId;
+use runtime::AuthoredId;
 pub use scene_format::SceneId;
 use utils::{Result, ResultExt};
 
@@ -19,10 +20,11 @@ impl AuthoredIdMinter {
         })
     }
 
-    pub fn mint(&mut self) -> AuthoredId {
+    /// A fresh id, typed by what it identifies.
+    pub fn mint<Id: From<AuthoredId>>(&mut self) -> Id {
         let id = AuthoredId::new(self.site, self.next_counter);
         self.next_counter += 1;
-        id
+        id.into()
     }
 }
 
@@ -59,7 +61,7 @@ mod tests {
     #[test]
     fn a_saved_node_id_reads_back() {
         let saved = r#""1f:3""#;
-        let id: AuthoredId = serde_json::from_str(saved).unwrap();
+        let id: NodeId = serde_json::from_str(saved).unwrap();
         assert_eq!(id, "1f:3".parse().unwrap());
         assert_eq!(serde_json::to_string(&id).unwrap(), saved);
     }

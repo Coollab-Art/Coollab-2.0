@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, Edit, PortableNodes};
+use crate::document::{Edit, NodeId, PortableNodes};
 use egui::{Pos2, Rect};
 use egui_noodle::{InPin, Selection, Wire};
 use schemars::JsonSchema;
@@ -23,7 +23,7 @@ use utils::{OptionExt, Result};
 pub struct Duplicate {
     /// The selection when left out.
     #[serde(default)]
-    pub nodes: Option<BTreeSet<AuthoredId>>,
+    pub nodes: Option<BTreeSet<NodeId>>,
 }
 
 /// Between the originals and their copies.
@@ -32,7 +32,7 @@ const GAP: f32 = 40.0;
 const UNDRAWN_NODE_HEIGHT: f32 = 150.0;
 
 impl Duplicate {
-    fn nodes(&self, ctx: &CommandContext) -> BTreeSet<AuthoredId> {
+    fn nodes(&self, ctx: &CommandContext) -> BTreeSet<NodeId> {
         match &self.nodes {
             Some(nodes) => nodes.clone(),
             None => ctx.node_graph.canvas.selection().nodes.clone(),

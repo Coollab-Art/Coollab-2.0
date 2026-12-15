@@ -11,10 +11,12 @@ use crate::coollab_tests::{
 };
 use crate::test_definition::Authored;
 use compiler::BakeSetting;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, PlacedScene, UiNodeKind};
 use glam::DVec2;
-use runtime::{AuthoredId, ValueKey};
+use runtime::AuthoredId;
+use runtime::ValueKey;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, LengthValue, Position2DValue, Value};
 use slots::{ClockRole, InheritedRole, SlotId, SlotPath};
@@ -247,7 +249,7 @@ fn rainbow_over_gradient(mode: &str) -> Result<Project> {
 fn pin_key(node: &UiNode, input: &str) -> Result<ValueKey> {
     Ok(ValueKey::AuthoredValue {
         scene: ROOT,
-        of: node.id,
+        of: AuthoredId::from(node.id),
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }
@@ -255,7 +257,7 @@ fn pin_key(node: &UiNode, input: &str) -> Result<ValueKey> {
 /// A UiNode placing the scene `scene`, labelled `label`.
 fn placing(label: &str, scene: SceneId) -> UiNode {
     UiNode::new(
-        AuthoredId::new(0, utils::stable_hash(label)),
+        NodeId::new(0, utils::stable_hash(label)),
         label,
         UiNodeKind::Scene(PlacedScene::new(scene)),
     )

@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, UiNodeKind};
+use crate::document::{NodeId, UiNodeKind};
 use coollab_formats::{PlacedAs, PlacedScene};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -16,7 +16,7 @@ use utils::{Result, internal_error};
 #[derive(Deserialize, JsonSchema, Clone, Hash)]
 #[serde(deny_unknown_fields)]
 pub struct SetPlacedAs {
-    pub node: AuthoredId,
+    pub node: NodeId,
     #[schemars(with = "crate::command::schema::PlacedAs")]
     pub placed_as: PlacedAs,
 }

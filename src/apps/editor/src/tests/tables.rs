@@ -10,7 +10,7 @@ use crate::command::commands::graph::{AddNode, Connect, SetSlotValue};
 use crate::command::commands::{canvas, project, table};
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::{DISK_BRICK, KEYED_BRICK, brick_entry, input};
-use crate::document::{AuthoredId, SceneId, TableAt, output_id};
+use crate::document::{NodeId, SceneId, TableAt, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use ::table::{AuthoredTable, ColumnAlpha, CsvCells};
@@ -626,7 +626,7 @@ fn argument_less_commands_are_unavailable_with_no_table_shown() {
 }
 
 /// The UiNode placing `scene`.
-pub(super) fn node_placing(editor: &TestEditor, scene: SceneId) -> AuthoredId {
+pub(super) fn node_placing(editor: &TestEditor, scene: SceneId) -> NodeId {
     editor
         .shown_graph()
         .nodes()
@@ -637,7 +637,7 @@ pub(super) fn node_placing(editor: &TestEditor, scene: SceneId) -> AuthoredId {
 
 /// Places Keep the first rows, built in, after a new table, wired to it:
 /// answers the table's scene and the UiNode keeping its rows.
-fn first_rows_of_a_new_table(editor: &mut TestEditor) -> (SceneId, AuthoredId) {
+fn first_rows_of_a_new_table(editor: &mut TestEditor) -> (SceneId, NodeId) {
     let table = new_table(editor);
     let first_rows = placed_on(
         editor,
@@ -650,7 +650,7 @@ fn first_rows_of_a_new_table(editor: &mut TestEditor) -> (SceneId, AuthoredId) {
 
 /// Places the built-in scene `id` at `pos`, the table `table` wired into
 /// its input `table`, and selects and previews it: answers its UiNode.
-fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> AuthoredId {
+fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> NodeId {
     let table_node = node_placing(editor, table);
     let placed = editor.node(AddNode {
         placing: built_in(id).into(),
@@ -686,7 +686,7 @@ fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> Au
 }
 
 /// The ids of the columns the pin `path` of `node` shows, on `side`.
-fn pin_columns(editor: &TestEditor, node: AuthoredId, side: slots::Side, path: &str) -> Vec<String> {
+fn pin_columns(editor: &TestEditor, node: NodeId, side: slots::Side, path: &str) -> Vec<String> {
     let pin_type = editor
         .document()
         .node(node)
@@ -896,7 +896,7 @@ fn a_ui_node_whose_scene_gains_a_table_input_holds_its_table() {
 }
 
 /// Where the keys of the Keyframes UiNode `node` are.
-pub(super) fn keys_of(node: AuthoredId) -> TableAt {
+pub(super) fn keys_of(node: NodeId) -> TableAt {
     TableAt::NodeInput {
         node,
         slot: SlotPath::of_slot(SlotId::new("keys").unwrap()),

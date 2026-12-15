@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::{AuthoredId, Edit};
+use crate::document::{Edit, NodeId};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::ResolutionScale;
@@ -15,7 +15,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetResolutionScale {
-    pub node: AuthoredId,
+    pub node: NodeId,
     pub scale: ResolutionScale,
 }
 

@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, Document};
+use crate::document::{Document, NodeId};
 use runtime::ValueKey;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -16,7 +16,7 @@ use utils::{OptionExt, Result};
 #[derive(Clone, Hash, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TriggerEvent {
-    pub node: AuthoredId,
+    pub node: NodeId,
     /// The input's id, as its scene declares it: `own_value` for a Value
     /// node's value or an Input node's default.
     pub slot: SlotId,

@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::{AuthoredId, Edit};
+use crate::document::{Edit, NodeId};
 use egui_noodle::NodeMove;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -16,7 +16,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 pub struct MoveNodes {
     #[schemars(with = "Vec<schema::NodeMove>")]
-    pub moves: Vec<NodeMove<AuthoredId>>,
+    pub moves: Vec<NodeMove<NodeId>>,
 }
 
 impl MoveNodes {

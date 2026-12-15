@@ -16,13 +16,15 @@ use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::shipped_modules;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, ParticleRules,
     ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
 use glam::DVec2;
-use runtime::{AuthoredId, ValueKey};
+use runtime::AuthoredId;
+use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{BoolValue, NumberValue, Value, Vector2Value};
 use slots::{EditingSpec, SlotId, SlotPath, SlotType, ValueType};
@@ -43,7 +45,7 @@ pub fn test() -> Result<Project> {
 /// The fountain placed twice in the host, each placement bringing its renderer when
 /// `bring_renderers`.
 pub fn project(bring_renderers: bool) -> Result<Project> {
-    let (left, right) = (AuthoredId::new(0, 1), AuthoredId::new(0, 2));
+    let (left, right) = (NodeId::new(0, 1), NodeId::new(0, 2));
     let fountain = |counter, label| -> Result<UiNode> {
         Ok(UiNode {
             compile_time_values: [(
@@ -66,7 +68,7 @@ pub fn project(bring_renderers: bool) -> Result<Project> {
         (pin_key(HOST, left, "origin")?, vector(-0.5, -0.8)),
         (pin_key(HOST, right, "origin")?, vector(0.5, -0.8)),
         (
-            pin_key(FOUNTAIN, AuthoredId::new(0, 5), "size")?,
+            pin_key(FOUNTAIN, NodeId::new(0, 5), "size")?,
             Value::Number(NumberValue(0.12)),
         ),
     ];
@@ -217,10 +219,10 @@ fn beside_the_test(file: &str) -> PathBuf {
 
 /// What the value set on the pin `input` of the UiNode `node` of `scene`, left unwired, is kept
 /// under.
-fn pin_key(scene: SceneId, node: AuthoredId, input: &str) -> Result<ValueKey> {
+fn pin_key(scene: SceneId, node: NodeId, input: &str) -> Result<ValueKey> {
     Ok(ValueKey::AuthoredValue {
         scene,
-        of: node,
+        of: AuthoredId::from(node),
         slot: SlotPath::of_slot(SlotId::new(input)?),
     })
 }
@@ -230,5 +232,5 @@ fn vector(x: f64, y: f64) -> Value {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(AuthoredId::new(0, counter), label, kind)
+    UiNode::new(NodeId::new(0, counter), label, kind)
 }

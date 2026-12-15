@@ -1,5 +1,6 @@
 use super::*;
 use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes};
+use crate::ui_graph::NodeId;
 use crate::ui_graph::UiConnection;
 use crate::ui_graph::tests::{PACK, particle_rule, with_pack, with_pack_of};
 use crate::ui_graph::{ImplicitRenderer, UiGraph, UiNodeIndex, place_owned_defaults};
@@ -441,7 +442,10 @@ fn a_table_spawner_makes_a_pool_of_the_table_wired_into_it() {
     let [warning] = &warnings[..] else {
         panic!("{warnings:?}");
     };
-    assert_eq!(warning.find::<AuthoredId>(), Some(&ui_graph.nodes[1].id));
+    assert_eq!(
+        warning.find::<AuthoredId>(),
+        Some(&ui_graph.nodes[1].id.into())
+    );
     compile(graph);
 }
 
@@ -472,7 +476,7 @@ fn a_filter_reads_a_table_spawner_s_columns() {
     assert_eq!(error.kind(), utils::ErrorKind::User);
     assert_eq!(
         error.find_all::<AuthoredId>().last().copied(),
-        Some(&ui_graph.nodes[2].id)
+        Some(&ui_graph.nodes[2].id.into())
     );
 }
 
@@ -516,9 +520,9 @@ fn an_init_rule_overrides_the_population_s_column_and_says_so() {
     assert_eq!(
         overridden,
         [ColumnOverride {
-            ui_node: AuthoredId::new(0, 2),
+            ui_node: NodeId::new(0, 2),
             column: SlotId::new("at").unwrap(),
-            rule: AuthoredId::new(0, 3),
+            rule: NodeId::new(0, 3),
         }]
     );
 }
@@ -764,7 +768,7 @@ fn a_pack_counts_as_one_source_and_filters_its_rules_and_renderers() {
         UiNodeKind::Rule(RuleCall { entry: PUSH }),
     ]);
     ui_graph.nodes[0].filter.condition = Some("age > 1.0".to_owned());
-    ui_graph.nodes[2].filter.sources = vec![AuthoredId::new(0, 1)];
+    ui_graph.nodes[2].filter.sources = vec![NodeId::new(0, 1)];
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     let filter_of = |id: &UiNodePath| {
         (system.rules())
@@ -815,15 +819,15 @@ fn a_conflict_names_a_pack_once() {
     let system = ParticleSystemUiNodes::of(parts(&ui_graph, &scenes, &rules, &packs));
     let conflicts =
         HirParticleSystem::conflicts(Dimension::Two, &system.declared_sources()).unwrap();
-    let between: Vec<Conflict<AuthoredId>> = (conflicts.iter())
+    let between: Vec<Conflict<NodeId>> = (conflicts.iter())
         .filter_map(|conflict| system.conflict_as_ui_nodes(conflict))
         .collect();
     let Some(Conflict::TwoSets { writers, .. }) = between.first() else {
         panic!("{between:?}");
     };
-    let named: Vec<AuthoredId> = writers.iter().map(|writer| *writer.id()).collect();
+    let named: Vec<NodeId> = writers.iter().map(|writer| *writer.id()).collect();
     assert_eq!(named.len(), 2, "{named:?}");
-    assert!(named.contains(&AuthoredId::new(0, 1)) && named.contains(&AuthoredId::new(0, 2)));
+    assert!(named.contains(&NodeId::new(0, 1)) && named.contains(&NodeId::new(0, 2)));
 }
 
 /// An Init rule in a pack holding a spawner joins the births of that spawner only, never
@@ -957,7 +961,10 @@ fn a_spawner_holding_a_filter_is_an_internal_error() {
         panic!("one error: {:?}", system.errors);
     };
     assert_eq!(error.kind(), utils::ErrorKind::Internal);
-    assert_eq!(error.find::<AuthoredId>(), Some(&ui_graph.nodes[0].id));
+    assert_eq!(
+        error.find::<AuthoredId>(),
+        Some(&ui_graph.nodes[0].id.into())
+    );
 }
 
 /// A pack of rules only, holding no source, reaches every particle of its host, as its rules

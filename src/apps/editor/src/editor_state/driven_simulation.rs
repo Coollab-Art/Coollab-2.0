@@ -3,7 +3,7 @@
 //! handing egui its image.
 
 use crate::debug_options::{self, FAULT_OUT_OF_GPU_MEMORY};
-use crate::document::{Document, AuthoredId, TableAt};
+use crate::document::{Document, NodeId, TableAt};
 use crate::preview::BoundTexture;
 use runtime::{
     Clock, Data, DeviceLost, EntryParameter, ImageData, Key, Live, LiveEvaluation, OpProfiler,
@@ -23,24 +23,29 @@ use utils::{Error, ImageSize, Result, user_error};
 fn write_authored_values(
     document: &Document,
     simulation: &mut Simulation,
-) -> BTreeMap<AuthoredId, Error> {
+) -> BTreeMap<NodeId, Error> {
     let mut misfits = BTreeMap::new();
     let keys: Vec<ValueKey> = simulation.values().keys().cloned().collect();
     for key in keys {
-        let ValueKey::AuthoredValue { scene, of: node, slot } = &key else {
+        let ValueKey::AuthoredValue {
+            scene,
+            of: node,
+            slot,
+        } = &key
+        else {
             continue; // None yet.
         };
         let Some((value, misfit)) = document
             .scene_graph(*scene)
-            .and_then(|graph| graph.node(*node))
+            .and_then(|graph| graph.node((*node).into()))
             .and_then(|placed| placed.payload.unwired_value(slot))
         else {
             continue; // Gone from the document since it compiled.
         };
         if let Some(misfit) = misfit {
-            misfits.insert(*node, misfit);
+            misfits.insert(NodeId::from(*node), misfit);
         }
-        let node = *node;
+        let node = NodeId::from(*node);
         match simulation
             .values_mut()
             .set(key, value.into_owned(), WriteOrigin::Document)
@@ -197,7 +202,7 @@ impl DrivenSimulation {
 /// What [`DrivenSimulation::project`] wrote that did not fit.
 pub(super) struct Projected {
     /// The values that no longer fit their inputs, by UiNode.
-    pub misfits: BTreeMap<AuthoredId, Error>,
+    pub misfits: BTreeMap<NodeId, Error>,
     /// The tables whose cells could not be read.
     pub table_failures: Vec<Error>,
 }

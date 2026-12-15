@@ -56,7 +56,7 @@ pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
 pub use edit::Edit;
 pub use node::*;
-pub use node_id::{AssetId, AuthoredId, AuthoredIdMinter, SceneId, new_scene_id};
+pub use node_id::{AssetId, AuthoredIdMinter, NodeId, SceneId, new_scene_id};
 pub use owned::{FunctionInput, TakesAFunction};
 pub(crate) use particles::TranslatedParticleScene;
 pub use particles::{ParticleChanges, PlacingRule, imagined_node};
@@ -98,9 +98,9 @@ pub struct Document {
     loro: LoroDoc,
     scenes: BTreeMap<SceneId, EntryInProject>,
     /// The scene each UiNode is in.
-    scene_of: BTreeMap<AuthoredId, SceneId>,
+    scene_of: BTreeMap<NodeId, SceneId>,
     /// Each UiNode as it was last projected, to project only what changed.
-    projected: BTreeMap<AuthoredId, serde_json::Value>,
+    projected: BTreeMap<NodeId, serde_json::Value>,
     /// What the UiNodes placing each entry call or place - derived, never
     /// stored: when its entry or one of its assets changes, or off the UI
     /// thread when the project opens (`derive_entries`); an authored
@@ -129,10 +129,10 @@ pub struct Document {
     revision: u64,
     /// The UiNodes whose interface was read again, or that are gone, since the last
     /// [`Self::take_interfaces_read`]: whose interface status is to show again.
-    interfaces_read: BTreeSet<AuthoredId>,
+    interfaces_read: BTreeSet<NodeId>,
     /// Why the defaults of each UiNode could not be placed, as the last convergence found, until
     /// [`Self::take_default_failures`].
-    default_failures: Option<BTreeMap<AuthoredId, Error>>,
+    default_failures: Option<BTreeMap<NodeId, Error>>,
     /// Run right before the next edit's commit, once: what opens the undo
     /// entry of the command being executed, only if it changes something
     /// (`History::begin_entry`).
@@ -178,7 +178,7 @@ pub struct Unused {
 pub struct Changes {
     /// Each authored scene whose UiNodes or wires were edited, with the
     /// UiNodes added, removed or edited in it - none when only wires were.
-    pub edited: BTreeMap<SceneId, BTreeSet<AuthoredId>>,
+    pub edited: BTreeMap<SceneId, BTreeSet<NodeId>>,
     /// The authored scenes added, removed, renamed or reordered.
     pub scenes: BTreeSet<SceneId>,
 }
@@ -191,7 +191,7 @@ impl Changes {
         self.scenes.extend(other.scenes);
     }
 
-    pub(crate) fn note_node(&mut self, scene: SceneId, node: AuthoredId) {
+    pub(crate) fn note_node(&mut self, scene: SceneId, node: NodeId) {
         self.edited.entry(scene).or_default().insert(node);
     }
 
@@ -252,7 +252,7 @@ impl Document {
 
     /// The UiNodes whose interface was read again since the last call, or that are gone: what
     /// shows each one's failure, once a frame, reads only those.
-    pub fn take_interfaces_read(&mut self) -> BTreeSet<AuthoredId> {
+    pub fn take_interfaces_read(&mut self) -> BTreeSet<NodeId> {
         std::mem::take(&mut self.interfaces_read)
     }
 
@@ -346,7 +346,7 @@ impl Document {
             Some((table_id(*id), scene.table()?, TableAtRef::Scene(*id)))
         });
         let of_nodes = self.node_tables().map(|(scene, node, slot, table)| {
-            let id = TableId::of_unwired_input(scene, node, slot);
+            let id = TableId::of_unwired_input(scene, node.into(), slot);
             (id, table, TableAtRef::NodeInput { node, slot })
         });
         of_scenes.chain(of_nodes)
@@ -354,7 +354,7 @@ impl Document {
 
     /// The tables the UiNodes hold for their unwired Table inputs, with the scene and the UiNode
     /// holding each.
-    fn node_tables(&self) -> impl Iterator<Item = (SceneId, AuthoredId, &SlotPath, &AuthoredTable)> {
+    fn node_tables(&self) -> impl Iterator<Item = (SceneId, NodeId, &SlotPath, &AuthoredTable)> {
         (self.scenes.iter())
             .filter_map(|(scene, in_project)| Some((*scene, in_project.graph_source()?)))
             .flat_map(|(scene, source)| {
@@ -483,7 +483,7 @@ impl Document {
     }
 
     /// The UiNodes placing any of `scenes` - or of the rules among them.
-    pub fn nodes_placing(&self, scenes: &[SceneId]) -> Vec<AuthoredId> {
+    pub fn nodes_placing(&self, scenes: &[SceneId]) -> Vec<NodeId> {
         self.nodes()
             .filter(|(_, node)| {
                 node.payload
@@ -704,7 +704,7 @@ impl Document {
 
     /// Whether `node` is an Output UiNode nothing is wired into yet: a
     /// scene being built, which gives nothing to show.
-    pub fn is_unwired_output(&self, node: AuthoredId) -> bool {
+    pub fn is_unwired_output(&self, node: NodeId) -> bool {
         let is_output = self
             .node(node)
             .is_some_and(|node| node.payload.kind().as_output().is_some());
@@ -716,7 +716,7 @@ impl Document {
 
     /// Whether `node` is an Input UiNode, inherited or not, whose value no
     /// wire takes anywhere: the scene declares an input nothing reads.
-    pub fn is_unused_input(&self, node: AuthoredId) -> bool {
+    pub fn is_unused_input(&self, node: NodeId) -> bool {
         let is_input = self.node(node).is_some_and(|node| {
             matches!(
                 node.payload.kind(),
@@ -757,7 +757,7 @@ impl Document {
 
     /// The graph of `scene`; `None` for a copy or an authored table,
     /// or one that is not there.
-    pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<UiNode, AuthoredId>> {
+    pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<UiNode, NodeId>> {
         Some(self.scenes.get(&scene)?.graph_source()?.graph())
     }
 
@@ -785,7 +785,7 @@ impl Document {
 
     /// The graph of the document's one authored scene, for a test that made one.
     #[cfg(test)]
-    pub fn graph(&self) -> &Graph<UiNode, AuthoredId> {
+    pub fn graph(&self) -> &Graph<UiNode, NodeId> {
         let mut graphs = self.authored_scenes();
         let (_, _, graph) = graphs.next().expect("the test expects one authored scene");
         assert!(
@@ -796,12 +796,12 @@ impl Document {
     }
 
     /// The scene the UiNode `node` is in.
-    pub fn scene_of(&self, node: AuthoredId) -> Option<SceneId> {
+    pub fn scene_of(&self, node: NodeId) -> Option<SceneId> {
         self.scene_of.get(&node).copied()
     }
 
     /// The UiNode `node` and its input `slot`, or why there is no such input.
-    pub fn node_input(&self, node: AuthoredId, slot: &SlotId) -> Result<(&UiNode, &InputSlot)> {
+    pub fn node_input(&self, node: NodeId, slot: &SlotId) -> Result<(&UiNode, &InputSlot)> {
         let ui_node = &(self.node(node))
             .ok_or_else(|| user_error!("node {node} is no longer in the graph"))?
             .payload;
@@ -812,16 +812,16 @@ impl Document {
 
     /// The entry of a simulation's value store the input `slot` of the UiNode
     /// `node` is read through while nothing is wired into it.
-    pub fn unwired_input_key(&self, node: AuthoredId, slot: &SlotId) -> Option<ValueKey> {
+    pub fn unwired_input_key(&self, node: NodeId, slot: &SlotId) -> Option<ValueKey> {
         Some(ValueKey::AuthoredValue {
             scene: self.scene_of(node)?,
-            of: node,
+            of: node.into(),
             slot: SlotPath::of_slot(slot.clone()),
         })
     }
 
     /// The inputs of the UiNode `node` a wire feeds.
-    pub fn wired_inputs(&self, node: AuthoredId) -> BTreeSet<InputId> {
+    pub fn wired_inputs(&self, node: NodeId) -> BTreeSet<InputId> {
         (self.graph_of(node).into_iter())
             .flat_map(|graph| graph.wires())
             .filter(|wire| wire.to.node == node)
@@ -832,7 +832,7 @@ impl Document {
     /// Whether the input `slot` of the UiNode `node` is used, as its
     /// `used_when` says from the values of the inputs it reads: a wired
     /// one's is unknown, which counts as holding.
-    pub fn is_input_used(&self, node: AuthoredId, slot: &InputSlot) -> bool {
+    pub fn is_input_used(&self, node: NodeId, slot: &InputSlot) -> bool {
         let Some(condition) = &slot.contract.used_when else {
             return true;
         };
@@ -851,11 +851,11 @@ impl Document {
     }
 
     /// The graph the UiNode `node` is in.
-    pub fn graph_of(&self, node: AuthoredId) -> Option<&Graph<UiNode, AuthoredId>> {
+    pub fn graph_of(&self, node: NodeId) -> Option<&Graph<UiNode, NodeId>> {
         self.scene_graph(self.scene_of(node)?)
     }
 
-    pub fn node(&self, id: AuthoredId) -> Option<&Node<UiNode>> {
+    pub fn node(&self, id: NodeId) -> Option<&Node<UiNode>> {
         self.graph_of(id)?.node(id)
     }
 
@@ -894,12 +894,12 @@ impl Document {
             .collect()
     }
 
-    pub fn contains(&self, id: AuthoredId) -> bool {
+    pub fn contains(&self, id: NodeId) -> bool {
         self.scene_of.contains_key(&id)
     }
 
     /// Every UiNode, of every scene.
-    pub fn nodes(&self) -> impl Iterator<Item = (AuthoredId, &Node<UiNode>)> {
+    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node<UiNode>)> {
         self.scenes
             .values()
             .filter_map(EntryInProject::graph_source)
@@ -1222,8 +1222,11 @@ mod tests {
     /// both - or a peer's edit - would address the wrong UiNode.
     #[test]
     fn two_minters_never_agree() {
-        let (mut first, mut second) = (AuthoredIdMinter::new().unwrap(), AuthoredIdMinter::new().unwrap());
-        assert_ne!(first.mint(), second.mint());
+        let (mut first, mut second) = (
+            AuthoredIdMinter::new().unwrap(),
+            AuthoredIdMinter::new().unwrap(),
+        );
+        assert_ne!(first.mint::<NodeId>(), second.mint());
     }
 
     /// An image is a scene a UiNode runs, outputting the image its file holds;

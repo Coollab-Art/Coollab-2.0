@@ -13,7 +13,7 @@ use crate::command::commands::graph::{AddNode, Connect, ResetWireConversion, Set
 use crate::document::output_ui_node_pin;
 use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{image_output, input};
-use crate::document::{AuthoredId, WirePlug, output_id};
+use crate::document::{NodeId, WirePlug, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -40,7 +40,7 @@ fn take_errors_of_kind(editor: &mut TestEditor, kind: ErrorKind, expected: &str)
 }
 
 /// Places the built-in scene `id` at `pos`.
-fn place_built_in(editor: &mut TestEditor, id: &str, pos: Pos2) -> AuthoredId {
+fn place_built_in(editor: &mut TestEditor, id: &str, pos: Pos2) -> NodeId {
     let in_scene = editor.shown_scene();
     let node = editor.node(AddNode {
         placing: built_in(id).into(),
@@ -56,7 +56,7 @@ fn place_built_in(editor: &mut TestEditor, id: &str, pos: Pos2) -> AuthoredId {
 
 /// Double x's number wired into Keep the first rows' integer count: a
 /// conversion with a choice, its rounding.
-fn number_into_integer(editor: &mut TestEditor) -> Wire<AuthoredId> {
+fn number_into_integer(editor: &mut TestEditor) -> Wire<NodeId> {
     let double = place_built_in(editor, "test.double_x", Pos2::new(-300.0, 0.0));
     let first_rows = place_built_in(editor, "table.keep_first_rows", Pos2::new(0.0, 0.0));
     let wire = Wire {
@@ -72,7 +72,7 @@ fn number_into_integer(editor: &mut TestEditor) -> Wire<AuthoredId> {
 }
 
 /// The ValueType step the wire `wire` offers by default.
-fn offered_kind(editor: &TestEditor, wire: Wire<AuthoredId>) -> Option<ValueTypeStep> {
+fn offered_kind(editor: &TestEditor, wire: Wire<NodeId>) -> Option<ValueTypeStep> {
     match editor
         .document()
         .projected_plug(wire)
@@ -83,7 +83,7 @@ fn offered_kind(editor: &TestEditor, wire: Wire<AuthoredId>) -> Option<ValueType
     }
 }
 
-fn connect_wire(editor: &mut TestEditor, wire: Wire<AuthoredId>) {
+fn connect_wire(editor: &mut TestEditor, wire: Wire<NodeId>) {
     editor
         .run_command(Connect {
             from: wire.from,
@@ -296,7 +296,7 @@ fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
         ErrorKind::Unsupported,
         "the stand-in for Sample Image in the tests does not compile",
     );
-    let added: Vec<AuthoredId> = (super::nodes(&editor).difference(&before.0))
+    let added: Vec<NodeId> = (super::nodes(&editor).difference(&before.0))
         .copied()
         .collect();
     let [inserted] = added[..] else {

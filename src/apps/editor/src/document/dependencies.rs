@@ -6,7 +6,7 @@
 //! copy its UiNode places from the others. See `309-Default Functions.md` and
 //! `312-Project Copy Dependencies.md`.
 
-use super::{Document, EntryInProject, AuthoredId, SceneId, UiNode, input_id};
+use super::{Document, EntryInProject, NodeId, SceneId, UiNode, input_id};
 use compiler::{
     GenericBindings, ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver,
     module_file_read_by,
@@ -184,7 +184,7 @@ impl Document {
     /// the default functions its unwired inputs place, with everything those depend on - and
     /// those of the UiNodes it owns (`ui_graph::UiNode::owner`), which run inside it. Each of
     /// them changing changes what it renders: a newer version of one is offered on it.
-    pub fn entries_used_by(&self, node: AuthoredId) -> BTreeSet<SceneId> {
+    pub fn entries_used_by(&self, node: NodeId) -> BTreeSet<SceneId> {
         let mut used = self.entries_used_by_itself(node);
         for owned in self.owned_descendants(node) {
             used.extend(self.entries_used_by_itself(owned));
@@ -193,7 +193,7 @@ impl Document {
     }
 
     /// [`Self::entries_used_by`] `node`, without the UiNodes it owns.
-    fn entries_used_by_itself(&self, node: AuthoredId) -> BTreeSet<SceneId> {
+    fn entries_used_by_itself(&self, node: NodeId) -> BTreeSet<SceneId> {
         let Some(placed) = self.node(node).map(|node| &node.payload) else {
             return BTreeSet::new();
         };
@@ -232,7 +232,7 @@ impl Document {
     /// newer version, those it places first: what an update of it brings, outermost first.
     pub fn outdated_entries_used_by<V>(
         &self,
-        node: AuthoredId,
+        node: NodeId,
         updates: &BTreeMap<SceneId, V>,
     ) -> Vec<SceneId> {
         // Asked of every UiNode each frame: with nothing outdated, nothing to look up.
@@ -250,14 +250,14 @@ impl Document {
 
     /// Whether the UiNode `node` runs an entry of which `updates` holds a newer version: whether
     /// [`Self::outdated_entries_used_by`] finds any, without collecting them.
-    pub fn runs_outdated<V>(&self, node: AuthoredId, updates: &BTreeMap<SceneId, V>) -> bool {
+    pub fn runs_outdated<V>(&self, node: NodeId, updates: &BTreeMap<SceneId, V>) -> bool {
         !updates.is_empty()
             && (self.entries_used_by(node).iter()).any(|entry| updates.contains_key(entry))
     }
 
     /// The UiNodes running one of `entries` ([`Self::entries_used_by`]): those an update of them
     /// changes. A UiNode another owns counts as its outermost owner, which runs it.
-    pub fn nodes_using_any(&self, entries: &[SceneId]) -> Vec<AuthoredId> {
+    pub fn nodes_using_any(&self, entries: &[SceneId]) -> Vec<NodeId> {
         (self.nodes())
             .filter(|(_, node)| node.payload.owner().is_none())
             .map(|(id, _)| id)
@@ -270,7 +270,7 @@ impl Document {
 
     /// Whether "only this one" on the UiNode `node` has something to split it from: another
     /// UiNode runs one of the `outdated` entries it runs.
-    pub fn shares_outdated(&self, node: AuthoredId, outdated: &[SceneId]) -> bool {
+    pub fn shares_outdated(&self, node: NodeId, outdated: &[SceneId]) -> bool {
         (self.nodes_using_any(outdated).into_iter()).any(|other| other != node)
     }
 }
@@ -280,7 +280,7 @@ mod tests {
     use super::super::test_support::{
         DISK_BRICK, OUTLINE_BRICK, brick_entry, entry_id, location, scene,
     };
-    use super::super::{Edit, NewVersion, AuthoredIdMinter, Origin, UiNodeKind, output_id};
+    use super::super::{AuthoredIdMinter, Edit, NewVersion, Origin, UiNodeKind, output_id};
     use super::*;
     use coollab_formats::PlacedScene;
     use coollab_scenes::{LibraryEntry, SceneLibrary};
@@ -359,7 +359,7 @@ fn main(p: vec2f) -> f32 {{
     }
 
     /// A UiNode placing the project's entry `entry`.
-    fn place(document: &mut Document, minter: &mut AuthoredIdMinter, entry: SceneId) -> AuthoredId {
+    fn place(document: &mut Document, minter: &mut AuthoredIdMinter, entry: SceneId) -> NodeId {
         let id = minter.mint();
         Edit::AddNode {
             id,
@@ -381,7 +381,7 @@ fn main(p: vec2f) -> f32 {{
     }
 
     /// The entry the UiNode `node` places.
-    fn placed(document: &Document, node: AuthoredId) -> SceneId {
+    fn placed(document: &Document, node: NodeId) -> SceneId {
         document.node(node).unwrap().payload.scene().unwrap()
     }
 

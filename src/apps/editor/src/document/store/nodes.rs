@@ -5,7 +5,7 @@ use super::{
     TableFields, VALUES_SET_BY_OWNER, child_map, child_map_or_inserted, from_loro, scene_child,
     to_loro,
 };
-use crate::document::{AuthoredId, PinAddress, QualityTrade, SceneId, UiNodeKind};
+use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, UiNodeKind};
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use coollab_formats::ui_graph::Owner;
@@ -35,7 +35,7 @@ pub(in crate::document) struct StoredNode {
     /// By `SlotPath`: read with [`Self::take_tables`].
     tables: BTreeMap<String, TableFields>,
     pub enabled: bool,
-    pub filter: ParticleFilter<AuthoredId>,
+    pub filter: ParticleFilter<NodeId>,
     pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     /// Under the keys [`RESOLUTION_SCALE`] and [`BAKE_SETTING`], each written alone.
@@ -49,7 +49,7 @@ pub(in crate::document) struct StoredNode {
 
 /// A UiNode its owner holds as the function of one of its inputs ([`OWNED`]).
 pub(in crate::document) struct StoredOwned {
-    pub id: AuthoredId,
+    pub id: NodeId,
     /// Its output feeding its owner's input, an `OutputId`'s number, as a wire stores it.
     pub output: String,
     pub node: StoredNode,
@@ -93,7 +93,7 @@ impl StoredNode {
 pub(in crate::document) fn insert_node(
     doc: &LoroDoc,
     scene: SceneId,
-    id: AuthoredId,
+    id: NodeId,
     kind: &UiNodeKind,
     pos: Pos2,
 ) -> Result<()> {
@@ -125,9 +125,9 @@ pub(in crate::document) fn insert_node(
 pub(in crate::document) fn insert_owned(
     doc: &LoroDoc,
     scene: SceneId,
-    owner: AuthoredId,
+    owner: NodeId,
     input: &SlotId,
-    id: AuthoredId,
+    id: NodeId,
     output: OutputId,
     kind: &UiNodeKind,
     values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
@@ -160,7 +160,7 @@ pub(in crate::document) fn insert_owned(
 pub(in crate::document) fn set_resolution_scale(
     doc: &LoroDoc,
     scene: SceneId,
-    id: AuthoredId,
+    id: NodeId,
     scale: ResolutionScale,
 ) -> Result<()> {
     write_resolution_scale(&node(doc, scene, id)?, scale)
@@ -169,7 +169,7 @@ pub(in crate::document) fn set_resolution_scale(
 pub(in crate::document) fn set_bake(
     doc: &LoroDoc,
     scene: SceneId,
-    id: AuthoredId,
+    id: NodeId,
     bake: BakeSetting,
 ) -> Result<()> {
     write_bake(&node(doc, scene, id)?, bake)
@@ -178,7 +178,7 @@ pub(in crate::document) fn set_bake(
 pub(in crate::document) fn set_owner(
     doc: &LoroDoc,
     scene: SceneId,
-    id: AuthoredId,
+    id: NodeId,
     owner: Option<&Owner>,
     values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
 ) -> Result<()> {
@@ -188,7 +188,7 @@ pub(in crate::document) fn set_owner(
 pub(in crate::document) fn set_enabled(
     doc: &LoroDoc,
     scene: SceneId,
-    id: AuthoredId,
+    id: NodeId,
     enabled: bool,
 ) -> Result<()> {
     write_enabled(&node(doc, scene, id)?, enabled)
@@ -197,18 +197,14 @@ pub(in crate::document) fn set_enabled(
 pub(in crate::document) fn set_filter(
     doc: &LoroDoc,
     scene: SceneId,
-    id: AuthoredId,
-    filter: &ParticleFilter<AuthoredId>,
+    id: NodeId,
+    filter: &ParticleFilter<NodeId>,
 ) -> Result<()> {
     write_filter(&node(doc, scene, id)?, filter)
 }
 
 /// Removes the UiNode `id`, on the canvas or nested in its owner, with those it owns.
-pub(in crate::document) fn remove_node(
-    doc: &LoroDoc,
-    scene: SceneId,
-    id: AuthoredId,
-) -> Result<()> {
+pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<()> {
     let nodes = scene_child(doc, scene, NODES)?;
     if child_map(&nodes, &id.to_string()).is_some() {
         return nodes
@@ -225,7 +221,7 @@ pub(in crate::document) fn remove_node(
 pub(in crate::document) fn set_pos(
     doc: &LoroDoc,
     scene: SceneId,
-    id: AuthoredId,
+    id: NodeId,
     pos: Pos2,
 ) -> Result<()> {
     write_pos(&node(doc, scene, id)?, pos)
@@ -234,7 +230,7 @@ pub(in crate::document) fn set_pos(
 pub(in crate::document) fn set_kind(
     doc: &LoroDoc,
     scene: SceneId,
-    id: AuthoredId,
+    id: NodeId,
     kind: &UiNodeKind,
 ) -> Result<()> {
     write_kind(&node(doc, scene, id)?, kind)
@@ -243,7 +239,7 @@ pub(in crate::document) fn set_kind(
 pub(in crate::document) fn set_slot_value(
     doc: &LoroDoc,
     scene: SceneId,
-    id: AuthoredId,
+    id: NodeId,
     input: InputId,
     value: Option<&Value>,
 ) -> Result<()> {
@@ -256,7 +252,7 @@ pub(in crate::document) fn set_slot_value(
 pub(in crate::document) fn set_split(
     doc: &LoroDoc,
     scene: SceneId,
-    id: AuthoredId,
+    id: NodeId,
     pin: &PinAddress,
     split: bool,
 ) -> Result<()> {
@@ -276,7 +272,7 @@ pub(in crate::document) fn set_split(
 pub(in crate::document) fn node_read(
     doc: &LoroDoc,
     scene: SceneId,
-    node: AuthoredId,
+    node: NodeId,
 ) -> Result<Option<serde_json::Value>> {
     match scene_child(doc, scene, NODES)?.get(&node.to_string()) {
         Some(ValueOrContainer::Container(Container::Map(map))) => {
@@ -293,7 +289,7 @@ pub(in crate::document) fn parse_node(node: serde_json::Value) -> Result<StoredN
 }
 
 /// The map of the UiNode `id`: on the canvas, or nested in its owner ([`OWNED`]).
-pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: AuthoredId) -> Result<LoroMap> {
+pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
     let nodes = scene_child(doc, scene, NODES)?;
     (child_map(&nodes, &id.to_string()))
         .or_else(|| find_owned(&nodes, id).map(|(_, _, node)| node))
@@ -302,7 +298,7 @@ pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: AuthoredId) -> Result<Loro
 
 /// The UiNode `id` nested in another of `nodes`: the map of its owner's owned UiNodes, the input it
 /// is held under there, and its own map.
-fn find_owned(nodes: &LoroMap, id: AuthoredId) -> Option<(LoroMap, String, LoroMap)> {
+fn find_owned(nodes: &LoroMap, id: NodeId) -> Option<(LoroMap, String, LoroMap)> {
     let wanted = id.to_string();
     let mut owners: Vec<LoroMap> = (nodes.keys())
         .filter_map(|key| child_map(nodes, &key))
@@ -464,7 +460,7 @@ fn write_owner(
 }
 
 /// Written whole: an edit of it carries the whole filter.
-fn write_filter(node: &LoroMap, filter: &ParticleFilter<AuthoredId>) -> Result<()> {
+fn write_filter(node: &LoroMap, filter: &ParticleFilter<NodeId>) -> Result<()> {
     node.insert(FILTER, to_loro(filter)?)
         .internal_context("could not write a node's filter")
 }

@@ -20,13 +20,13 @@ use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
 use coollab_formats::ParticleSceneSettings;
 use coollab_formats::shipped_modules;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
     RuleCall, RuleId, TableUse, UiNodeKind,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::AuthoredId;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{SlotId, SlotType};
 use std::path::{Path, PathBuf};
@@ -120,5 +120,5 @@ fn beside_the_test(file: &str) -> PathBuf {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(AuthoredId::new(0, counter), label, kind)
+    UiNode::new(NodeId::new(0, counter), label, kind)
 }

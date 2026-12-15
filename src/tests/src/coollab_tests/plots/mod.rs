@@ -11,9 +11,11 @@ use crate::coollab_tests;
 use crate::coollab_tests::{Project, add_shipped_brick, wire};
 use crate::test_definition::Authored;
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{DrawnBy, PlacedScene, UiNodeKind};
-use runtime::{AuthoredTables, AuthoredId, TableId, ValueKey};
+use runtime::AuthoredId;
+use runtime::{AuthoredTables, TableId, ValueKey};
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, Value};
 use slots::{NamedTable, SlotId, SlotPath, TableRows, ValueType};
@@ -90,7 +92,7 @@ fn shipped_drawn(
     values: Vec<(&str, Value)>,
 ) -> Result<Project> {
     let node = UiNode::new(
-        AuthoredId::new(0, utils::stable_hash(name)),
+        NodeId::new(0, utils::stable_hash(name)),
         name,
         UiNodeKind::Scene(PlacedScene::new(SHOWN)),
     );
@@ -99,7 +101,7 @@ fn shipped_drawn(
     if let Some((named, written)) = keys {
         let table = AuthoredTable::of_declared(&named, &TableRows::read(&named, &written)?)?;
         tables.set(
-            TableId::of_unwired_input(ROOT, node.id, &at("keys")?),
+            TableId::of_unwired_input(ROOT, AuthoredId::from(node.id), &at("keys")?),
             table.cells()?,
         );
     }
@@ -107,14 +109,14 @@ fn shipped_drawn(
         .map(|(input, value)| -> Result<(ValueKey, Value)> {
             let key = ValueKey::AuthoredValue {
                 scene: ROOT,
-                of: node.id,
+                of: AuthoredId::from(node.id),
                 slot: at(input)?,
             };
             Ok((key, value))
         })
         .collect::<Result<_>>()?;
     let drawing = UiNode::new(
-        AuthoredId::new(0, utils::stable_hash(drawn_by.built_in().id)),
+        NodeId::new(0, utils::stable_hash(drawn_by.built_in().id)),
         drawn_by.built_in().id,
         UiNodeKind::Scene(PlacedScene::new(DRAWING)),
     );

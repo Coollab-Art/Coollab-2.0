@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::{AuthoredId, UiNodeKind};
+use crate::document::{NodeId, UiNodeKind};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::EditingSpec;
@@ -19,7 +19,7 @@ use utils::{Result, internal_error};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetEditingSpec {
-    pub node: AuthoredId,
+    pub node: NodeId,
     /// `{"soft_range": {"min": 0, "max": null}, "drag_speed": 0.5, "step": 0.1}`
     /// (`null` an infinite end), or on a log scale `{"scale": "log",
     /// "drag_log_speed": 0.2}` (decades per cm); any part left out: as

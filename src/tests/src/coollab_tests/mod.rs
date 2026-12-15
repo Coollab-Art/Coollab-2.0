@@ -15,6 +15,7 @@ use crate::Result;
 use crate::graph_tests::verify_all_files_registered;
 use crate::test_definition::{Authored, IntoRoot, Root, TestDef};
 use compiler::SharedModuleResolver;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{
     UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
 };
@@ -23,7 +24,8 @@ use coollab_formats::{
     UiNodeKind, ValueDeclaration, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
-use runtime::{AuthoredTables, AuthoredId, TableId};
+use runtime::AuthoredId;
+use runtime::{AuthoredTables, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{BridgeStep, EditingSpec, LeafType, LibraryEntryId, SlotId, SlotType, ValueType};
 use std::collections::BTreeMap;
@@ -95,7 +97,7 @@ pub(super) fn as_the_document_holds(
 ) -> Result<()> {
     let set: Vec<TableId> = tables.ids().collect();
     for (node, slot, table) in place_owned_defaults(graph, scenes, None)? {
-        let id = TableId::of_unwired_input(graph.scene, node, &slot);
+        let id = TableId::of_unwired_input(graph.scene, AuthoredId::from(node), &slot);
         if !set.contains(&id) {
             tables.set(id, table.cells()?);
         }
@@ -147,7 +149,7 @@ fn with_bridge_copies(mut project: Project) -> Result<Project> {
 
 /// A UiNode labelled `label`, its id derived from the label.
 fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(AuthoredId::new(0, utils::stable_hash(label)), label, kind)
+    UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
 }
 
 /// From the output `output` of the UiNode at `from` into the input `input` of the one at `to`.

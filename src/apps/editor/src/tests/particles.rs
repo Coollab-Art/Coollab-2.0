@@ -22,7 +22,7 @@ use crate::document::test_support::{
     SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, location, rule_entry,
 };
 use crate::document::{
-    AuthoredId, PinKind, PortableNode, PortableNodes, SceneId, TableAt, UiNodeKind, input_id, output_id,
+    NodeId, PinKind, PortableNode, PortableNodes, SceneId, TableAt, UiNodeKind, input_id, output_id,
 };
 use crate::errors::StatusKey;
 use crate::placeable;
@@ -59,12 +59,12 @@ pub(super) fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
     editor.shown_scene()
 }
 
-pub(super) fn place_spray(editor: &mut TestEditor, scene: SceneId) -> AuthoredId {
+pub(super) fn place_spray(editor: &mut TestEditor, scene: SceneId) -> NodeId {
     place_rule(editor, scene, SPRAY)
 }
 
 /// The rule of the library file `file`, placed in `scene`.
-fn place_rule(editor: &mut TestEditor, scene: SceneId, file: &str) -> AuthoredId {
+fn place_rule(editor: &mut TestEditor, scene: SceneId, file: &str) -> NodeId {
     let rule = editor.node(AddNode {
         placing: entry_id(file).into(),
         place_at: PlaceAt::Free {
@@ -84,7 +84,7 @@ fn shows_a_particle(editor: &mut TestEditor) -> bool {
         .any(|pixel| pixel.0[..3].iter().any(|channel| *channel > 0))
 }
 
-pub(super) fn input_names(editor: &TestEditor, node: AuthoredId) -> Vec<String> {
+pub(super) fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
     (editor.document().node(node).unwrap().payload.scene_inputs())
         .map(|slot| slot.contract.id.to_string())
         .collect()
@@ -855,7 +855,7 @@ fn place_particles_previewed(
     editor: &mut TestEditor,
     graph: SceneId,
     particles: SceneId,
-) -> AuthoredId {
+) -> NodeId {
     editor.run_command(scene::Show { scene: graph }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(particles)),
@@ -869,7 +869,7 @@ fn place_particles_previewed(
     placed
 }
 
-fn set_min_rate(editor: &mut TestEditor, placed: AuthoredId, rate_in_hertz: f64) {
+fn set_min_rate(editor: &mut TestEditor, placed: NodeId, rate_in_hertz: f64) {
     editor
         .run_command(graph::SetSlotValue {
             node: placed,
@@ -1110,7 +1110,7 @@ fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
 }
 
 /// The sprite renderer, placed in `scene`.
-fn place_sprites(editor: &mut TestEditor, scene: SceneId) -> AuthoredId {
+fn place_sprites(editor: &mut TestEditor, scene: SceneId) -> NodeId {
     editor.node(AddNode {
         placing: built_in("particles.sprites").into(),
         place_at: PlaceAt::Free {
@@ -1201,7 +1201,7 @@ fn table_into_a_population(editor: &mut TestEditor, particles: SceneId) {
 
 /// The UiNode of a new table in `particles`, of one row whose column `at`
 /// plays the particles' position.
-fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> AuthoredId {
+fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId {
     let CommandOutput::Json(answer) = editor
         .run_command(table::New {
             place_at: Some(PlaceAt::Free {
@@ -1404,7 +1404,7 @@ fn a_rule_s_value_set_in_2d_keeps_its_z_in_3d() {
 }
 
 /// What the compile reads of the input `offset` of `node`, and the value set on it.
-fn read_and_held_offset(editor: &TestEditor, node: AuthoredId) -> (Vec<f64>, Value) {
+fn read_and_held_offset(editor: &TestEditor, node: NodeId) -> (Vec<f64>, Value) {
     let payload = &editor.document().node(node).unwrap().payload;
     let (read, misfit) =
         (payload.unwired_value(&SlotPath::of_slot(SlotId::new("offset").unwrap()))).unwrap();
@@ -1416,10 +1416,10 @@ fn read_and_held_offset(editor: &TestEditor, node: AuthoredId) -> (Vec<f64>, Val
 /// Pastes into `scene` a UiNode of the kind of `node`, `offset` set to `held`: the one pasted.
 fn paste_rule_holding(
     editor: &mut TestEditor,
-    node: AuthoredId,
+    node: NodeId,
     held: &Value,
     scene: SceneId,
-) -> AuthoredId {
+) -> NodeId {
     let kind = editor.document().node(node).unwrap().payload.kind().clone();
     let nodes = PortableNodes {
         nodes: vec![PortableNode {
@@ -1437,7 +1437,7 @@ fn paste_rule_holding(
         }],
         ..PortableNodes::default()
     };
-    let ids_in = |editor: &TestEditor| -> BTreeSet<AuthoredId> {
+    let ids_in = |editor: &TestEditor| -> BTreeSet<NodeId> {
         (editor.document().scene_graph(scene).unwrap().nodes())
             .map(|(id, _)| id)
             .collect()

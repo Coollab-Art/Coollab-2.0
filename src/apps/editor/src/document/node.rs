@@ -6,7 +6,7 @@
 //! canvas draws and wires: a slot, or a member of a Bundle slot the user
 //! split, drawn under it (`PinAddress`).
 
-use super::{AuthoredSceneSpec, DerivedEntries, AuthoredId, SceneId};
+use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
@@ -68,7 +68,7 @@ pub struct UiNode {
     /// Which particles a rule's stages run on, or a renderer draws: every
     /// particle for any other UiNode. Beside `kind`, like `enabled`.
     /// Recompiles when it changes.
-    pub(super) filter: ParticleFilter<AuthoredId>,
+    pub(super) filter: ParticleFilter<NodeId>,
     /// Beside `kind`, like `enabled`. Recompiles when it changes.
     pub(super) quality: QualityTrade,
     /// The input of another UiNode it feeds as the function placed there - its default, or a
@@ -220,7 +220,7 @@ pub struct AuthoredUiNode {
     pub split_pins: BTreeSet<PinAddress>,
     pub tables: BTreeMap<SlotPath, AuthoredTable>,
     pub enabled: bool,
-    pub filter: ParticleFilter<AuthoredId>,
+    pub filter: ParticleFilter<NodeId>,
     pub quality: QualityTrade,
     pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
@@ -252,7 +252,7 @@ impl UiNode {
     pub fn new(
         entries: &DerivedEntries,
         authored: AuthoredUiNode,
-        id: AuthoredId,
+        id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) -> Self {
         let AuthoredUiNode {
@@ -298,7 +298,7 @@ impl UiNode {
     pub(super) fn refresh_from_entries(
         &mut self,
         entries: &DerivedEntries,
-        id: AuthoredId,
+        id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) {
         self.instance_label = format!("{} #{}", self.name(entries), id);
@@ -451,7 +451,7 @@ impl UiNode {
         self.enabled
     }
 
-    pub fn filter(&self) -> &ParticleFilter<AuthoredId> {
+    pub fn filter(&self) -> &ParticleFilter<NodeId> {
         &self.filter
     }
 
@@ -926,7 +926,7 @@ pub fn output_id(name: &str) -> OutputId {
 }
 
 /// The one pin of an Output UiNode of a graph scene, its input.
-pub fn output_ui_node_pin(node: AuthoredId) -> InPin<AuthoredId> {
+pub fn output_ui_node_pin(node: NodeId) -> InPin<NodeId> {
     InPin {
         node,
         input: input_id(GRAPH_UI_NODE_PIN),
@@ -935,14 +935,14 @@ pub fn output_ui_node_pin(node: AuthoredId) -> InPin<AuthoredId> {
 
 /// An Output UiNode of a scene: the output it declares, and its label.
 pub struct OutputUiNode {
-    pub node: AuthoredId,
+    pub node: NodeId,
     pub id: SlotId,
     pub label: String,
 }
 
 /// The Output UiNodes of `graph`, in the order the scene's interface lists
 /// its outputs.
-pub fn output_ui_nodes(graph: &Graph<UiNode, AuthoredId>) -> Vec<OutputUiNode> {
+pub fn output_ui_nodes(graph: &Graph<UiNode, NodeId>) -> Vec<OutputUiNode> {
     let mut outputs: Vec<OutputUiNode> = graph
         .nodes()
         .filter_map(|(node, ui_node)| {

@@ -5,7 +5,7 @@ use crate::command::commands::graph::ResetWireConversion;
 use crate::command::commands::{graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::{command_button, command_button_with};
-use crate::document::{AuthoredId, WirePlug};
+use crate::document::{NodeId, WirePlug};
 use crate::editor_state::WidgetRenders;
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use crate::wire_conversion::{ChoiceLabel, range_label, resolution_choice_label};
@@ -23,7 +23,7 @@ use utils::capitalized;
 pub(super) fn show_wire(
     ui: &mut Ui,
     context: &InspectorContext,
-    wire: Wire<AuthoredId>,
+    wire: Wire<NodeId>,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) {
@@ -116,7 +116,7 @@ pub(super) fn show_wire(
 fn bridge_inspector(
     ui: &mut Ui,
     context: &InspectorContext,
-    wire: Wire<AuthoredId>,
+    wire: Wire<NodeId>,
     bridge: Bridge,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,

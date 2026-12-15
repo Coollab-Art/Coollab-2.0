@@ -5,7 +5,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, Edit, WirePlug, input_id, output_id};
+use crate::document::{Edit, NodeId, WirePlug, input_id, output_id};
 use coollab_formats::scene_for_quick_fix;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
@@ -22,9 +22,9 @@ use utils::{OptionExt, Result, internal_error};
 #[serde(deny_unknown_fields)]
 pub struct Connect {
     #[schemars(with = "schema::OutPin")]
-    pub from: OutPin<AuthoredId>,
+    pub from: OutPin<NodeId>,
     #[schemars(with = "schema::InPin")]
-    pub to: InPin<AuthoredId>,
+    pub to: InPin<NodeId>,
     /// The node to insert on a wire whose types do not plug, among those its
     /// refusal lists. Left out, the wire goes straight in.
     #[serde(default)]
@@ -128,9 +128,9 @@ impl StaticRisk for Connect {
 fn place_quick_fix(
     ctx: &mut CommandContext,
     quick_fix: QuickFix,
-    from: OutPin<AuthoredId>,
-    to: InPin<AuthoredId>,
-) -> Result<AuthoredId> {
+    from: OutPin<NodeId>,
+    to: InPin<NodeId>,
+) -> Result<NodeId> {
     let scene = ctx
         .document
         .scene_of(to.node)
@@ -139,7 +139,7 @@ fn place_quick_fix(
         format!("no scene fixes {quick_fix:?}, which availability refuses")
     })?;
     let pos = {
-        let at = |node: AuthoredId| ctx.document.node(node).map(|node| node.pos);
+        let at = |node: NodeId| ctx.document.node(node).map(|node| node.pos);
         let (from_pos, to_pos) = (at(from.node), at(to.node));
         from_pos
             .zip(to_pos)

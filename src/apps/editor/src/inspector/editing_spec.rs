@@ -1,7 +1,7 @@
 use super::value_widgets::soft_range_ends;
 use crate::command::commands::{graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
-use crate::document::{AuthoredId, UiNode, own_value_input};
+use crate::document::{NodeId, UiNode, own_value_input};
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use egui::{RichText, Ui};
 use slots::{Domain, DragSpeed, EditingSpec, Scale, SoftRange, Step};
@@ -14,7 +14,7 @@ use utils::FloatBits;
 /// decimals. Nothing for a type no number widget edits.
 pub(super) fn editing_spec_editor(
     ui: &mut Ui,
-    id: AuthoredId,
+    id: NodeId,
     node: &UiNode,
     spec: &EditingSpec,
     commands: &mut CommandQueue,

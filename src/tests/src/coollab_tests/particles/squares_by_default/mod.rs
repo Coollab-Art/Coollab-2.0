@@ -7,16 +7,16 @@ use super::{SPRITES, TableParticles};
 use crate::Result;
 use crate::coollab_tests::Project;
 use compiler::particles::ParticleShape;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::UiNode;
 use coollab_formats::{PlacedScene, UiNodeKind};
-use runtime::AuthoredId;
 use scene_format::Scenes;
 
 pub fn test() -> Result<Project> {
     TableParticles {
         shape: ParticleShape::Square,
         nodes: vec![UiNode::new(
-            AuthoredId::new(0, 3),
+            NodeId::new(0, 3),
             "sprites",
             UiNodeKind::Scene(PlacedScene::new(SPRITES)),
         )],

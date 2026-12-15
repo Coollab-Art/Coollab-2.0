@@ -6,8 +6,8 @@ use super::compilable::refresh_derived_entries;
 use super::events::Touched;
 use super::store::{StoredGraph, StoredNode};
 use super::{
-    AuthoredId, AuthoredSceneSpec, AuthoredUiNode, Changes, DerivedEntries, Document,
-    EntryInProject, EntrySource, GraphSource, SceneId, TableAt, UiNode, UiNodeKind, input_id,
+    AuthoredSceneSpec, AuthoredUiNode, Changes, DerivedEntries, Document, EntryInProject,
+    EntrySource, GraphSource, NodeId, SceneId, TableAt, UiNode, UiNodeKind, input_id,
     own_value_input, store,
 };
 use coollab_formats::PlacedAs;
@@ -159,7 +159,7 @@ impl Document {
     fn project_node(
         &mut self,
         scene: SceneId,
-        id: AuthoredId,
+        id: NodeId,
         changes: &mut Changes,
     ) -> Result<NodeChange> {
         let Some(raw) = store::node_read(&self.loro, scene, id)? else {
@@ -233,7 +233,7 @@ impl Document {
     }
 
     /// Notes that the tables the UiNode `node` holds for the inputs `slots` changed.
-    fn note_node_tables(&mut self, node: AuthoredId, slots: BTreeSet<SlotPath>) {
+    fn note_node_tables(&mut self, node: NodeId, slots: BTreeSet<SlotPath>) {
         for slot in slots {
             let table = TableAt::NodeInput { node, slot };
             self.table_changed_at.insert(table, self.revision);
@@ -391,7 +391,7 @@ impl Document {
             changes.scenes.insert(id);
         }
         // The UiNodes of the canvas no longer stored, with those nested in them.
-        let gone: Vec<AuthoredId> = (scene.graph.nodes().map(|(node, _)| node))
+        let gone: Vec<NodeId> = (scene.graph.nodes().map(|(node, _)| node))
             .filter(|node| !scene.is_nested(*node) && !stored.nodes.contains_key(node))
             .collect();
         for node in gone {
@@ -469,7 +469,7 @@ impl Document {
         nested.change
     }
 
-    fn forget_node(&mut self, node: AuthoredId, scene: SceneId) {
+    fn forget_node(&mut self, node: NodeId, scene: SceneId) {
         self.table_changed_at.retain(|table, _| {
             !matches!(table, TableAt::NodeInput { node: held_by, .. } if *held_by == node)
         });
@@ -486,9 +486,9 @@ impl Document {
 #[cfg(test)]
 type SceneWires = (
     SceneId,
-    Vec<Wire<AuthoredId>>,
-    BTreeSet<Wire<AuthoredId>>,
-    BTreeMap<InPin<AuthoredId>, slots::Conversion>,
+    Vec<Wire<NodeId>>,
+    BTreeSet<Wire<NodeId>>,
+    BTreeMap<InPin<NodeId>, slots::Conversion>,
 );
 
 /// An authored scene's UiNodes as shown, for a test to compare: their position,
@@ -497,7 +497,7 @@ type SceneWires = (
 #[cfg(test)]
 type SceneNodes = (
     SceneId,
-    Vec<(AuthoredId, egui::Pos2, super::UiNodeKind, String, bool)>,
+    Vec<(NodeId, egui::Pos2, super::UiNodeKind, String, bool)>,
 );
 
 /// A scene's own fields, for a test to compare: its name, folder and
@@ -621,8 +621,8 @@ impl Document {
 /// that changed, those it removed, whether the wires it holds by nesting them changed, and what of
 /// the scene that changed.
 struct NestedSet {
-    set: Vec<(AuthoredId, BTreeSet<SlotPath>)>,
-    removed: Vec<AuthoredId>,
+    set: Vec<(NodeId, BTreeSet<SlotPath>)>,
+    removed: Vec<NodeId>,
     wires_changed: bool,
     change: NodeChange,
 }
@@ -631,9 +631,9 @@ struct NestedSet {
 /// each where its outermost owner is, owned by `owner` through the input it is held under, with the
 /// wire it is held by: those nested in them after them.
 fn take_nested(
-    owner: AuthoredId,
+    owner: NodeId,
     node: &mut StoredNode,
-) -> Result<Vec<(AuthoredId, StoredNode, Wire<AuthoredId>)>> {
+) -> Result<Vec<(NodeId, StoredNode, Wire<NodeId>)>> {
     let mut nested = Vec::new();
     for (input, owned) in std::mem::take(&mut node.owned) {
         let mut child = owned.node;
@@ -660,12 +660,12 @@ fn take_nested(
 
 impl GraphSource {
     /// Whether `node` is nested in a UiNode of the canvas.
-    fn is_nested(&self, node: AuthoredId) -> bool {
+    fn is_nested(&self, node: NodeId) -> bool {
         self.owned_wires.contains_key(&node)
     }
 
     /// Removes the UiNode `node` of the canvas, and those nested in it: those removed.
-    fn remove_canvas_node(&mut self, node: AuthoredId) -> Vec<AuthoredId> {
+    fn remove_canvas_node(&mut self, node: NodeId) -> Vec<NodeId> {
         let mut removed = vec![node];
         removed.extend(self.nested.remove(&node).unwrap_or_default());
         for node in &removed {
@@ -679,8 +679,8 @@ impl GraphSource {
     /// each with the wire it is held by: those it held and no longer does removed.
     fn set_nested(
         &mut self,
-        top: AuthoredId,
-        nested: Vec<(AuthoredId, StoredNode, Wire<AuthoredId>)>,
+        top: NodeId,
+        nested: Vec<(NodeId, StoredNode, Wire<NodeId>)>,
         context: (&DerivedEntries, AuthoredSceneSpec),
     ) -> Result<NestedSet> {
         let mut result = NestedSet {
@@ -690,7 +690,7 @@ impl GraphSource {
             change: NodeChange::Layout,
         };
         let held = self.nested.remove(&top).unwrap_or_default();
-        let ids: Vec<AuthoredId> = nested.iter().map(|(id, _, _)| *id).collect();
+        let ids: Vec<NodeId> = nested.iter().map(|(id, _, _)| *id).collect();
         for gone in held.into_iter().filter(|node| !ids.contains(node)) {
             self.graph.remove_node(gone);
             self.owned_wires.remove(&gone);
@@ -766,7 +766,7 @@ impl GraphSource {
     /// a scene such as `placed_in`.
     fn set_node(
         &mut self,
-        id: AuthoredId,
+        id: NodeId,
         mut node: StoredNode,
         (entries, placed_in): (&DerivedEntries, AuthoredSceneSpec),
     ) -> Result<(NodeChange, BTreeSet<SlotPath>)> {
@@ -886,7 +886,7 @@ impl GraphSource {
     /// nothing, or what it does not take - is left unbound, showing the types it declares: the
     /// compile says why. Returns whether a placement changed. `order` is
     /// [`Self::dependency_order`].
-    fn project_bindings(&mut self, order: &[AuthoredId]) -> bool {
+    fn project_bindings(&mut self, order: &[NodeId]) -> bool {
         let mut rebound = false;
         for &id in order {
             let Some(node) = self.graph.node(id) else {
@@ -913,8 +913,8 @@ impl GraphSource {
     /// Every UiNode, each after those wired into it by the wires the
     /// document holds, shown or not - so it holds while placements settle;
     /// a cycle is cut where the walk first meets it.
-    fn dependency_order(&self) -> Vec<AuthoredId> {
-        let mut producers: BTreeMap<AuthoredId, Vec<AuthoredId>> = BTreeMap::new();
+    fn dependency_order(&self) -> Vec<NodeId> {
+        let mut producers: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
         for wire in self.held_wires() {
             producers
                 .entry(wire.to.node)
@@ -933,7 +933,7 @@ impl GraphSource {
     /// member of a pin recomposed since. A UiNode whose pins are not known yet
     /// keeps its wires: nothing is known about its pins.
     fn project_wires(&mut self) -> Result<()> {
-        let shown: BTreeSet<Wire<AuthoredId>> = self
+        let shown: BTreeSet<Wire<NodeId>> = self
             .held_wires()
             .filter(|wire| {
                 let (Some(from), Some(to)) = (
@@ -948,7 +948,7 @@ impl GraphSource {
                         || to.payload.input_pin(wire.to.input).is_some())
             })
             .collect();
-        let current: BTreeSet<Wire<AuthoredId>> = self.graph.wires().iter().copied().collect();
+        let current: BTreeSet<Wire<NodeId>> = self.graph.wires().iter().copied().collect();
         for wire in current.difference(&shown) {
             self.graph.disconnect(*wire);
         }

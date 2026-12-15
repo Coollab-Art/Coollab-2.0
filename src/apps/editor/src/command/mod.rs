@@ -30,7 +30,7 @@ pub use palette::{Palette, PaletteRow};
 use crate::command::commands::table::RowAt;
 use crate::controllers::Controllers;
 use crate::document::{
-    Changes, Document, Edit, MappingId, AuthoredId, AuthoredIdMinter, ParticleChanges, SceneId, TableAt,
+    AuthoredIdMinter, Changes, Document, Edit, MappingId, NodeId, ParticleChanges, SceneId, TableAt,
 };
 use crate::errors::Errors;
 use crate::feedback::Feedback;
@@ -147,7 +147,7 @@ pub trait CommandId {
 #[derive(Clone, Debug, PartialEq)]
 pub enum CommandOutput {
     Nothing,
-    Node(AuthoredId),
+    Node(NodeId),
     Json(serde_json::Value),
     /// A PNG.
     Image(Vec<u8>),
@@ -448,18 +448,18 @@ pub struct Coalesce {
 /// the same set of nodes does.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 pub enum CoalesceKey {
-    NodePositions(BTreeSet<AuthoredId>),
+    NodePositions(BTreeSet<NodeId>),
     /// The value set on an input of a UiNode, by its slot.
     SlotValue {
-        node: AuthoredId,
+        node: NodeId,
         slot: SlotId,
     },
     /// The conversion of the wire into this input.
-    WireConversion(#[schemars(with = "schema::InPin")] InPin<AuthoredId>),
+    WireConversion(#[schemars(with = "schema::InPin")] InPin<NodeId>),
     /// How the value of a Value or an Input UiNode is edited.
-    EditingSpec(AuthoredId),
+    EditingSpec(NodeId),
     /// What a UiNode places renders at, times the render size.
-    ResolutionScale(AuthoredId),
+    ResolutionScale(NodeId),
     /// What an authored scene renders at, times its render size.
     SceneResolutionScale(SceneId),
     /// What a controller mapping does: a drag of its range.
@@ -475,7 +475,7 @@ pub enum CoalesceKey {
     /// The frequencies a band of an Audio Levels UiNode reads: a drag of one of its edges sets
     /// its center and its width at once, one undo entry.
     BandSpan {
-        node: AuthoredId,
+        node: NodeId,
         band: BandId,
     },
 }
@@ -483,7 +483,7 @@ pub enum CoalesceKey {
 impl CoalesceKey {
     /// The key of the value of the input `slot` of `node`, whatever sets it: its widget or a
     /// controller.
-    pub fn slot_value(node: AuthoredId, slot: &SlotId) -> Self {
+    pub fn slot_value(node: NodeId, slot: &SlotId) -> Self {
         CoalesceKey::SlotValue {
             node,
             slot: slot.clone(),

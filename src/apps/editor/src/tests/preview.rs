@@ -4,7 +4,7 @@ use super::{connect, place, reload_library_file};
 use crate::command::commands;
 use crate::command::commands::preview::SeekBy;
 use crate::command::{CoalesceKey, CommandCompletion, CommandOutput};
-use crate::document::AuthoredId;
+use crate::document::NodeId;
 use crate::errors::StatusKey;
 use crate::project::{MANIFEST, Playback, PreviewView, read_view};
 use crate::test_harness::TestEditor;
@@ -539,7 +539,7 @@ pub(super) fn export(editor: &mut TestEditor, width: u32, height: u32) -> image:
 /// logical facts", on purpose: the state kept or emptied lives in a GPU
 /// buffer, only observable in what it renders. The tests compare it with itself, so a restyle of the
 /// trail keeps them meaningful.
-fn trail_red(editor: &mut TestEditor, trail: AuthoredId) -> u8 {
+fn trail_red(editor: &mut TestEditor, trail: NodeId) -> u8 {
     render(editor, trail).get_pixel(0, 0).0[0]
 }
 

@@ -6,12 +6,13 @@
 //! What the document stores of it, and what the lowering matches on.
 
 use crate::default_function::slot_stand_in_function;
+use crate::ui_graph::NodeId;
 use crate::{AudioBands, ExpressionDeclaration};
 use crate::{HeldRule, RuleId};
 use compiler::ir::ValueFunctionType;
 use compiler::particles::Dimension;
+use runtime::ValueKey;
 use runtime::operations::prelude::DataType;
-use runtime::{AuthoredId, ValueKey};
 use scene_format::{EntryMetadata, InterfaceState, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
@@ -903,10 +904,10 @@ impl OutputDeclaration {
 /// its Value UiNode `node` through, or the default of its Input UiNode
 /// `node` while shown on its own: its input [`VALUE_INPUT`], an unwired
 /// input like any other.
-pub fn own_ui_node_value_key(scene: SceneId, node: AuthoredId) -> ValueKey {
+pub fn own_ui_node_value_key(scene: SceneId, node: NodeId) -> ValueKey {
     ValueKey::AuthoredValue {
         scene,
-        of: node,
+        of: node.into(),
         slot: SlotPath::of_slot(value_input_id()),
     }
 }

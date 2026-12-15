@@ -7,7 +7,7 @@ use super::library_copies::render;
 use super::undo;
 use crate::command::commands::{project, scene, user_settings};
 use crate::document::test_support::input;
-use crate::document::{ASSETS_FOLDER, AssetFile, AudioSource, AuthoredId, SceneId, UiNodeKind};
+use crate::document::{ASSETS_FOLDER, AssetFile, AudioSource, NodeId, SceneId, UiNodeKind};
 use crate::errors::StatusKey;
 use crate::placeable::{DanglingWire, PlaceAt};
 use crate::project::ImportMode;
@@ -457,7 +457,7 @@ fn solid_png(path: &Path, rgba: [u8; 4]) {
 }
 
 /// Imports the image at `path` and places it, answering its UiNode.
-fn import_and_place(editor: &mut TestEditor, path: &Path) -> AuthoredId {
+fn import_and_place(editor: &mut TestEditor, path: &Path) -> NodeId {
     let scene = editor.shown_scene();
     editor
         .run_command(project::Import {
@@ -594,7 +594,7 @@ fn place_then_break_origin(
     editor: &mut TestEditor,
     folder: &Path,
     unreadable: &str,
-) -> (PathBuf, AuthoredId, SceneId) {
+) -> (PathBuf, NodeId, SceneId) {
     let path = folder.join("white.fs");
     std::fs::write(&path, WHITE).unwrap();
     let node = import_and_place(editor, &path);

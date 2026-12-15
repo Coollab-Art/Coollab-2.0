@@ -7,7 +7,7 @@ use crate::command::commands::Placing;
 use crate::command::commands::graph::{AddNode, MoveNodeIntoWire};
 use crate::document::test_support::input_ui_node_pin;
 use crate::document::test_support::{entry_id, image_output};
-use crate::document::{AuthoredId, input_id, output_id};
+use crate::document::{NodeId, input_id, output_id};
 use crate::placeable::{self, Fits};
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit};
 use crate::test_harness::TestEditor;
@@ -70,7 +70,7 @@ fn completing_on_a_transition_s_to_connects_to() {
         input: Some(SlotId::new("end_image").unwrap()),
     });
     // Not the wire from the image its other input places while nothing is wired into it.
-    let into: Vec<InPin<AuthoredId>> = (wires(&editor).into_iter())
+    let into: Vec<InPin<NodeId>> = (wires(&editor).into_iter())
         .filter(|wire| wire.from.node == generator)
         .map(|wire| wire.to)
         .collect();
@@ -117,7 +117,7 @@ fn a_number_wire_into_an_entry_with_no_archetype_connects_its_first_number_input
         },
         input: None,
     });
-    let into: Vec<InPin<AuthoredId>> = wires(&editor).into_iter().map(|wire| wire.to).collect();
+    let into: Vec<InPin<NodeId>> = wires(&editor).into_iter().map(|wire| wire.to).collect();
     assert_eq!(
         into,
         [InPin {

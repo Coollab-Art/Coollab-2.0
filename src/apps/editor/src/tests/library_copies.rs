@@ -13,7 +13,7 @@ use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{
     DISK_BRICK, OUTLINE_BRICK, POST_PROCESS_REORDERED, brick_entry, entry_id, location,
 };
-use crate::document::{AuthoredId, Origin, SceneId};
+use crate::document::{NodeId, Origin, SceneId};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
@@ -22,7 +22,7 @@ use egui::Pos2;
 use scene_format::{EntryDeclaration, EntryMetadata};
 use std::collections::BTreeSet;
 
-fn input_names(editor: &TestEditor, node: AuthoredId) -> Vec<String> {
+fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
     editor
         .document()
         .node(node)
@@ -76,7 +76,7 @@ fn placing_gives_the_copy_the_entry_s_metadata_and_placing_again_refreshes_it() 
 }
 
 /// The name of the scene the UiNode `node` places.
-fn scene_name(editor: &TestEditor, node: AuthoredId) -> String {
+fn scene_name(editor: &TestEditor, node: NodeId) -> String {
     let document = editor.document();
     document
         .node(node)
@@ -182,7 +182,7 @@ fn a_library_change_while_open_is_hot_reloaded_off_the_undo_history() {
 }
 
 /// The 4x4 render of what the UiNode `node` shows: what the preview would.
-pub(super) fn render(editor: &mut TestEditor, node: AuthoredId) -> image::RgbaImage {
+pub(super) fn render(editor: &mut TestEditor, node: NodeId) -> image::RgbaImage {
     render_node(editor, node);
     let CommandOutput::Image(png) = editor
         .run_command(render::Image {
@@ -344,13 +344,13 @@ fn a_default_function_in_use_is_kept_by_a_cleanup() {
 }
 
 /// The entry the UiNode `node` places.
-fn placed_entry(editor: &TestEditor, node: AuthoredId) -> SceneId {
+fn placed_entry(editor: &TestEditor, node: NodeId) -> SceneId {
     let payload = &editor.document().node(node).unwrap().payload;
     payload.kind().scene().unwrap()
 }
 
 /// The copy the Outline the UiNode `node` places resolves its default shape to.
-fn default_disk_of(editor: &TestEditor, node: AuthoredId) -> SceneId {
+fn default_disk_of(editor: &TestEditor, node: NodeId) -> SceneId {
     let document = editor.document();
     let dependencies = document.dependencies(placed_entry(editor, node)).unwrap();
     dependencies.owned_entry_copies[&entry_id("Bricks/Disk.clbbrick")]
@@ -405,7 +405,7 @@ fn updating_only_one_node_leaves_the_others_offered_the_update() {
     assert_ne!(placed_entry(&editor, first), placed_entry(&editor, second));
     assert_ne!(default_disk_of(&editor, first), old_disk);
     assert_eq!(default_disk_of(&editor, second), old_disk);
-    let available = |editor: &mut TestEditor, node: AuthoredId| {
+    let available = |editor: &mut TestEditor, node: NodeId| {
         !matches!(
             editor
                 .try_run_command(graph::UpdateOnlyNode { node })

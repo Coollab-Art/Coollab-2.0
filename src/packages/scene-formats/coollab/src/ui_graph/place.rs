@@ -8,6 +8,7 @@ use super::{
 };
 use crate::default_function::{has_no_function_unwired, places_a_function};
 use crate::graph_scene::returned_code_type;
+use crate::ui_graph::NodeId;
 use crate::ui_node_kind::{function_of_a_position_2d_accepts, graph_ui_node_pin_id};
 use crate::{
     AuthoredSceneKind, DEFAULT_FUNCTION_INPUT, GRAPH_UI_NODE_PIN, InputDeclaration,
@@ -22,8 +23,9 @@ use compiler::pin::{
     baked_data_type,
 };
 use compiler::{BoundFunction, BoundSlots, OutputsAs};
+use runtime::AuthoredId;
 use runtime::operations::prelude::{DataType, DtyImageSize};
-use runtime::{EntryDeclaration, AuthoredId, UiNodePath};
+use runtime::{EntryDeclaration, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
     Arriving, Binding, BoundTypes, Dimension, Form, GridShape, InheritedRole, InputSlot,
@@ -67,7 +69,7 @@ pub(crate) struct GraphIndex<'a> {
     into: HashMap<UiNodeIndex, Vec<&'a UiConnection>>,
     out_of: HashMap<UiNodeIndex, Vec<&'a UiConnection>>,
     /// The UiNodes each UiNode owns ([`UiNode::owner`]), with the input each feeds.
-    owned_by: HashMap<AuthoredId, Vec<(UiNodeIndex, &'a SlotId)>>,
+    owned_by: HashMap<NodeId, Vec<(UiNodeIndex, &'a SlotId)>>,
 }
 
 impl<'a> GraphIndex<'a> {
@@ -557,7 +559,7 @@ impl<'a> SceneLowering<'a> {
         if let Some(size) = render_size {
             plug_render_size(&mut call, size)?;
         }
-        call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id));
+        call.call_site = Some(UiNodePath::inside(&self.enclosing, ui_node.id.into()));
         call.bake_setting = ui_node.quality.bake_setting;
         if let Some(implicit) = implicit {
             call.input_pin(implicit.id.as_str())?

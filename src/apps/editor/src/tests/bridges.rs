@@ -6,7 +6,7 @@
 use super::{all_nodes, load_shipped_entries, nodes, place, render_output, undo, wires};
 use crate::command::commands::graph::{Connect, Delete, Duplicate, ExpandBridge, SetSlotValue};
 use crate::document::test_support::{input, location};
-use crate::document::{AuthoredId, WirePlug, output_id};
+use crate::document::{NodeId, WirePlug, output_id};
 use crate::test_harness::TestEditor;
 use coollab_formats::ui_graph::Owner;
 use egui::Pos2;
@@ -15,7 +15,7 @@ use slots::prelude::{LengthValue, Value};
 use slots::{Bridge, SlotId};
 
 /// The Lissajous wired into a Soft Shape's shape: a curve into a shape, through Curve to Shape.
-fn lissajous_into_a_soft_shape(editor: &mut TestEditor) -> Wire<AuthoredId> {
+fn lissajous_into_a_soft_shape(editor: &mut TestEditor) -> Wire<NodeId> {
     const LISSAJOUS: &str = "Curves/Lissajous.clbbrick";
     const SOFT_SHAPE: &str = "Shapes/Soft Shape.clbbrick";
     const BRIDGE_STEPS: [&str; 2] = [
@@ -51,7 +51,7 @@ fn lissajous_into_a_soft_shape(editor: &mut TestEditor) -> Wire<AuthoredId> {
     wire
 }
 
-fn bridge_nodes(editor: &TestEditor, to: InPin<AuthoredId>) -> Vec<AuthoredId> {
+fn bridge_nodes(editor: &TestEditor, to: InPin<NodeId>) -> Vec<NodeId> {
     editor.document().bridge_nodes(to)
 }
 
@@ -157,7 +157,7 @@ fn a_bridged_wire_duplicated_goes_through_scenes_of_its_own() {
         })
         .unwrap();
     editor.settle();
-    let copies: Vec<AuthoredId> = nodes(&editor).difference(&before).copied().collect();
+    let copies: Vec<NodeId> = nodes(&editor).difference(&before).copied().collect();
     let copied_soft_shape = (copies.iter())
         .find(|copy| {
             (editor.document().node(**copy))

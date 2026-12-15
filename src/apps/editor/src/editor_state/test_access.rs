@@ -1,6 +1,6 @@
 use super::EditorState;
 use crate::command::{Answer, Command, History, Palette, Reply};
-use crate::document::{Document, Edit, AuthoredId};
+use crate::document::{Document, Edit, NodeId};
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::NodeGraphState;
 use crate::performance_report::PerformanceBundle;
@@ -28,7 +28,7 @@ impl EditorState {
     /// The value the preview's simulation reads `node`'s unwired `slot`
     /// through, as its last step read it. `None` while that input is not
     /// compiled.
-    pub fn slot_value_read(&self, node: AuthoredId, slot: &str) -> Option<Value> {
+    pub fn slot_value_read(&self, node: NodeId, slot: &str) -> Option<Value> {
         let key = (self.document).unwired_input_key(node, &SlotId::new(slot).ok()?)?;
         let simulation = self.gpu_lane.preview.simulation()?;
         simulation.values().value(&key).cloned()
@@ -62,7 +62,7 @@ impl EditorState {
     /// Shows the scene of `node` and renders `node` in place of its output,
     /// or the output again for `None` ([`NodeGraphState::render_in_tests`]).
     #[cfg(test)]
-    pub fn render_in_tests(&mut self, node: Option<AuthoredId>) {
+    pub fn render_in_tests(&mut self, node: Option<NodeId>) {
         if let Some(scene) = node.and_then(|node| self.document.scene_of(node)) {
             self.node_graph.show_scene(scene);
         }

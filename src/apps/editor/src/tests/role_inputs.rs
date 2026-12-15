@@ -13,7 +13,7 @@ use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene};
 use crate::command::commands::history::Batch;
 use crate::command::commands::{SceneToRun, canvas};
 use crate::document::test_support::{brick_entry, entry_id, input};
-use crate::document::{AuthoredId, PinKind, TakesAFunction, WirePlug, output_id};
+use crate::document::{NodeId, PinKind, TakesAFunction, WirePlug, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
@@ -24,7 +24,7 @@ use slots::{SlotId, ValueType};
 use std::collections::BTreeSet;
 
 /// Places the test library's Brick `name`, unpreviewed.
-fn add(editor: &mut TestEditor, name: &str, x: f32) -> AuthoredId {
+fn add(editor: &mut TestEditor, name: &str, x: f32) -> NodeId {
     let scene = editor.shown_scene();
     editor.node(AddNode {
         placing: entry_id(&format!("Bricks/{name}.clbbrick")).into(),
@@ -37,7 +37,7 @@ fn add(editor: &mut TestEditor, name: &str, x: f32) -> AuthoredId {
 }
 
 /// The output of a Brick, `main`.
-fn main_of(node: AuthoredId) -> OutPin<AuthoredId> {
+fn main_of(node: NodeId) -> OutPin<NodeId> {
     OutPin {
         node,
         output: output_id("main"),
@@ -49,7 +49,7 @@ fn id(text: &str) -> SlotId {
 }
 
 /// What the dropdown of the input `slot` of `node` lists, by name.
-fn listed(editor: &TestEditor, node: AuthoredId, slot: &str) -> Vec<String> {
+fn listed(editor: &TestEditor, node: NodeId, slot: &str) -> Vec<String> {
     let input = (editor.document()).function_input(node, &id(slot)).unwrap();
     (input.fitting_scenes(editor.document(), editor.scene_library()))
         .into_iter()
@@ -58,13 +58,13 @@ fn listed(editor: &TestEditor, node: AuthoredId, slot: &str) -> Vec<String> {
 }
 
 /// Picks the test library's Brick `name` for the input `slot` of `node`.
-fn pick(editor: &mut TestEditor, node: AuthoredId, slot: &str, name: &str) {
+fn pick(editor: &mut TestEditor, node: NodeId, slot: &str, name: &str) {
     editor.run_command(pick_brick(node, slot, name)).unwrap();
     editor.settle();
 }
 
 /// The command picking the test library's Brick `name` for the input `slot` of `node`.
-fn pick_brick(node: AuthoredId, slot: &str, name: &str) -> PickScene {
+fn pick_brick(node: NodeId, slot: &str, name: &str) -> PickScene {
     PickScene {
         node,
         slot: slot.to_owned(),
@@ -74,7 +74,7 @@ fn pick_brick(node: AuthoredId, slot: &str, name: &str) -> PickScene {
 
 /// The name of what the input `slot` of `node` places: the scene picked, else its default - both
 /// a UiNode it owns.
-fn placed_into(editor: &TestEditor, node: AuthoredId, slot: &str) -> Option<String> {
+fn placed_into(editor: &TestEditor, node: NodeId, slot: &str) -> Option<String> {
     let document = editor.document();
     let owned = document.owned_at(node, &id(slot))?;
     let scene = document.node(owned)?.payload.scene()?;

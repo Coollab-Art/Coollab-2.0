@@ -1,7 +1,7 @@
 use super::hint;
 use crate::command::commands::{graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
-use crate::document::{AuthoredId, QualityTrade};
+use crate::document::{NodeId, QualityTrade};
 use crate::number_widget::{NumberWidget, Shown, gesture_ended};
 use compiler::{BakeDecisions, BakeSetting};
 use egui::{RichText, Ui};
@@ -12,7 +12,7 @@ use slots::{Domain, ResolutionScale, SoftRange};
 /// (`bake_decisions`).
 pub(super) fn quality_editor(
     ui: &mut Ui,
-    id: AuthoredId,
+    id: NodeId,
     quality: QualityTrade,
     bake_decisions: &BakeDecisions,
     commands: &mut CommandQueue,
@@ -23,7 +23,7 @@ pub(super) fn quality_editor(
         .id_salt(("inspector_advanced", id))
         .show(ui, |ui| {
             bake_row(ui, id, quality.bake_setting, commands);
-            let mut decided = bake_decisions.of_ui_node(id).peekable();
+            let mut decided = bake_decisions.of_ui_node(id.into()).peekable();
             if decided.peek().is_none() {
                 return hint(
                     ui,
@@ -38,7 +38,7 @@ pub(super) fn quality_editor(
 
 fn node_resolution_scale_row(
     ui: &mut Ui,
-    id: AuthoredId,
+    id: NodeId,
     scale: ResolutionScale,
     commands: &mut CommandQueue,
 ) {
@@ -91,7 +91,7 @@ pub(super) fn resolution_scale_field(
     )
 }
 
-fn bake_row(ui: &mut Ui, id: AuthoredId, bake: BakeSetting, commands: &mut CommandQueue) {
+fn bake_row(ui: &mut Ui, id: NodeId, bake: BakeSetting, commands: &mut CommandQueue) {
     ui.horizontal(|ui| {
         ui.label("Bake").on_hover_text(
             "Whether the nodes reading what it outputs read it from an image computed once per pixel, or compute it at each read. Auto bakes where it estimates a bake cheaper and losing no detail; Always may trade detail for speed; Never may only cost speed.",

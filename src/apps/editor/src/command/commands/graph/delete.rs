@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredId, Document, input_id};
+use crate::document::{Document, NodeId, input_id};
 use egui_noodle::{InPin, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -19,19 +19,19 @@ use utils::Result;
 /// be named: the canvas never does.
 #[derive(Deserialize, JsonSchema)]
 pub struct Delete {
-    pub nodes: Vec<AuthoredId>,
+    pub nodes: Vec<NodeId>,
     /// Wires to remove that touch none of `nodes` - those go with the node.
     #[schemars(with = "Vec<schema::Wire>")]
-    pub wires: Vec<Wire<AuthoredId>>,
+    pub wires: Vec<Wire<NodeId>>,
     /// The wires closing the chains `nodes` sat in.
     #[schemars(with = "Vec<schema::Wire>")]
     #[serde(alias = "bridges")]
-    pub reconnections: Vec<Wire<AuthoredId>>,
+    pub reconnections: Vec<Wire<NodeId>>,
 }
 
 impl Delete {
     /// Removes the wire into `input` of `node`; nothing when there is none.
-    pub fn unplugging(document: &Document, node: AuthoredId, input: &SlotId) -> Self {
+    pub fn unplugging(document: &Document, node: NodeId, input: &SlotId) -> Self {
         let to = InPin {
             node,
             input: input_id(input.as_str()),

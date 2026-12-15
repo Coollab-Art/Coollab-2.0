@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::{AuthoredId, Edit};
+use crate::document::{Edit, NodeId};
 use egui::Vec2;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -16,7 +16,7 @@ use utils::Result;
 /// `EndEntry` with the same key.
 #[derive(Deserialize, JsonSchema)]
 pub struct MoveNodesBy {
-    pub nodes: BTreeSet<AuthoredId>,
+    pub nodes: BTreeSet<NodeId>,
     /// Graph space.
     #[schemars(with = "schema::Xy")]
     pub delta: Vec2,

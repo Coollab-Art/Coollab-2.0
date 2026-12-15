@@ -767,14 +767,14 @@ pub fn scene_kind(document: &mut Document, name: &str) -> UiNodeKind {
 }
 
 /// Every fixture below is an ISF, and an ISF names its output "image".
-pub fn image_output(node: AuthoredId) -> egui_noodle::OutPin<AuthoredId> {
+pub fn image_output(node: NodeId) -> egui_noodle::OutPin<NodeId> {
     egui_noodle::OutPin {
         node,
         output: output_id("image"),
     }
 }
 
-pub fn input(node: AuthoredId, name: &str) -> egui_noodle::InPin<AuthoredId> {
+pub fn input(node: NodeId, name: &str) -> egui_noodle::InPin<NodeId> {
     egui_noodle::InPin {
         node,
         input: input_id(name),
@@ -799,7 +799,7 @@ pub fn scene(document: &mut Document) -> SceneId {
 }
 
 /// Adds a UiNode the way a command would, through an edit.
-pub fn place(document: &mut Document, minter: &mut AuthoredIdMinter, name: &str) -> AuthoredId {
+pub fn place(document: &mut Document, minter: &mut AuthoredIdMinter, name: &str) -> NodeId {
     let id = minter.mint();
     Edit::AddNode {
         id,
@@ -812,14 +812,14 @@ pub fn place(document: &mut Document, minter: &mut AuthoredIdMinter, name: &str)
     id
 }
 
-pub fn wire(from: AuthoredId, to: AuthoredId, input_name: &str) -> Wire<AuthoredId> {
+pub fn wire(from: NodeId, to: NodeId, input_name: &str) -> Wire<NodeId> {
     Wire {
         from: image_output(from),
         to: input(to, input_name),
     }
 }
 
-pub fn add_wire(document: &mut Document, wire: Wire<AuthoredId>) {
+pub fn add_wire(document: &mut Document, wire: Wire<NodeId>) {
     Edit::AddWire {
         wire,
         conversion: None,
@@ -829,7 +829,7 @@ pub fn add_wire(document: &mut Document, wire: Wire<AuthoredId>) {
 }
 
 /// The one pin of an Input UiNode of a graph scene, its output.
-pub fn input_ui_node_pin(node: AuthoredId) -> OutPin<AuthoredId> {
+pub fn input_ui_node_pin(node: NodeId) -> OutPin<NodeId> {
     OutPin {
         node,
         output: output_id(GRAPH_UI_NODE_PIN),

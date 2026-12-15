@@ -42,7 +42,7 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, AuthoredId, AuthoredIdMinter, Document, Edit, NewVersion,
+    AssetFile, AssetId, AssetPlan, AuthoredIdMinter, Document, Edit, NewVersion, NodeId,
     PortableAsset, PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId,
     UiNodeKind, ValueAddress, input_id, new_scene_id,
 };
@@ -113,7 +113,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
 /// Available only while every UiNode named is in the document.
 fn require_nodes<'a>(
     ctx: &CommandContext,
-    nodes: impl IntoIterator<Item = &'a AuthoredId>,
+    nodes: impl IntoIterator<Item = &'a NodeId>,
 ) -> Availability {
     match nodes
         .into_iter()
@@ -486,9 +486,9 @@ fn add_portable_nodes(
     scene: SceneId,
     offset: egui::Vec2,
     parts: ArchetypeParts,
-    given: &BTreeMap<AuthoredId, AuthoredId>,
-    kept_owners: &BTreeSet<AuthoredId>,
-) -> Result<BTreeMap<AuthoredId, AuthoredId>> {
+    given: &BTreeMap<NodeId, NodeId>,
+    kept_owners: &BTreeSet<NodeId>,
+) -> Result<BTreeMap<NodeId, NodeId>> {
     // The files first: the scenes name them.
     let mut assets = BTreeMap::new();
     for (id, portable) in nodes.assets {
@@ -549,7 +549,7 @@ fn add_portable_nodes(
 
     let rename_scene = |old: SceneId| scenes.get(&old).copied().unwrap_or(old);
     let added = pasted_ids(&nodes.nodes, rename_scene, given, ctx.node_ids);
-    let owner_here = |node: AuthoredId| {
+    let owner_here = |node: NodeId| {
         (added.get(&node).copied()).or_else(|| kept_owners.contains(&node).then_some(node))
     };
     let mut wires = nodes.wires;
@@ -703,7 +703,7 @@ fn add_portable_nodes(
 fn owners_first(mut nodes: Vec<PortableNode>) -> Vec<PortableNode> {
     let mut ordered = Vec::with_capacity(nodes.len());
     while !nodes.is_empty() {
-        let pending: BTreeSet<AuthoredId> = nodes.iter().map(|node| node.id).collect();
+        let pending: BTreeSet<NodeId> = nodes.iter().map(|node| node.id).collect();
         let (ready, waiting): (Vec<_>, Vec<_>) = nodes.into_iter().partition(|node| {
             let owner = node.owner.as_ref().and_then(Owner::fed);
             !owner.is_some_and(|(owner, _)| owner != node.id && pending.contains(&owner))
@@ -726,10 +726,10 @@ fn owners_first(mut nodes: Vec<PortableNode>) -> Vec<PortableNode> {
 fn pasted_ids(
     nodes: &[PortableNode],
     rename_scene: impl Fn(SceneId) -> SceneId,
-    given: &BTreeMap<AuthoredId, AuthoredId>,
+    given: &BTreeMap<NodeId, NodeId>,
     minter: &mut AuthoredIdMinter,
-) -> BTreeMap<AuthoredId, AuthoredId> {
-    let is_pasted = |id: AuthoredId| nodes.iter().any(|node| node.id == id);
+) -> BTreeMap<NodeId, NodeId> {
+    let is_pasted = |id: NodeId| nodes.iter().any(|node| node.id == id);
     let mut added = BTreeMap::new();
     let mut owned = Vec::new();
     for node in nodes {
@@ -771,8 +771,8 @@ fn pasted_ids(
 /// collapsed into an input, takes another, which no UiNode placed there later can take again.
 fn add_again_under_id(
     ctx: &mut CommandContext,
-    id: AuthoredId,
-    new_id: AuthoredId,
+    id: NodeId,
+    new_id: NodeId,
     change: impl FnOnce(&mut PortableNode),
 ) -> Result<()> {
     let scene = (ctx.document.scene_of(id))
@@ -782,7 +782,7 @@ fn add_again_under_id(
         .with_internal_context(|| format!("node {id} is gone"))?;
     change(root);
     // Its owner stays where it is: nested in it again, collapsed into one of its inputs.
-    let kept_owners: BTreeSet<AuthoredId> = root
+    let kept_owners: BTreeSet<NodeId> = root
         .owner
         .as_ref()
         .and_then(Owner::node)
@@ -790,8 +790,8 @@ fn add_again_under_id(
         .collect();
     let nesting = (root.owner.as_ref().and_then(Owner::fed))
         .map(|(owner, input)| (owner, input_id(input.as_str())));
-    let moved: BTreeSet<AuthoredId> = portable.nodes.iter().map(|node| node.id).collect();
-    let mut outside: BTreeSet<Wire<AuthoredId>> = (moved.iter())
+    let moved: BTreeSet<NodeId> = portable.nodes.iter().map(|node| node.id).collect();
+    let mut outside: BTreeSet<Wire<NodeId>> = (moved.iter())
         .flat_map(|node| ctx.document.wires_of(*node))
         .filter(|wire| !moved.contains(&wire.from.node) || !moved.contains(&wire.to.node))
         .collect();
@@ -834,7 +834,7 @@ fn add_again_under_id(
         &BTreeMap::from([(id, new_id)]),
         &kept_owners,
     )?;
-    let renamed = |node: AuthoredId| added.get(&node).copied().unwrap_or(node);
+    let renamed = |node: NodeId| added.get(&node).copied().unwrap_or(node);
     for (wire, conversion) in outside {
         let wire = Wire {
             from: OutPin {

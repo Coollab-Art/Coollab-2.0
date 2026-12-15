@@ -14,12 +14,12 @@ use crate::command::commands::graph::{
 };
 use crate::command::commands::{canvas, scene, table};
 use crate::document::test_support::{brick_entry, entry_id, input};
-use crate::document::{AuthoredId, SceneId, input_id, output_id};
+use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
-use runtime::Data;
+use runtime::{AuthoredId, Data};
 use slots::prelude::{LengthValue, NumberValue, Value};
 use slots::{SlotId, ValueType};
 use std::collections::BTreeSet;
@@ -29,7 +29,7 @@ use utils::ErrorKind;
 /// new table wired into it, selected, and answers the table's scene too: its
 /// `y` made a text, so that `x` is its one number, which a scene reading one
 /// number reads.
-fn on_each_row(editor: &mut TestEditor, wired: bool) -> (AuthoredId, Option<SceneId>) {
+fn on_each_row(editor: &mut TestEditor, wired: bool) -> (NodeId, Option<SceneId>) {
     let (on_each_row, table) = placed(editor, "test.on_each_row", wired);
     if let Some(scene) = table {
         editor
@@ -48,7 +48,7 @@ fn on_each_row(editor: &mut TestEditor, wired: bool) -> (AuthoredId, Option<Scen
 }
 
 /// Places the built-in scene `id`, as [`on_each_row`] does.
-fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (AuthoredId, Option<SceneId>) {
+fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (NodeId, Option<SceneId>) {
     let table = wired.then(|| new_table(editor));
     let on_each_row = editor.node(AddNode {
         placing: built_in(id).into(),
@@ -85,7 +85,7 @@ fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (AuthoredId, Option
 }
 
 /// What the dropdown of the function input of `node` lists, by name.
-fn listed(editor: &TestEditor, node: AuthoredId) -> Vec<String> {
+fn listed(editor: &TestEditor, node: NodeId) -> Vec<String> {
     let inputs = editor.document().function_inputs(node);
     (inputs[0].fitting_scenes(editor.document(), editor.scene_library()))
         .into_iter()
@@ -94,14 +94,14 @@ fn listed(editor: &TestEditor, node: AuthoredId) -> Vec<String> {
 }
 
 /// Picks `scene` for the function input of `node`.
-fn pick(editor: &mut TestEditor, node: AuthoredId, scene: SceneToRun) {
+fn pick(editor: &mut TestEditor, node: NodeId, scene: SceneToRun) {
     let pick = pick_scene(editor, node, scene);
     editor.run_command(pick).unwrap();
     editor.settle();
 }
 
 /// The command picking `scene` for the function input of `node`.
-fn pick_scene(editor: &TestEditor, node: AuthoredId, scene: SceneToRun) -> PickScene {
+fn pick_scene(editor: &TestEditor, node: NodeId, scene: SceneToRun) -> PickScene {
     let slot = {
         let node = editor.document().node(node).unwrap();
         let slot = node.payload.inputs_called_on_rows().next().unwrap();
@@ -129,7 +129,7 @@ fn numbers(column: &runtime::BufferData) -> Vec<f64> {
 }
 
 /// The project's copy of the scene picked for `node`'s function: the scene of the UiNode it owns.
-fn picked(editor: &TestEditor, node: AuthoredId) -> SceneId {
+fn picked(editor: &TestEditor, node: NodeId) -> SceneId {
     let document = editor.document();
     let (_, owned) = (document.nodes())
         .find(|(_, owned)| {
@@ -180,7 +180,7 @@ fn a_picked_scene_is_called_on_each_row() {
     // Nothing picked yet: the compile says so, on the UiNode.
     let error = editor.take_error().unwrap();
     assert_eq!(error.kind(), ErrorKind::User);
-    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row));
+    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.into()));
 
     let compiles = editor.compiles_ended();
     pick(&mut editor, on_each_row, built_in("test.double_x").into());
@@ -247,7 +247,7 @@ fn a_picked_scene_gone_is_an_error_on_its_node() {
     editor.settle();
     let error = editor.take_error().unwrap();
     assert_eq!(error.kind(), ErrorKind::User);
-    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row));
+    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.into()));
 }
 
 /// Filter, built in, on a table of `x` and `y`: its dropdown lists the
@@ -346,7 +346,7 @@ fn a_pick_is_there_again_after_a_restart() {
 }
 
 /// Picks the library's `entry` for the input `slot` of `node`.
-fn pick_entry(editor: &mut TestEditor, node: AuthoredId, slot: &str, entry: &str) {
+fn pick_entry(editor: &mut TestEditor, node: NodeId, slot: &str, entry: &str) {
     editor
         .run_command(PickScene {
             node,
@@ -358,19 +358,19 @@ fn pick_entry(editor: &mut TestEditor, node: AuthoredId, slot: &str, entry: &str
 }
 
 /// The UiNode `owner` owns for its input `slot`.
-fn owned(editor: &TestEditor, owner: AuthoredId, slot: &str) -> AuthoredId {
+fn owned(editor: &TestEditor, owner: NodeId, slot: &str) -> NodeId {
     let slot = SlotId::new(slot).unwrap();
     editor.document().owned_at(owner, &slot).unwrap()
 }
 
 /// The value set on the input `slot` of `node`.
-fn slot_value(editor: &TestEditor, node: AuthoredId, slot: &str) -> Option<Value> {
+fn slot_value(editor: &TestEditor, node: NodeId, slot: &str) -> Option<Value> {
     let node = editor.document().node(node).unwrap();
     node.payload.slot_value(input_id(slot)).cloned()
 }
 
 /// An Outline whose shape is a Square picked, its size edited.
-fn outline_of_an_edited_square(editor: &mut TestEditor) -> (AuthoredId, AuthoredId) {
+fn outline_of_an_edited_square(editor: &mut TestEditor) -> (NodeId, NodeId) {
     let outline = place(editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
     pick_entry(editor, outline, "shape", "Bricks/Square.clbbrick");
     let square = owned(editor, outline, "shape");
@@ -389,10 +389,10 @@ const QUARTER: Value = Value::Length(LengthValue(0.25));
 
 /// What the UiNode `copy`, a copy of an Outline of `square`, owns for its shape: a copy of
 /// `square`, placing its scene, its size as edited, hidden - never selected.
-fn assert_copied_with_its_square(editor: &TestEditor, copy: AuthoredId, square: AuthoredId) {
+fn assert_copied_with_its_square(editor: &TestEditor, copy: NodeId, square: NodeId) {
     let copied = owned(editor, copy, "shape");
     assert_ne!(copied, square);
-    let scene_of = |node: AuthoredId| editor.document().node(node).unwrap().payload.scene();
+    let scene_of = |node: NodeId| editor.document().node(node).unwrap().payload.scene();
     assert_eq!(scene_of(copied), scene_of(square));
     assert_eq!(slot_value(editor, copied, "size"), Some(QUARTER));
     assert!(!selection(editor).contains(&copied));
@@ -438,8 +438,8 @@ fn main(p: vec2f) -> f32 {
 "#;
 
 /// The one UiNode selected.
-fn selected(editor: &TestEditor) -> AuthoredId {
-    let selected: Vec<AuthoredId> = selection(editor).into_iter().collect();
+fn selected(editor: &TestEditor) -> NodeId {
+    let selected: Vec<NodeId> = selection(editor).into_iter().collect();
     let [node] = selected[..] else {
         panic!("one node selected, not {selected:?}");
     };
@@ -488,7 +488,7 @@ fn selecting_a_pick_selects_its_owner() {
 }
 
 /// Selects `node` alone, the Inspector showing it.
-fn select(editor: &mut TestEditor, node: AuthoredId) {
+fn select(editor: &mut TestEditor, node: NodeId) {
     editor
         .run_command(canvas::Select {
             nodes: BTreeSet::from([node]),
@@ -499,13 +499,13 @@ fn select(editor: &mut TestEditor, node: AuthoredId) {
 }
 
 /// Whether the wire into the input `slot` of `node` comes from `from`.
-fn is_wired_from(editor: &TestEditor, from: AuthoredId, node: AuthoredId, slot: &str) -> bool {
+fn is_wired_from(editor: &TestEditor, from: NodeId, node: NodeId, slot: &str) -> bool {
     let wire = editor.document().wire_into(input(node, slot));
     wire.is_some_and(|wire| wire.from.node == from)
 }
 
 /// The UiNode wired into the input `slot` of `node`.
-fn wired_into(editor: &TestEditor, node: AuthoredId, slot: &str) -> AuthoredId {
+fn wired_into(editor: &TestEditor, node: NodeId, slot: &str) -> NodeId {
     editor
         .document()
         .wire_into(input(node, slot))
@@ -560,7 +560,7 @@ fn an_expanded_default_carries_the_values_its_owner_set_as_its_own() {
     });
     editor.settle();
     let soft_shape = owned(&editor, sprites, "sprite");
-    let set_by_owner = |editor: &TestEditor, node: AuthoredId| {
+    let set_by_owner = |editor: &TestEditor, node: NodeId| {
         let node = editor.document().node(node).unwrap();
         node.payload.values_set_by_owner().clone()
     };
@@ -640,7 +640,7 @@ fn a_node_wired_into_a_function_input_collapses_into_it() {
         "Bricks/Square.clbbrick",
         Pos2::new(-300.0, 0.0),
     );
-    let connect = |editor: &mut TestEditor, to: AuthoredId| {
+    let connect = |editor: &mut TestEditor, to: NodeId| {
         editor
             .run_command(Connect {
                 from: egui_noodle::OutPin {
@@ -708,7 +708,7 @@ fn a_rule_places_its_default_and_picks_another_in_its_place() {
     });
     editor.settle();
     assert!(editor.take_error().is_none());
-    let scene_of = |editor: &TestEditor, node: AuthoredId| {
+    let scene_of = |editor: &TestEditor, node: NodeId| {
         let scene = editor
             .document()
             .node(node)

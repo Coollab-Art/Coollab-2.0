@@ -11,7 +11,7 @@
 use crate::attribute_icons::{DISABLED_ICON, ENABLED_ICON, attribute_icon};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    DerivedEntries, Document, AuthoredId, Origin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
+    DerivedEntries, Document, NodeId, Origin, PinKind, SceneId, UiNode, UiNodeKind, WirePlug,
     input_id, output_id,
 };
 use crate::preview_profile::PreviewProfile;
@@ -40,15 +40,15 @@ pub struct GraphContent<'a> {
     outdated: &'a BTreeMap<SceneId, Origin>,
     commands: &'a mut CommandQueue,
     /// What is wrong on each UiNode that has an error, for its badge.
-    node_errors: BTreeMap<AuthoredId, String>,
+    node_errors: BTreeMap<NodeId, String>,
     /// The UiNodes an error points at while the pointer is on it.
-    highlighted: Vec<AuthoredId>,
+    highlighted: Vec<NodeId>,
     /// What each UiNode's badge reads, while the performance setting is on.
     performance_badges: Option<PerformanceBadges<'a>>,
     /// The theme the type colours are picked for.
     theme: Theme,
     /// The UiNode whose Update button was clicked this frame: its menu of updates opens.
-    update_menu_requested: Option<AuthoredId>,
+    update_menu_requested: Option<NodeId>,
 }
 
 /// What the UiNodes' performance badges read.
@@ -64,8 +64,8 @@ impl<'a> GraphContent<'a> {
         document: &'a Document,
         outdated: &'a BTreeMap<SceneId, Origin>,
         commands: &'a mut CommandQueue,
-        node_errors: BTreeMap<AuthoredId, String>,
-        highlighted: Vec<AuthoredId>,
+        node_errors: BTreeMap<NodeId, String>,
+        highlighted: Vec<NodeId>,
         performance_badges: Option<PerformanceBadges<'a>>,
         theme: Theme,
     ) -> Self {
@@ -83,14 +83,14 @@ impl<'a> GraphContent<'a> {
 
     /// The UiNode whose Update button was clicked while it was shown, whose menu of updates
     /// opens.
-    pub fn update_menu_requested(&self) -> Option<AuthoredId> {
+    pub fn update_menu_requested(&self) -> Option<NodeId> {
         self.update_menu_requested
     }
 }
 
 impl NodeContent for GraphContent<'_> {
     type Node = UiNode;
-    type Id = AuthoredId;
+    type Id = NodeId;
 
     /// A UiNode another owns - the function placed into one of its inputs - is shown inside it,
     /// in the Inspector.
@@ -149,7 +149,7 @@ impl NodeContent for GraphContent<'_> {
     /// The title, a badge when something is wrong on the UiNode, a button when
     /// what it runs has another version, and an outline while
     /// an error toast points at it.
-    fn header(&mut self, ui: &mut Ui, id: AuthoredId, node: &UiNode) {
+    fn header(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode) {
         let title = self.title(node);
         // What it runs besides what it places too - the default functions its unwired inputs
         // place, the modules its code imports: the one place their copies show.
@@ -222,7 +222,7 @@ impl NodeContent for GraphContent<'_> {
 
     /// Allowed, or refused with UiNodes to insert on it, which the drop offers:
     /// as `graph.connect` answers.
-    fn may_connect(&mut self, from: OutPin<AuthoredId>, to: InPin<AuthoredId>) -> bool {
+    fn may_connect(&mut self, from: OutPin<NodeId>, to: InPin<NodeId>) -> bool {
         self.document.compute_plug(from, to).may_connect()
     }
 
@@ -254,7 +254,7 @@ impl NodeContent for GraphContent<'_> {
 
     /// Its performance badge, while the setting is on: above it, so it never
     /// makes the UiNode grow.
-    fn above(&mut self, ui: &mut Ui, id: AuthoredId, _node: &UiNode) {
+    fn above(&mut self, ui: &mut Ui, id: NodeId, _node: &UiNode) {
         if let Some(badges) = &self.performance_badges
             && let Some(timing) = badges.profile.node_timing(id)
         {
@@ -268,7 +268,7 @@ impl NodeContent for GraphContent<'_> {
     }
 
     /// The conversion the wire applies, where it has a choice.
-    fn wire_badge(&mut self, wire: &Wire<AuthoredId>) -> Option<&str> {
+    fn wire_badge(&mut self, wire: &Wire<NodeId>) -> Option<&str> {
         self.document.projected_plug(*wire)?.badge.as_deref()
     }
 
@@ -289,9 +289,9 @@ impl NodeContent for GraphContent<'_> {
     /// [`Document::verify_move_into_wire`].
     fn pins_onto_wire(
         &mut self,
-        id: AuthoredId,
+        id: NodeId,
         node: &UiNode,
-        wire: &Wire<AuthoredId>,
+        wire: &Wire<NodeId>,
     ) -> Option<(InputId, OutputId)> {
         let interface = node.interface()?;
         let plugs = |plug: WirePlug| plug.verify_plugs_or_unknown().is_ok();
@@ -336,7 +336,7 @@ const ARGUMENT_NOTE: &str = "<- argument";
 /// `ink`, the title's.
 pub fn node_toggles(
     ui: &mut Ui,
-    id: AuthoredId,
+    id: NodeId,
     node: &UiNode,
     entries: &DerivedEntries,
     ink: Color32,

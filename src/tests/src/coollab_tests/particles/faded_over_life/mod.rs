@@ -14,12 +14,14 @@ use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
 use coollab_formats::shipped_modules;
+use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings,
     ParticleScenes, PlacedScene, RuleCall, RuleId, UiNodeKind,
 };
-use runtime::{AuthoredTables, AuthoredId, ValueKey};
+use runtime::AuthoredId;
+use runtime::{AuthoredTables, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{LengthValue, Value};
 use slots::{SlotId, SlotPath, SlotType};
@@ -37,7 +39,7 @@ pub fn test() -> Result<Project> {
     let size = (
         ValueKey::AuthoredValue {
             scene: PARTICLES,
-            of: born_large.id,
+            of: AuthoredId::from(born_large.id),
             slot: SlotPath::of_slot(SlotId::new("size")?),
         },
         Value::Length(LengthValue(0.12)),
@@ -155,5 +157,5 @@ fn rule(entry: RuleId) -> UiNodeKind {
 }
 
 fn ui_node(counter: u64, label: &str, kind: UiNodeKind) -> UiNode {
-    UiNode::new(AuthoredId::new(0, counter), label, kind)
+    UiNode::new(NodeId::new(0, counter), label, kind)
 }
