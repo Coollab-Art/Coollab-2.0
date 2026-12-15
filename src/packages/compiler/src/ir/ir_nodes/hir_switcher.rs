@@ -2,7 +2,7 @@
 
 use crate::Callee;
 use crate::compile::{BodyOutput, BodySignature};
-use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirNode, TypedHirNode};
+use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirNode, HoldsCallees, TypedHirNode};
 use crate::image::flat_color_initial;
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
@@ -31,21 +31,32 @@ pub struct HirSwitcher {
     /// In seconds. Exists only while a transition does - see `set_transition`.
     #[hir_node(no_setter)]
     transition_duration: Option<InputPin<DtyNumber>>,
-    /// One scene per clip, each a unit of its own, compiled on its own (`add_clip`).
     #[hir_node(callees)]
-    clips: Vec<Callee>,
+    clips: Vec<SwitcherClip>,
     /// Each column's clip, by its index in `clips`.
     columns: Vec<Option<usize>>,
-    /// What each clip does while hidden, by its index in `clips`.
-    while_hidden: Vec<WhileHidden>,
     #[hir_node(callees)]
     transition: Option<Callee>,
     /// What it shows while it shows no clip: a transparent image of the render size.
     #[hir_node(callees)]
-    nothing: Callee,
+    transparent_fill: Callee,
     /// Its pins of the roles it reads: the clock it derives its clips' clocks from, then the
-    /// roles its clips, transition and `nothing` read, which it forwards.
+    /// roles its clips, transition and `transparent_fill` read, which it forwards.
     role_inputs: Vec<InputPin<TypedAtConstruction>>,
+}
+
+/// One clip of a switcher (`runtime`'s `Clip`).
+#[derive(Debug, Clone)]
+pub struct SwitcherClip {
+    /// A unit of its own, compiled on its own (`HirSwitcher::add_clip`).
+    pub scene: Callee,
+    pub while_hidden: WhileHidden,
+}
+
+impl HoldsCallees for SwitcherClip {
+    fn add_callees(&self, callees: &mut Vec<Callee>) {
+        self.scene.add_callees(callees);
+    }
 }
 
 /// The parts of the clock a switcher reads to derive its clips' clocks from, each a role pin
@@ -66,9 +77,8 @@ impl Default for HirSwitcher {
             transition_duration: None,
             clips: Vec::new(),
             columns: Vec::new(),
-            while_hidden: Vec::new(),
             transition: None,
-            nothing: Callee::body(
+            transparent_fill: Callee::body(
                 "what a switcher shows while it shows no clip",
                 Box::new(flat_color_initial(ColorValue::TRANSPARENT)),
                 BodySignature {
@@ -105,15 +115,17 @@ impl HirSwitcher {
             self.columns.resize(column + 1, None);
         }
         self.columns[column] = Some(self.clips.len());
-        self.clips.push(Callee::body(
-            "a switcher's clip",
-            scene,
-            BodySignature {
-                parameters: Vec::new(),
-                outputs: vec![shown_as_a_color()],
-            },
-        ));
-        self.while_hidden.push(while_hidden);
+        self.clips.push(SwitcherClip {
+            scene: Callee::body(
+                "a switcher's clip",
+                scene,
+                BodySignature {
+                    parameters: Vec::new(),
+                    outputs: vec![shown_as_a_color()],
+                },
+            ),
+            while_hidden,
+        });
         self.update_role_inputs();
         Ok(())
     }
@@ -164,7 +176,7 @@ impl HirSwitcher {
             .collect();
     }
 
-    pub fn clips(&self) -> &[Callee] {
+    pub fn clips(&self) -> &[SwitcherClip] {
         &self.clips
     }
 
@@ -173,21 +185,17 @@ impl HirSwitcher {
         &self.columns
     }
 
-    /// What each clip does while hidden, by its index in `clips`.
-    pub fn while_hidden(&self) -> &[WhileHidden] {
-        &self.while_hidden
-    }
-
-    /// Its clips, then its transition, then `nothing`: the order `OpSwitcher` indexes them in.
+    /// Its clips, then its transition, then `transparent_fill`: the order `OpSwitcher` indexes
+    /// them in.
     pub(crate) fn bodies(&self) -> Vec<&Callee> {
-        (self.clips.iter())
+        (self.clips.iter().map(|clip| &clip.scene))
             .chain(&self.transition)
-            .chain(std::iter::once(&self.nothing))
+            .chain(std::iter::once(&self.transparent_fill))
             .collect()
     }
 
-    pub(crate) fn nothing(&self) -> &Callee {
-        &self.nothing
+    pub(crate) fn transparent_fill(&self) -> &Callee {
+        &self.transparent_fill
     }
 
     /// The crossfade to run on a switch, its own compilation unit: the outgoing and the incoming

@@ -2,7 +2,6 @@
 //! (`WhileHidden`).
 
 use super::*;
-use crate::operations::WhileHidden;
 use crate::operations::prelude::ShownColumns;
 use crate::{AuthoredId, UiNodePath};
 use slots::SlotType;
@@ -55,7 +54,9 @@ fn switching_clips(
         per_body: vec![read.clone(), read],
     };
     let mut switcher = switcher_op(&mut functions, &mut pool, column, vec![clip, clip], roles);
-    switcher.while_hidden = vec![while_hidden; 2];
+    for clip in &mut switcher.clips {
+        clip.while_hidden = while_hidden;
+    }
     switcher.call_site = Some(UiNodePath::of_ui_node(AuthoredId::new(0, 9)));
     switcher.clock = crate::operations::ReceivedClock {
         current_time: InputPin::new(Operand::Parameter(0)),
@@ -163,12 +164,15 @@ fn what_a_placed_switcher_shows_is_published() {
         .unwrap();
     let clock = Clock::of_fixed_step(0, 0, Duration::from_millis(16), 60.0);
     shown_at(&mut runtime, &mut simulation, clock, 1);
+    let shown: Vec<_> = (simulation.switchers_shown().into_iter())
+        .map(|(site, _, shown)| (site, shown))
+        .collect();
     assert_eq!(
-        simulation.switchers_shown(),
+        shown,
         [(
             UiNodePath::of_ui_node(AuthoredId::new(0, 9)),
             ShownColumns {
-                shown: Some(1),
+                current: Some(1),
                 outgoing: None
             }
         )]

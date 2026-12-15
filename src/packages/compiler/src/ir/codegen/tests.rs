@@ -489,13 +489,13 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
     graph.set_output(switcher);
 
     let executable = compile_blocking(Box::new(graph)).unwrap();
-    let scenes = executable
+    let clips = executable
         .entry_function()
         .code
         .operations
         .iter()
         .find_map(|operation| match operation {
-            Operation::Switcher(switcher) => Some(switcher.scenes.clone()),
+            Operation::Switcher(switcher) => Some(switcher.clips.clone()),
             _ => None,
         })
         .expect("the switcher is an operation of the root");
@@ -513,8 +513,8 @@ fn a_switcher_shows_a_radiance_scene_as_a_color_and_leaves_a_color_one() {
             .any(|operation| matches!(operation, Operation::ConvertImage(_)));
         (returned, tonemaps, converts)
     };
-    assert_eq!(shown(scenes[0]), (DataType::COLOR_IMAGE, true, true));
-    assert_eq!(shown(scenes[1]), (DataType::COLOR_IMAGE, false, false));
+    assert_eq!(shown(clips[0].scene), (DataType::COLOR_IMAGE, true, true));
+    assert_eq!(shown(clips[1].scene), (DataType::COLOR_IMAGE, false, false));
 }
 
 /// Two HirNodes reading one value in one unit are our bug: a producer fans out.

@@ -237,7 +237,7 @@ fn a_switchers_selection_survives_an_unrelated_edit() {
     set_int(&mut previous, "active", 1);
     step(&mut runtime, &mut previous);
     let selected = |simulation: &Simulation| {
-        (simulation.switchers_shown().first()).map(|(_, shown)| (shown.shown, shown.outgoing))
+        (simulation.switchers_shown().first()).map(|(_, _, shown)| *shown)
     };
     let before = selected(&previous);
     assert!(before.is_some());

@@ -1,6 +1,6 @@
 use crate::Clock;
 use crate::gpu::wgpu_context::DeviceGeneration;
-use crate::graph::{CallingOp, LoadedExecutable, SimulationState};
+use crate::graph::{CallPath, CallingOp, LoadedExecutable, SimulationState};
 use crate::UiNodePath;
 use crate::operations::prelude::ShownColumns;
 use crate::jobs::HeldJobs;
@@ -189,14 +189,20 @@ impl Simulation {
         self.stepped_on
     }
 
-    /// What each switcher a UiNode placed shows after the last step, by the UiNode placing it:
-    /// listed once per call reaching it, so a scene placed twice lists its switchers twice.
-    pub fn switchers_shown(&self) -> Vec<(UiNodePath, ShownColumns)> {
-        (self.state.switchers.iter())
-            .filter_map(|((_, calling_op), state)| match calling_op {
-                CallingOp::Placed(site) => Some((site.clone(), state.shown())),
+    /// What each switcher a UiNode placed shows after the last step, by the UiNode placing it
+    /// and the call it runs in: listed once per call reaching it, so a scene placed twice lists
+    /// its switchers twice. Sorted by the UiNode, then the call.
+    // TODO(Switcher) Nothing reads it yet: the editor's grid will (step 6b, group 5).
+    pub fn switchers_shown(&self) -> Vec<(UiNodePath, CallPath, ShownColumns)> {
+        let mut shown: Vec<_> = (self.state.switchers.iter())
+            .filter_map(|((path, calling_op), state)| match calling_op {
+                CallingOp::Placed(site) => Some((site.clone(), path.clone(), state.shown())),
                 CallingOp::Unplaced(_) => None,
             })
-            .collect()
+            .collect();
+        shown.sort_by(|(site, path, _), (other_site, other_path, _)| {
+            (site, path).cmp(&(other_site, other_path))
+        });
+        shown
     }
 }

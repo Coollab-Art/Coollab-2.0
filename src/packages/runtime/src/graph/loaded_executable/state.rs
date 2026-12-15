@@ -125,6 +125,19 @@ impl PartialEq for CallPath {
 
 impl Eq for CallPath {}
 
+/// By the route's hash: an order that means nothing, but the same each run of a build.
+impl Ord for CallPath {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.key.cmp(&other.key)
+    }
+}
+
+impl PartialOrd for CallPath {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 impl std::hash::Hash for CallPath {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         self.key.hash(hasher);

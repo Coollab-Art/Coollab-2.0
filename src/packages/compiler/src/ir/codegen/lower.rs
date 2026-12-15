@@ -303,10 +303,13 @@ impl Lower for HirSwitcher {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        let scenes = self
-            .clips()
-            .iter()
-            .map(|clip| codegen.link_body(clip))
+        let clips = (self.clips().iter())
+            .map(|clip| {
+                Ok(Clip {
+                    scene: codegen.link_body(&clip.scene)?,
+                    while_hidden: clip.while_hidden,
+                })
+            })
             .collect::<Result<Vec<_>>>()?;
         // The transition takes the two images it blends and how far along it is, so unlike a
         // clip it is a *parameterized* unit.
@@ -328,10 +331,9 @@ impl Lower for HirSwitcher {
             call_site: self.call_site.clone(),
             selection: codegen.lower_pin(&self.selection)?,
             columns: self.columns().to_vec(),
-            scenes,
-            while_hidden: self.while_hidden().to_vec(),
+            clips,
             transition,
-            nothing: codegen.link_body(self.nothing())?,
+            transparent_fill: codegen.link_body(self.transparent_fill())?,
             clock,
             roles: codegen.forwarded_roles(self.role_inputs(), &self.bodies())?,
         };

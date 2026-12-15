@@ -60,7 +60,8 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
 /// Implements `InputPins` from the fields, in their order. Its pins: every
 /// field whose type names an `InputPin` or an `UntypedInputPin` (bare, or in
 /// an `Option` or a `Vec`), and every field marked `#[input_pins]`, a type
-/// holding pins of its own (which derives `InputPins` too). Its
+/// deriving `InputPins` too: one holding pins of its own, or a callee beside
+/// its configuration (a switcher's `Clip`). Its
 /// configuration, what keys it beside its inputs' keys: every other field
 /// but the functions it calls, marked `#[callee]` (their output keys say
 /// what they computed), and the fields marked `#[not_keyed]` (where it sits:
@@ -72,6 +73,8 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
 /// A callee is a `DataFunctionId`, bare or in an `Option` or a `Vec`: a field
 /// naming one otherwise is refused, as is one not marked, so nothing it holds
 /// beside it is dropped from the configuration, nor a callee keyed by its id.
+/// A callee with configuration beside it goes in a type of its own, deriving
+/// `InputPins`, in a field marked `#[input_pins]`.
 #[proc_macro_derive(InputPins, attributes(input_pins, not_keyed, keyed_by, callee))]
 pub fn derive_input_pins(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);

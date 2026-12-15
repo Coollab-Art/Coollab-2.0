@@ -4,9 +4,9 @@ use crate::graph::pin_resolver::CallArgument;
 use crate::jobs::{Await, InlineSpawn, JobTable, ModeKind, Placeholder, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
-    CallRate, OpAudioVolume, OpCall, OpConvert, OpDecodeImage, OpFlatColorImage, OpImageSize,
+    CallRate, Clip, OpAudioVolume, OpCall, OpConvert, OpDecodeImage, OpFlatColorImage, OpImageSize,
     OpLoadFile, OpMatchOption, OpSplitImageSize, OpStateRead, OpStateWrite, OpSwitcher,
-    StateDeclaration, StateId,
+    StateDeclaration, StateId, WhileHidden,
 };
 use crate::operations::{EncodedField, OpUniformBuffer, Uniform};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
@@ -144,14 +144,14 @@ fn switcher_op(
     scenes: Vec<DataFunctionId>,
     mut roles: ForwardedRoles,
 ) -> OpSwitcher {
-    let nothing = {
-        let mut nothing_pool = Pool::default();
-        let color = constant(&mut nothing_pool, Value::Color(ColorValue::TRANSPARENT));
-        let size = constant(&mut nothing_pool, Value::ImageSize(ImageSizeValue(size())));
+    let transparent_fill = {
+        let mut fill_pool = Pool::default();
+        let color = constant(&mut fill_pool, Value::Color(ColorValue::TRANSPARENT));
+        let size = constant(&mut fill_pool, Value::ImageSize(ImageSizeValue(size())));
         functions
             .add(DataFunctionCode {
                 operations: vec![flat_color(color, size)],
-                constants: nothing_pool.constants,
+                constants: fill_pool.constants,
                 outputs: vec![DataFunctionOutput::untyped(output_of(0))],
                 ..DataFunctionCode::default()
             })
@@ -171,10 +171,14 @@ fn switcher_op(
         call_site: None,
         selection: InputPin::new(selection),
         columns: (0..scenes.len()).map(Some).collect(),
-        while_hidden: vec![crate::operations::WhileHidden::Resume; scenes.len()],
-        scenes,
+        clips: (scenes.into_iter())
+            .map(|scene| Clip {
+                scene,
+                while_hidden: WhileHidden::Resume,
+            })
+            .collect(),
         transition: None,
-        nothing,
+        transparent_fill,
         clock,
         roles,
     }

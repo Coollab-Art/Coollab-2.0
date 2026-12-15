@@ -41,8 +41,8 @@ pub(crate) struct Planner<Op> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlanStateChange {
     Nothing,
-    /// A switcher's selection, and its clips' clocks.
-    Selection,
+    /// A switcher's state - what it shows, the crossfade under way - and its clips' clocks.
+    SwitcherState,
     /// The steps of its callee, at a rate of its own: run while the op is
     /// decided, they read every argument it passes.
     CalleeSteps,
