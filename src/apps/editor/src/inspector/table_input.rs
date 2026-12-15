@@ -7,7 +7,7 @@ use super::color_ramp::color_ramp;
 use super::keyframe_editor::keyframe_editor;
 use crate::command::CommandQueue;
 use crate::command::commands::table::{AddRow, RemoveRow, RowAt, table_at};
-use crate::document::{Document, NodeId, ProjectedNode, TableAt, input_id};
+use crate::document::{Document, InputValues, NodeId, TableAt, input_id};
 use crate::editor_state::WidgetRenders;
 use crate::errors::show_error_body;
 use crate::table_tab::show_cell;
@@ -24,13 +24,13 @@ pub(super) fn table_inputs(
     ui: &mut Ui,
     document: &Document,
     id: NodeId,
-    node: ProjectedNode<'_>,
+    values: InputValues<'_>,
     wired: &BTreeSet<InputId>,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> usize {
     let mut shown = 0;
-    for slot in node.scene_inputs() {
+    for slot in values.pins().scene_inputs() {
         let Some(named) = slot.contract.slot_type().named_table() else {
             continue;
         };
@@ -41,7 +41,7 @@ pub(super) fn table_inputs(
         ui.separator();
         // Its label, and in the corner how to use its widget, on hover.
         ui.horizontal(|ui| {
-            ui.label(RichText::new(slot.label(node.dimension())).strong());
+            ui.label(RichText::new(slot.label(values.pins().dimension())).strong());
             if let Some(help) = help_of(named) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     help_icon(ui, help)

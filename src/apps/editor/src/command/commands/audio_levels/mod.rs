@@ -14,10 +14,12 @@ pub use remove_band::RemoveBand;
 pub use rename_band::RenameBand;
 pub use set_band_span::SetBandSpan;
 
-use super::graph::{available_node, edit_kind};
+use super::graph::edit_kind;
+use crate::command::commands::require_nodes;
 use crate::command::{Availability, CommandContext};
 use crate::document::NodeId;
 use coollab_formats::{AudioBand, AudioBands, BandId, InlineScene};
+use scene_format::Placed;
 use utils::{Result, internal_error};
 
 /// The bands of the Audio Levels UiNode `node`; unavailable for a UiNode gone or of another kind.
@@ -25,10 +27,15 @@ fn available_bands<'a>(
     ctx: &'a CommandContext,
     node: NodeId,
 ) -> std::result::Result<&'a AudioBands, Availability> {
-    let (id, kind) = available_node(ctx, Some(node))?;
-    let Some(InlineScene::AudioLevels(bands)) = kind.inline() else {
+    if !ctx.document.contains(node) {
+        return Err(require_nodes(ctx, [&node]));
+    }
+    let placed = ctx.document.placement(node);
+    let Some(Placed::Inline(InlineScene::AudioLevels(bands))) =
+        placed.map(|placed| &placed.placement.placed)
+    else {
         return Err(Availability::unavailable(format!(
-            "node {id} is no Audio Levels node"
+            "node {node} is no Audio Levels node"
         )));
     };
     Ok(bands)

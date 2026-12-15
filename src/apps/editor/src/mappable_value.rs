@@ -41,7 +41,7 @@ impl ValueAddress {
         match self {
             ValueAddress::NodeInput { node, slot } => {
                 let document = sources.document;
-                let (ui_node, declared) = document.node_input(*node, slot)?;
+                let (values, declared) = document.node_input(*node, slot)?;
                 let to = InPin {
                     node: *node,
                     input: input_id(slot.as_str()),
@@ -50,12 +50,10 @@ impl ValueAddress {
                     return Err(user_error!("a wire feeds input '{slot}'")
                         .fix("remove the wire for a controller to drive the value"));
                 }
-                let value_type = mappable_value_type(ui_node.derived, declared)?;
-                let (current, _) = (ui_node
-                    .input_values()
-                    .unwired_value(&SlotPath::of_slot(slot.clone())))
-                .ok_or_else(|| user_error!("input '{slot}' holds no value to drive"))?;
-                let dimension = ui_node.dimension();
+                let value_type = mappable_value_type(values.pins(), declared)?;
+                let (current, _) = (values.unwired_value(&SlotPath::of_slot(slot.clone())))
+                    .ok_or_else(|| user_error!("input '{slot}' holds no value to drive"))?;
+                let dimension = values.pins().dimension();
                 Ok(MappableValue {
                     value_type,
                     editing: declared.fields(dimension).editing_spec.clone(),
@@ -147,11 +145,11 @@ impl ValueAddress {
     pub fn label(&self, document: &Document) -> String {
         match self {
             ValueAddress::NodeInput { node, slot } => {
-                let Some(ui_node) = document.node(*node) else {
+                let Some(pins) = document.derived(*node) else {
                     return format!("a deleted node - {slot}");
                 };
-                let input = (ui_node.payload.scene_input(input_id(slot.as_str())))
-                    .map(|input| input.label(ui_node.payload.dimension()).into_owned())
+                let input = (pins.scene_input(input_id(slot.as_str())))
+                    .map(|input| input.label(pins.dimension()).into_owned())
                     .unwrap_or_else(|| slot.to_string());
                 format!("{} - {input}", document.label_of(*node))
             }

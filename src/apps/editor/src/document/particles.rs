@@ -385,6 +385,12 @@ impl Document {
         )
     }
 
+    /// What the UiNode or the placement `id` is called (`ProjectedNode::name`); `None` once it is
+    /// gone.
+    pub fn name_of(&self, id: NodeId) -> Option<String> {
+        Some(self.node(id)?.payload.name(self.entries()))
+    }
+
     /// `turn_off` as the user is told of it.
     fn describe(&self, turn_off: &TurnOff) -> String {
         match turn_off {

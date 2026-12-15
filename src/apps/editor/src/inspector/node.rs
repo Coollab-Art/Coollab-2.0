@@ -10,8 +10,8 @@ use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command_button::command_button_with;
 use crate::controller_widgets::{MappingContext, learn_mode_cell, show_mappings};
 use crate::document::{
-    Document, EntryInProject, NodeId, Origin, ProjectedNode, SceneId, UiNodeKind, ValueAddress,
-    input_id, is_mappable,
+    DerivedPins, Document, EntryInProject, InputValues, NodeId, Origin, ProjectedNode, SceneId,
+    UiNodeKind, ValueAddress, input_id, is_mappable,
 };
 use crate::editor_state::WidgetRenders;
 use crate::errors::{Errors, show_error_body};
@@ -96,7 +96,14 @@ pub(super) fn show_node(
                 .and_then(|selected| hidden_inputs(bands, selected));
                 match hidden {
                     Ok(hidden) => {
-                        value_grid(ui, context, (id, node), wired, &hidden, commands);
+                        value_grid(
+                            ui,
+                            context,
+                            (id, node.input_values()),
+                            wired,
+                            &hidden,
+                            commands,
+                        );
                     }
                     Err(error) => {
                         show_error_body(ui, &error);
@@ -121,7 +128,14 @@ pub(super) fn show_node(
         }
         UiNodeKind::Value(value) => {
             label_editor(ui, id, &value.label, commands);
-            value_grid(ui, context, (id, node), wired, &BTreeSet::new(), commands);
+            value_grid(
+                ui,
+                context,
+                (id, node.input_values()),
+                wired,
+                &BTreeSet::new(),
+                commands,
+            );
             return editing_spec_editor(ui, id, node, &value.editing_spec, commands);
         }
         UiNodeKind::Input(input) => {
@@ -145,7 +159,14 @@ pub(super) fn show_node(
                     ),
                 );
             }
-            value_grid(ui, context, (id, node), wired, &BTreeSet::new(), commands);
+            value_grid(
+                ui,
+                context,
+                (id, node.input_values()),
+                wired,
+                &BTreeSet::new(),
+                commands,
+            );
             return editing_spec_editor(ui, id, node, &input.editing_spec, commands);
         }
         UiNodeKind::Output(output) => {
@@ -163,10 +184,17 @@ pub(super) fn show_node(
             );
         }
     }
-    match why_nothing_loaded(node) {
+    match why_nothing_loaded(node.derived) {
         Some(why) => hint(ui, why),
         None => {
-            let shown = show_inputs(ui, context, (id, node), wired, widget_renders, commands);
+            let shown = show_inputs(
+                ui,
+                context,
+                (id, node.input_values()),
+                wired,
+                widget_renders,
+                commands,
+            );
             if shown == 0 {
                 hint(
                     ui,
@@ -190,8 +218,8 @@ pub(super) fn show_node(
 
 /// Why `node` shows no input to set while its interface is not ready: still loading, or its
 /// scene does not load. `None` once it is ready.
-fn why_nothing_loaded(node: ProjectedNode<'_>) -> Option<&'static str> {
-    match node.interface_state() {
+fn why_nothing_loaded(pins: &DerivedPins) -> Option<&'static str> {
+    match pins.interface_state() {
         InterfaceState::Ready(_) => None,
         InterfaceState::Pending => Some("Loading its inputs..."),
         InterfaceState::Failed(_) => Some("Its scene does not load: nothing to set."),
@@ -235,15 +263,15 @@ impl<'a> InspectorContext<'a> {
 fn show_inputs(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, ProjectedNode<'_>),
+    (id, values): (NodeId, InputValues<'_>),
     wired: &BTreeSet<InputId>,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> usize {
     let document = context.document();
-    show_picks(ui, context, (id, node), widget_renders, commands)
-        + value_grid(ui, context, (id, node), wired, &BTreeSet::new(), commands)
-        + table_inputs(ui, document, id, node, wired, widget_renders, commands)
+    show_picks(ui, context, (id, values), widget_renders, commands)
+        + value_grid(ui, context, (id, values), wired, &BTreeSet::new(), commands)
+        + table_inputs(ui, document, id, values, wired, widget_renders, commands)
 }
 
 /// For a UiNode of a group - a Blend of colours, a Transition between them - which scene
@@ -333,7 +361,7 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
 fn value_grid(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, ProjectedNode<'_>),
+    (id, values): (NodeId, InputValues<'_>),
     wired: &BTreeSet<InputId>,
     hidden: &BTreeSet<SlotId>,
     commands: &mut CommandQueue,
@@ -341,22 +369,22 @@ fn value_grid(
     let mapping_context = context.mapping;
     let (document, controllers) = (context.document(), mapping_context.controllers);
     let mut shown = 0;
-    let rules_min_rate = (node.scene())
+    let rules_min_rate = (document.placement(id).and_then(|placed| placed.scene()))
         .filter(|scene| (document.scene(*scene)).is_some_and(EntryInProject::is_particle_scene))
         .map(|scene| document.particle_rules_min_rate(scene));
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)
         .show(ui, |ui| {
-            let toggles: Vec<SlotId> = (node.input_values().drive_toggles().into_iter())
+            let toggles: Vec<SlotId> = (values.drive_toggles().into_iter())
                 .map(|(_, slot, _)| slot)
                 .collect();
-            for slot in node.scene_inputs() {
+            for slot in values.pins().scene_inputs() {
                 // Drawn above as icon toggles, or as the pick of the function it places, or
                 // below as the table it holds.
                 if hidden.contains(&slot.contract.id)
                     || wired.contains(&input_id(slot.contract.id.as_str()))
                     || toggles.contains(&slot.contract.id)
-                    || places_a_function(slot, node.dimension())
+                    || places_a_function(slot, values.pins().dimension())
                     || slot.contract.slot_type().named_table().is_some()
                 {
                     continue;
@@ -364,25 +392,25 @@ fn value_grid(
                 // A value set outside the input's domain is shown as set, the
                 // widget outlining it, though it is read brought into it.
                 // An input only a wire feeds has no default, and no widget.
-                let Some(default) = &slot.fields(node.dimension()).default else {
+                let Some(default) = &slot.fields(values.pins().dimension()).default else {
                     continue;
                 };
-                let held = node.input_values().slot_value_as_set(slot).unwrap_or(default);
+                let held = values.slot_value_as_set(slot).unwrap_or(default);
                 shown += 1;
                 let slot_id = &slot.contract.id;
                 // A value following the dimension is held in 3D, shown in its UiNode's.
-                let in_dimension = match node.value_in_bound_dimension(slot, held) {
+                let in_dimension = match values.pins().value_in_bound_dimension(slot, held) {
                     Ok(in_dimension) => in_dimension,
                     Err(error) => {
-                        ui.label(slot.label(node.dimension()));
+                        ui.label(slot.label(values.pins().dimension()));
                         ui.vertical(|ui| show_error_body(ui, &error));
                         ui.end_row();
                         continue;
                     }
                 };
                 let value: &Value = in_dimension.as_ref().unwrap_or(held);
-                let mappable = is_mappable(node.derived, slot);
-                let label = slot.label(node.dimension());
+                let mappable = is_mappable(values.pins(), slot);
+                let label = slot.label(values.pins().dimension());
                 let target = ValueAddress::NodeInput {
                     node: id,
                     slot: slot_id.clone(),
@@ -410,13 +438,13 @@ fn value_grid(
                     continue;
                 }
                 let widget_id = egui::Id::unique(("inspector_value", id, slot_id));
-                let enabled = Enabled::when(!node.is_function_argument(slot_id), ARGUMENT_HINT)
+                let enabled = Enabled::when(!values.pins().is_function_argument(slot_id), ARGUMENT_HINT)
                     .and_when(
                         document.is_input_used(id, slot),
                         "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
                     );
                 let widget = widgets::enabled_scope(ui, enabled, |ui| {
-                    value_widget(ui, widget_id, value, slot, node.dimension())
+                    value_widget(ui, widget_id, value, slot, values.pins().dimension())
                 });
                 if let Some((edited, released)) = widget {
                     if edited != *value {
@@ -632,7 +660,7 @@ const ARGUMENT_HINT: &str = "An argument of the function a wire passes this node
 fn show_picks(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, ProjectedNode<'_>),
+    (id, values): (NodeId, InputValues<'_>),
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> usize {
@@ -643,7 +671,7 @@ fn show_picks(
     };
     let inputs = document.function_inputs(id);
     for input in &inputs {
-        let label = input.slot.label(node.dimension());
+        let label = input.slot.label(values.pins().dimension());
         let slot = input.id();
         if document.is_fed_by_the_user(id, slot) {
             collapse_row(ui, document, (id, slot), &label, commands);
@@ -654,7 +682,7 @@ fn show_picks(
             label: &label,
             picked: picked_for(slot),
             enabled: Enabled::when(
-                !node.is_function_argument(&input.slot.contract.id),
+                !values.pins().is_function_argument(&input.slot.contract.id),
                 ARGUMENT_HINT,
             ),
         };
@@ -721,22 +749,21 @@ pub(super) fn owned_inspector(
     above: impl FnOnce(&mut Ui, &mut CommandQueue),
 ) {
     let document = context.document();
-    let Some(node) = document.node(owned) else {
+    let (Some(placed), Some(name)) = (document.placement(owned), document.name_of(owned)) else {
         return;
     };
-    let node = node.payload;
     if context.depth >= MAX_NESTED_DEPTH {
         return hint(
             ui,
             "Nested too deep to show here: expand its owner into a node.",
         );
     }
-    let header = format!("Inputs of {}", node.name(document.entries()));
+    let header = format!("Inputs of {name}");
     egui::CollapsingHeader::new(RichText::new(header).weak())
         .id_salt(("nested_inspector", owned))
         .show(ui, |ui| {
             above(ui, commands);
-            if let Some(why) = why_nothing_loaded(node) {
+            if let Some(why) = why_nothing_loaded(placed.derived) {
                 return hint(ui, why);
             }
             let deeper = InspectorContext {
@@ -744,7 +771,15 @@ pub(super) fn owned_inspector(
                 ..*context
             };
             let wired = &document.wired_inputs(owned);
-            show_inputs(ui, &deeper, (owned, node), wired, widget_renders, commands);
+            let values = placed.input_values();
+            show_inputs(
+                ui,
+                &deeper,
+                (owned, values),
+                wired,
+                widget_renders,
+                commands,
+            );
         });
 }
 

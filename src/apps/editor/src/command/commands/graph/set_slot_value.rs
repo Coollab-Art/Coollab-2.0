@@ -35,16 +35,16 @@ pub struct SetSlotValue {
 impl Command for SetSlotValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let input = input_id(self.slot.as_str());
-        let (node, slot) = (ctx.document.node_input(self.node, &self.slot))
+        let (values, slot) = (ctx.document.node_input(self.node, &self.slot))
             .internal_context("setting an input availability found")?;
         let fitted = match &self.value {
-            Some(value) => slot.fitted_if_outside(value, node.dimension())?,
+            Some(value) => slot.fitted_if_outside(value, values.pins().dimension())?,
             None => None,
         };
         // Set in what the input holds: its 3D form for one following the dimension.
         let held = match fitted.clone().or_else(|| self.value.clone()) {
             Some(shown) => {
-                let (held, _) = (node.input_values().slot_value_or_default(slot))
+                let (held, _) = (values.slot_value_or_default(slot))
                     .internal_context("setting a value on an input only a wire feeds")?;
                 Some(slot.contract.held_after_edit(&held, shown)?)
             }
@@ -55,7 +55,7 @@ impl Command for SetSlotValue {
                 "asked": self.value,
                 "set": fitted,
                 "why": format!("input \"{}\" receives only the values of its domain", self.slot),
-                "domain": slot.domain(node.dimension()),
+                "domain": slot.domain(values.pins().dimension()),
             })),
             None => CommandOutput::Nothing,
         };
@@ -95,11 +95,11 @@ pub(crate) fn slot_value_availability(
     slot: &SlotId,
     value: Option<&Value>,
 ) -> Availability {
-    let (ui_node, declared) = match ctx.document.node_input(node, slot) {
+    let (values, declared) = match ctx.document.node_input(node, slot) {
         Ok(found) => found,
         Err(error) => return Availability::from(&error),
     };
-    if declared.fields(ui_node.dimension()).default.is_none() {
+    if declared.fields(values.pins().dimension()).default.is_none() {
         return Availability::unavailable(format!(
             "input \"{slot}\" takes a {}, which only a wire can provide",
             declared.contract.slot_type()
@@ -108,7 +108,7 @@ pub(crate) fn slot_value_availability(
     let Some(value) = value else {
         return Availability::Available;
     };
-    let shown = ui_node.shown_type(declared);
+    let shown = values.pins().shown_type(declared);
     if DataType::Slot(shown.clone()).holds(value) {
         Availability::Available
     } else {

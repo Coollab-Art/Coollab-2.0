@@ -463,6 +463,7 @@ mod tests {
 
         let payload = &document.node(placed).unwrap().payload;
         let inputs: Vec<&str> = payload
+            .derived
             .scene_inputs()
             .map(|slot| slot.contract.id.as_str())
             .collect();
@@ -506,7 +507,7 @@ mod tests {
         .unwrap();
 
         let payload = &document.node(placed).unwrap().payload;
-        let labels: Vec<String> = (payload.scene_inputs())
+        let labels: Vec<String> = (payload.derived.scene_inputs())
             .map(|slot| slot.label(payload.dimension()).into_owned())
             .collect();
         assert_eq!(labels, ["Picture"]);

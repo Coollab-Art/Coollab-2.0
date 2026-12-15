@@ -55,7 +55,7 @@ pub use controller_mappings::{
 };
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
-pub use derived_pins::{DerivedPins, PlacementView, ProjectedNode};
+pub use derived_pins::{DerivedPins, InputValues, PlacementView, ProjectedNode};
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, AuthoredIdMinter, NodeId, SceneId, new_scene_id};
@@ -811,17 +811,22 @@ impl Document {
     }
 
     /// The UiNode `node` and its input `slot`, or why there is no such input.
-    pub fn node_input(
-        &self,
-        node: NodeId,
-        slot: &SlotId,
-    ) -> Result<(ProjectedNode<'_>, &InputSlot)> {
-        let ui_node = (self.node(node))
-            .ok_or_else(|| user_error!("node {node} is no longer in the graph"))?
-            .payload;
-        let input = (ui_node.scene_input(input_id(slot.as_str())))
+    pub fn node_input(&self, node: NodeId, slot: &SlotId) -> Result<(InputValues<'_>, &InputSlot)> {
+        let values = (self.input_values(node))
+            .ok_or_else(|| user_error!("node {node} is no longer in the graph"))?;
+        let input = (values.pins().scene_input(input_id(slot.as_str())))
             .ok_or_else(|| user_error!("node {node} has no input named \"{slot}\""))?;
-        Ok((ui_node, input))
+        Ok((values, input))
+    }
+
+    /// What is set on the inputs of `id`, read through its pins: its placement's, wherever it is
+    /// placed ([`Self::placement`]), or a UiNode's own for one intrinsic to its scene - a Value's
+    /// value, an Input's default. What the value store and the controllers read.
+    pub fn input_values(&self, id: NodeId) -> Option<InputValues<'_>> {
+        match self.placement(id) {
+            Some(placed) => Some(placed.input_values()),
+            None => Some(self.node(id)?.payload.input_values()),
+        }
     }
 
     /// The entry of a simulation's value store the input `slot` of the UiNode
@@ -1113,6 +1118,7 @@ mod tests {
             .node(post)
             .unwrap()
             .payload
+            .derived
             .scene_inputs()
             .map(|slot| slot.contract.id.as_str())
             .collect();
@@ -1211,6 +1217,7 @@ mod tests {
                 .node(post)
                 .unwrap()
                 .payload
+                .derived
                 .scene_inputs()
                 .next()
                 .is_some()

@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, Edit, NodeId, UiNode, input_id, output_id};
+use crate::document::{Document, Edit, InputValues, NodeId, input_id, output_id};
 use crate::placeable::verify_placeable;
 use coollab_scenes::{Group, group_of};
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
@@ -31,9 +31,9 @@ impl Command for PickImplementation {
             .with_internal_context(|| format!("node {} is not there", self.node))?;
         let kind = placed_kind(ctx, &Placing::Scene(self.scene.clone()), scene)?;
         let edits = {
-            let node = (ctx.document.node(self.node))
-                .with_internal_context(|| format!("node {} is not there", self.node))?;
-            if node.payload.scene() == kind.unplaced().scene() {
+            let placement = (ctx.document.placement(self.node))
+                .with_internal_context(|| format!("node {} places no scene", self.node))?;
+            if placement.scene() == kind.unplaced().scene() {
                 return Ok(CommandOutput::Nothing.into());
             }
             let placed = (ctx.document.entry_interface(self.node))
@@ -43,7 +43,11 @@ impl Command for PickImplementation {
             let moved = moved_pins(placed, picked, group);
             [
                 wire_edits(ctx.document, self.node, picked, &moved),
-                value_edits((self.node, &node.payload), (placed, picked), &moved),
+                value_edits(
+                    (self.node, placement.input_values()),
+                    (placed, picked),
+                    &moved,
+                ),
             ]
             .concat()
         };
@@ -212,7 +216,7 @@ fn has_pin_of(wire: Wire<NodeId>, node: NodeId, picked: &Interface) -> bool {
 /// no input of its type to take it. Every moved value leaves before any arrives, so none is
 /// cleared once another arrived on its input.
 fn value_edits(
-    (id, node): (NodeId, &UiNode),
+    (id, values): (NodeId, InputValues<'_>),
     (placed, picked): (&Interface, &Interface),
     moved: &MovedPins,
 ) -> Vec<Edit> {
@@ -220,7 +224,7 @@ fn value_edits(
     let mut set = Vec::new();
     for input in &placed.inputs {
         let source = input_id(input.contract.id.as_str());
-        let Some(value) = node.slot_value(source) else {
+        let Some(value) = values.slot_value(source) else {
             continue;
         };
         let target = moved.inputs.get(&source).copied().unwrap_or(source);

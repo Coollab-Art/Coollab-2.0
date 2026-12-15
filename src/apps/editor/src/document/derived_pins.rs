@@ -10,7 +10,7 @@ use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{AuthoredSceneKind, PinsFrom, PlacedAs, picker_defaults_arriving};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
-use scene_format::InterfaceState;
+use scene_format::{InterfaceState, Placed};
 use slots::prelude::{BoolValue, Value};
 use slots::{
     ArchetypePart, Arriving, Binding, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot,
@@ -418,20 +418,8 @@ impl<'a> ProjectedNode<'a> {
         self.derived.placed_in_dimension()
     }
 
-    pub fn shown_type(self, slot: &InputSlot) -> SlotType {
-        self.derived.shown_type(slot)
-    }
-
-    pub fn value_in_bound_dimension(self, slot: &InputSlot, held: &Value) -> Result<Option<Value>> {
-        self.derived.value_in_bound_dimension(slot, held)
-    }
-
     pub fn scene_input(self, input: InputId) -> Option<&'a InputSlot> {
         self.derived.scene_input(input)
-    }
-
-    pub fn scene_inputs(self) -> impl Iterator<Item = &'a InputSlot> {
-        self.derived.scene_inputs()
     }
 
     pub fn scene_outputs(self) -> impl Iterator<Item = &'a OutputSlot> {
@@ -507,11 +495,26 @@ impl<'a> ProjectedNode<'a> {
 #[derive(Clone, Debug)]
 pub struct PlacementView<'a> {
     pub placement: &'a Placement,
+    #[cfg_attr(
+        not(any(test, feature = "test-support")),
+        expect(
+            dead_code,
+            reason = "step 6b's clips, placements in a timeline's cells, are told apart by it"
+        )
+    )]
     pub at: PlacementAt,
     pub derived: &'a DerivedPins,
 }
 
 impl<'a> PlacementView<'a> {
+    /// The project's scene it places; `None` for a scene it holds inline.
+    pub fn scene(&self) -> Option<SceneId> {
+        match &self.placement.placed {
+            Placed::Scene(scene) => Some(*scene),
+            Placed::Inline(_) => None,
+        }
+    }
+
     /// What it sets on its inputs, read through its pins.
     pub fn input_values(&self) -> InputValues<'a> {
         InputValues {
@@ -533,6 +536,11 @@ pub struct InputValues<'a> {
 }
 
 impl<'a> InputValues<'a> {
+    /// The pins they are read through.
+    pub fn pins(self) -> &'a DerivedPins {
+        self.derived
+    }
+
     /// The value set on `input`; `None` when it is at its default.
     pub fn slot_value(self, input: InputId) -> Option<&'a Value> {
         self.slot_values.get(&input)
