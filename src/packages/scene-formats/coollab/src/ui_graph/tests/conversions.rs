@@ -608,11 +608,11 @@ fn choices(offer: &Offer) -> Vec<Option<Conversion>> {
 /// gives yet.
 fn offer_of(scenes: &Scenes, wired: &Wired, read: &Read) -> Option<Option<Offer>> {
     let from_interface = interface_of(&wired.producer.kind, scenes).ok()?;
-    let placement = from_interface.placement(None, |_| None).unwrap();
+    let binding = from_interface.binding(None, |_| None).unwrap();
     let output_index = (from_interface.outputs.iter())
         .position(|output| output.contract.id.as_str() == wired.output)
         .unwrap();
-    let from_type = &placement.output_types[output_index];
+    let from_type = &binding.output_types[output_index];
     let from_contract = &from_interface.outputs[output_index].contract;
     let to_interface = interface_of(&read.reader.kind, scenes).unwrap();
     let plugged = to_interface.plug_into(

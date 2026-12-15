@@ -15,6 +15,7 @@
 extern crate self as slots;
 
 mod arguments;
+mod binding;
 mod bound_types;
 mod bridge;
 mod contract_encodings;
@@ -33,7 +34,6 @@ mod library_entry_id;
 mod lifting;
 mod matching;
 mod one_of;
-mod placement;
 mod plug;
 pub mod prelude;
 mod produced;
@@ -94,6 +94,7 @@ mod value;
 mod written_by_dimension;
 
 pub use arguments::*;
+pub use binding::*;
 pub use bound_types::*;
 pub use bridge::*;
 pub use contract_encodings::*;
@@ -111,7 +112,6 @@ pub use keyframe_table::*;
 pub use library_entry_id::*;
 pub use lifting::*;
 pub use one_of::*;
-pub use placement::*;
 pub use plug::*;
 pub use produced::*;
 pub use region::*;

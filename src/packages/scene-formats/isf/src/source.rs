@@ -305,7 +305,7 @@ void main() { gl_FragColor = vec4(1.0); }"#
                 })
             };
             let (interface, _) = isf.interface()?;
-            let bound = BoundSlots::of_types(interface.placement(None, arriving)?.bound_types);
+            let bound = BoundSlots::of_types(interface.binding(None, arriving)?.bound_types);
             let (_, warnings) = isf.build_graph("a.fs", &bound, &task).await?;
             let scene = Scene::from_source(
                 SceneId::from_raw(1),

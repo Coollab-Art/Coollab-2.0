@@ -41,7 +41,7 @@ pub enum Feeding {
     #[default]
     WireOrValue,
     /// Only a value set on it: a wire into it is refused
-    /// (`Interface::placement`, `plug`). A Value UiNode's value, an Input
+    /// (`Interface::binding`, `plug`). A Value UiNode's value, an Input
     /// UiNode's default.
     ValueOnly,
     /// Only the UiNode its UiNode owns for it, placed by its graph: a user's wire into it is

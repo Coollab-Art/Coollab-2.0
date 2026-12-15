@@ -22,8 +22,8 @@ use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
-    ArchetypePart, Arriving, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot,
-    Interface, OutputSlot, Placement, Role, Side, SlotId, SlotPath, SlotType, UsersWires,
+    ArchetypePart, Arriving, Binding, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot,
+    Interface, OutputSlot, Role, Side, SlotId, SlotPath, SlotType, UsersWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -94,12 +94,12 @@ pub struct UiNode {
     /// The kind of the scene it is placed in. Set with `interface`.
     pub(super) placed_in_kind: AuthoredSceneKind,
     /// What its scene's interface is where it is placed, from the types
-    /// wired into it (`Interface::placement`, which the compile places it
+    /// wired into it (`Interface::binding`, which the compile places it
     /// by): its generic inputs bound, and the type of each of its outputs.
     /// Its pins show it. Unbound, its pins showing the types they declare,
     /// while it does not place.
-    /// Derived by the projection, from the wires shown. Set with [`Self::set_placement`].
-    placement: Placement,
+    /// Derived by the projection, from the wires shown. Set with [`Self::set_binding`].
+    binding: Binding,
     /// What arrives from the function each of its scene's pickers of a single value places while
     /// nothing is wired into it (`coollab_formats::picker_defaults_arriving`, which the compile places
     /// it with): what its placement binds such an input to, unwired. Set with `interface`.
@@ -280,7 +280,7 @@ impl UiNode {
             interface: InterfaceState::Pending,
             placed_in_dimension: None,
             placed_in_kind: AuthoredSceneKind::Graph,
-            placement: Placement::default(),
+            binding: Binding::default(),
             picker_defaults: BTreeMap::new(),
             instance_label: String::new(),
             particle_role: ParticleRole::Ordinary,
@@ -332,33 +332,33 @@ impl UiNode {
         self.placed_in_kind = placed_in.kind();
         self.particle_role = role.without_scene();
         self.refresh_picker_defaults(entries);
-        let placement = match self.interface.ready() {
+        let binding = match self.interface.ready() {
             // Unbound but for its dimension until the projection binds it.
             Some(interface) => interface
-                .placement(placed_in_dimension, |_| None)
-                .unwrap_or_else(|_| interface.unbound_placement()),
-            None => Placement::default(),
+                .binding(placed_in_dimension, |_| None)
+                .unwrap_or_else(|_| interface.unbound_binding()),
+            None => Binding::default(),
         };
-        self.set_placement(placement);
+        self.set_binding(binding);
     }
 
-    /// Places it as `placement` says. Returns whether its placement changed.
-    pub(super) fn set_placement(&mut self, placement: Placement) -> bool {
-        let changed = self.placement != placement;
-        self.placement = placement;
+    /// Binds its scene as `binding` says. Returns whether its binding changed.
+    pub(super) fn set_binding(&mut self, binding: Binding) -> bool {
+        let changed = self.binding != binding;
+        self.binding = binding;
         changed
     }
 
-    /// Where its scene is placed, from the types wired into it ([`Self::set_placement`]).
+    /// Where its scene is placed, from the types wired into it ([`Self::set_binding`]).
     #[cfg(test)]
-    pub(super) fn placement(&self) -> &Placement {
-        &self.placement
+    pub(super) fn binding(&self) -> &Binding {
+        &self.binding
     }
 
     /// The dimension its placement binds: what its inputs show and start at
     /// (`InputSlot::fields`).
     pub fn dimension(&self) -> Dimension {
-        self.placement.bound_types.dimension()
+        self.binding.bound_types.dimension()
     }
 
     /// Reads again what its pickers place while nothing is wired into them, as `entries`
@@ -650,7 +650,7 @@ impl UiNode {
     /// The types its scene's generic inputs are bound to: what a scene
     /// picked for a function input is checked against.
     pub fn bound_types(&self) -> &BoundTypes {
-        &self.placement.bound_types
+        &self.binding.bound_types
     }
 
     /// The dimension a Rule UiNode's placement binds its pins to: its particle scene's. `None`
@@ -745,7 +745,7 @@ impl UiNode {
     pub fn output_pins(&self) -> Vec<Pin<OutputId>> {
         let slots =
             self.scene_outputs()
-                .zip(&self.placement.output_types)
+                .zip(&self.binding.output_types)
                 .map(|(slot, slot_type)| SlotPin {
                     id: &slot.contract.id,
                     label: slot.label(self.dimension()).into_owned(),
@@ -778,7 +778,7 @@ impl UiNode {
         let interface = self.interface()?;
         let contract = interface.output_contract_at(&pin.path)?;
         // Its placement failing leaves it unbound: what arrives is not known yet.
-        (interface.arriving_encoding(contract, &self.placement.bound_types)).ok()?
+        (interface.arriving_encoding(contract, &self.binding.bound_types)).ok()?
     }
 
     /// The type of the pin at `path` on `side`, if it draws one there.

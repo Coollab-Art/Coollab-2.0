@@ -17,7 +17,7 @@ use egui_noodle::{IdInUse, UnknownNode, Wire};
 use scene_format::EntryMetadata;
 #[cfg(test)]
 use slots::ResolutionScale;
-use slots::{Interface, Placement, SlotPath};
+use slots::{Binding, Interface, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
 use utils::{OptionExt, Result, internal_error};
@@ -524,7 +524,7 @@ impl Document {
                                 "{:?} {:?} {:?} {} {:?} {:?}",
                                 payload.slot_values,
                                 payload.split_pins,
-                                payload.placement(),
+                                payload.binding(),
                                 payload.enabled,
                                 payload.filter,
                                 payload.quality
@@ -734,7 +734,7 @@ impl GraphSource {
         ))
     }
 
-    /// Each UiNode's placement (`Interface::placement`, which the compile places it by) derived
+    /// Each UiNode's placement (`Interface::binding`, which the compile places it by) derived
     /// from the types and encodings of the outputs wired into it, producers first, so a chain of
     /// UiNodes keeping "the same Table" carries its types through - and from the function each
     /// unwired picker places (`UiNode::picker_defaults`): a lone Outline outlines a Disk, a shape.
@@ -749,19 +749,19 @@ impl GraphSource {
             let Some(node) = self.graph.node(id) else {
                 continue;
             };
-            let placement = match node.payload.interface() {
+            let binding = match node.payload.interface() {
                 Some(interface) => interface
-                    .placement(node.payload.placed_in_dimension(), |slot| {
+                    .binding(node.payload.placed_in_dimension(), |slot| {
                         match self.source_of(id, slot) {
                             Some(_) => self.wired_arriving(id, slot),
                             None => node.payload.picker_defaults.get(slot).cloned(),
                         }
                     })
-                    .unwrap_or_else(|_| interface.unbound_placement()),
-                None => Placement::default(),
+                    .unwrap_or_else(|_| interface.unbound_binding()),
+                None => Binding::default(),
             };
             if let Some(node) = self.graph.node_mut(id) {
-                rebound |= node.payload.set_placement(placement);
+                rebound |= node.payload.set_binding(binding);
             }
         }
         rebound

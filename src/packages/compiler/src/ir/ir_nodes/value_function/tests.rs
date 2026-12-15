@@ -734,8 +734,8 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
         ))],
     };
     let is_point = |id: &SlotId| id.as_str() == "point";
-    let placement = interface
-        .placement(None, |id| {
+    let binding = interface
+        .binding(None, |id| {
             is_point(id).then(|| slots::Arriving {
                 slot_type: SlotType::Leaf(heading.clone()),
                 encoding: Some(degrees.into()),
@@ -744,7 +744,7 @@ fn a_call_and_the_function_it_places_agree_on_a_domain_rule_output() {
         })
         .unwrap();
     let output =
-        callee_output_spec(&interface, &interface.outputs[0], &placement.bound_types).unwrap();
+        callee_output_spec(&interface, &interface.outputs[0], &binding.bound_types).unwrap();
     assert_eq!(rotate.computed_type().encoding, degrees.into());
     assert_eq!(output.pin_type, rotate.computed_type().pin_type());
 }

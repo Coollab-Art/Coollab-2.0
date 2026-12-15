@@ -5,7 +5,7 @@ use super::role::rendered_table_input;
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
-use crate::ui_graph::place::{ImplicitInput, SceneLowering, placement_of, verify_functions_wired};
+use crate::ui_graph::place::{ImplicitInput, SceneLowering, binding_of, verify_functions_wired};
 use crate::ui_graph::wiring::{NodeWires, Target, Wire, connect_and_plug, converted_producer};
 use crate::ui_graph::{InputsFrom, Owner, UiConnection, UiNodeIndex, at_node};
 use crate::ui_node_kind::{UiNodeKind, graph_ui_node_pin_id};
@@ -339,14 +339,14 @@ fn pack_parameters(
     let pins = pack.pins;
     let node = host.ui_node(pack.ui_node)?;
     let wired = host.wires_into(graph, pack.ui_node, Some(pins))?;
-    let placement = placement_of(pins, &wired, None)?;
+    let binding = binding_of(pins, &wired, None)?;
     // The pins of its scene's run-time inputs, connected as a scene placed in a graph has its
     // inputs connected, then read by its Input UiNodes.
     let mut arguments: Vec<InputPin<TypedAtConstruction>> = (pins.inputs.iter())
         .filter(|input| !input.contract.compile_time)
-        .map(|input| argument_pin(input, &placement.bound_types))
+        .map(|input| argument_pin(input, &binding.bound_types))
         .collect::<Result<_>>()?;
-    let wiring = NodeWires::new(host, node, pins, &placement.bound_types, &wired);
+    let wiring = NodeWires::new(host, node, pins, &binding.bound_types, &wired);
     let warnings = connect_and_plug(graph, &mut arguments, &wiring)?;
     let parameters = (arguments.iter())
         .map(|pin| {

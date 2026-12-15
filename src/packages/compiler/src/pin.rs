@@ -636,7 +636,7 @@ fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) 
 }
 
 /// The type of what `producer` outputs, which a placement binds a generic
-/// input wired to it to (`slots::Interface::placement`): its pin's type, an
+/// input wired to it to (`slots::Interface::binding`): its pin's type, an
 /// image of the ValueType its HirNode declares, or what a ValueFunction computes.
 pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<SlotType> {
     producer.pin_type().slot_type()

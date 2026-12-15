@@ -286,16 +286,16 @@ pub fn placed_output<D: DefaultFunctions>(
 ) -> Result<Option<Arriving>> {
     let its_defaults = picker_defaults_arriving(defaults, id, placing)?;
     let interface = defaults.interface_of(id)?;
-    let placement = interface.placement(None, |input| its_defaults.get(input).cloned())?;
+    let binding = interface.binding(None, |input| its_defaults.get(input).cloned())?;
     let (Some(output), Some(slot_type)) = (
         interface.outputs.first(),
-        placement.output_types.into_iter().next(),
+        binding.output_types.into_iter().next(),
     ) else {
         return Ok(None);
     };
     Ok(Some(Arriving {
         slot_type,
-        encoding: interface.arriving_encoding(&output.contract, &placement.bound_types)?,
+        encoding: interface.arriving_encoding(&output.contract, &binding.bound_types)?,
         conversion: None,
     }))
 }

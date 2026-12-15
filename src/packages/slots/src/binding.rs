@@ -1,4 +1,4 @@
-//! What placing a scene makes of its interface, from the types wired into its
+//! What placing a scene binds of its interface, from the types wired into its
 //! inputs: the one rule the compile builds a placement by, and the editor
 //! draws its pins by, so the two cannot disagree. See
 //! `260-Generic Interfaces.md`.
@@ -14,7 +14,7 @@ use utils::{Error, Result, internal_error, user_error};
 /// A scene's interface at one placement: its generic inputs bound, and the type each output gives
 /// there.
 #[derive(Clone, PartialEq, Debug, Default)]
-pub struct Placement {
+pub struct Binding {
     /// Its generic inputs bound, and the inputs whose code applies a function wired into it by
     /// type (lifted, or by the domain rule) bound to that function's type.
     pub bound_types: BoundTypes,
@@ -48,7 +48,7 @@ impl PlugInto {
 impl Interface {
     /// What wiring `from` into `input`, labelled `label`, takes: the type
     /// `input` has once the scene is placed with the wire, in the dimension `placed_in` where the
-    /// scene placing it has one ([`Self::placement`]) - its other inputs
+    /// scene placing it has one ([`Self::binding`]) - its other inputs
     /// as `arriving` says, a generic one nothing is wired into at the type it
     /// declares - then [`plug()`] between the two ends.
     pub fn plug_into(
@@ -60,7 +60,7 @@ impl Interface {
         arriving: impl Fn(&SlotId) -> Option<Arriving>,
     ) -> PlugInto {
         let wired_whole = input.member.is_root();
-        let placement = self.placement(placed_in, |slot| {
+        let binding = self.binding(placed_in, |slot| {
             if wired_whole && *slot == input.slot {
                 // What a wire takes depends on the types it binds alone, which no encoding
                 // changes.
@@ -71,8 +71,8 @@ impl Interface {
                 (contract.is_generic()).then(|| Arriving::encoding_unknown(contract.slot_type()))
             })
         });
-        let placement = match placement {
-            Ok(placement) => placement,
+        let binding = match binding {
+            Ok(binding) => binding,
             Err(error) => return PlugInto::refused(error),
         };
         let Some(slot) = self.input(input.slot.as_str()) else {
@@ -81,7 +81,7 @@ impl Interface {
                 input.slot
             ));
         };
-        let bound = match slot.contract.bound_type(&placement.bound_types) {
+        let bound = match slot.contract.bound_type(&binding.bound_types) {
             Ok(bound) => bound,
             Err(error) => {
                 return PlugInto::refused(error.context(format!("wiring into '{}'", input.slot)));
@@ -94,7 +94,7 @@ impl Interface {
             ));
         };
         let size_inputs = self.image_size_inputs();
-        let bound_types = &placement.bound_types;
+        let bound_types = &binding.bound_types;
         let to = PlugTo::of_input(
             &to_type,
             self.input_contract_at(input),
@@ -112,18 +112,18 @@ impl Interface {
         }
     }
 
-    /// Its placement where `arriving` says what is wired whole into each input, its generic and
+    /// Its binding where `arriving` says what is wired whole into each input, its generic and
     /// dimension-following slots bound as `Self::bind` binds them, `placed_in` the dimension of
     /// the scene placing it where it has one, and the encoding of each function it applies by the
     /// domain rule solved (`BoundTypes::applied_encoding`). Errs as the user's on a wire into an
     /// input no wire feeds ([`crate::InputSlotContract::takes_a_wire`]), a generic input it cannot
     /// bind (`Self::bind`), or a Table or a column wired into an input taking one value
     /// ([`rows_into_one_value`]).
-    pub fn placement(
+    pub fn binding(
         &self,
         placed_in: Option<Dimension>,
         arriving: impl Fn(&SlotId) -> Option<Arriving>,
-    ) -> Result<Placement> {
+    ) -> Result<Binding> {
         let mut bound_types = self.bind(placed_in, &arriving)?;
         // The inputs whose code applies a function wired into it by type, with what is wired.
         let mut applied = Vec::new();
@@ -168,7 +168,7 @@ impl Interface {
             .iter()
             .map(|output| output_type_where_applied(&output.contract, &bound_types, &applied))
             .collect::<Result<_>>()?;
-        Ok(Placement {
+        Ok(Binding {
             bound_types,
             output_types,
         })
@@ -271,7 +271,7 @@ impl Interface {
     }
 
     /// The type of its output `output` at a placement binding `bound_types`
-    /// ([`Placement::output_types`]).
+    /// ([`Binding::output_types`]).
     pub fn placed_output_type(
         &self,
         output: &OutputSlotContract,
@@ -300,10 +300,10 @@ impl Interface {
         Ok(leaf.encoding.fixed_encoding().map(CodeEncoding::from))
     }
 
-    /// Its placement while nothing binds it: each slot of the type it
+    /// Its binding while nothing binds it: each slot of the type it
     /// declares.
-    pub fn unbound_placement(&self) -> Placement {
-        Placement {
+    pub fn unbound_binding(&self) -> Binding {
+        Binding {
             bound_types: BoundTypes::default(),
             output_types: self
                 .outputs
@@ -321,7 +321,7 @@ pub fn refused_wire_into_value_only(label: &str) -> Error {
 
 /// The user error of a Table, or a column, wired into the input `label`, which takes one value.
 // TODO(Tables) the implicit map: the UiNode applied to every row, each output a column, one value
-// per row (`HirForEachRow`, `Placement::rows_read`, `PlugInto::RowsRead`, the editor's double
+// per row (`HirForEachRow`, `Binding::rows_read`, `PlugInto::RowsRead`, the editor's double
 // wire), deleted while it matched columns by name; restore it from 47ccd16c4, its columns found
 // by role then by ranked type as a Filter's predicate's are.
 fn rows_into_one_value(label: &str) -> Error {
@@ -429,11 +429,11 @@ mod tests {
     fn a_table_into_an_input_taking_one_value_is_refused() {
         let x_column = SlotType::column_of(ValueType::Number);
         for wired in [table_of_x(), x_column] {
-            let placement = adding().placement(None, |input| match input.as_str() {
+            let binding = adding().binding(None, |input| match input.as_str() {
                 "x" => Some(Arriving::encoding_unknown(wired.clone())),
                 _ => None,
             });
-            assert_eq!(placement.unwrap_err().kind(), utils::ErrorKind::User);
+            assert_eq!(binding.unwrap_err().kind(), utils::ErrorKind::User);
         }
     }
 
@@ -443,14 +443,14 @@ mod tests {
     fn a_wire_into_an_input_no_wire_feeds_is_refused() {
         let mut interface = adding();
         interface.inputs[0].contract = interface.inputs[0].contract.clone().value_only();
-        let wired = interface.placement(None, |input| match input.as_str() {
+        let wired = interface.binding(None, |input| match input.as_str() {
             "x" => Some(Arriving::encoding_unknown(SlotType::single(
                 ValueType::Number,
             ))),
             _ => None,
         });
         assert!(wired.is_err());
-        assert!(interface.placement(None, |_| None).is_ok());
+        assert!(interface.binding(None, |_| None).is_ok());
     }
 
     /// A compile-time input takes no wire either: its value is baked into
@@ -459,7 +459,7 @@ mod tests {
     fn a_wire_into_a_compile_time_input_is_refused() {
         let mut interface = adding();
         interface.inputs[0].contract.compile_time = true;
-        let wired = interface.placement(None, |input| match input.as_str() {
+        let wired = interface.binding(None, |input| match input.as_str() {
             "x" => Some(Arriving::encoding_unknown(SlotType::single(
                 ValueType::Number,
             ))),

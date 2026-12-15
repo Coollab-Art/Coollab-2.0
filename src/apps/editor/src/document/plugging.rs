@@ -453,7 +453,7 @@ impl GraphSource {
             // wire refuses it, as the compile's does.
             let refused = consumer.scene_input(to.input).and_then(|slot| {
                 to_interface
-                    .placement(consumer.placed_in_dimension(), |id| {
+                    .binding(consumer.placed_in_dimension(), |id| {
                         // Whether it refuses the wire depends on no encoding.
                         (*id == slot.contract.id)
                             .then(|| Arriving::encoding_unknown(from.slot_type.clone()))

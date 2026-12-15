@@ -26,9 +26,9 @@ use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, NodeId, UiNodePath};
 use scene_format::{Scene, Scenes};
 use slots::{
-    Arriving, BoundTypes, Dimension, Form, GridShape, InheritedRole, InputSlot, InputSlotContract,
-    Interface, LiftedAlpha, PassableScene, Placement, ReadAsFunction, Refusal, ResolutionScale,
-    Role, SlotId, SlotPath, SlotType, UsersWires,
+    Arriving, Binding, BoundTypes, Dimension, Form, GridShape, InheritedRole, InputSlot,
+    InputSlotContract, Interface, LiftedAlpha, PassableScene, ReadAsFunction, Refusal,
+    ResolutionScale, Role, SlotId, SlotPath, SlotType, UsersWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -367,7 +367,7 @@ impl<'a> SceneLowering<'a> {
         let wired: BTreeSet<&SlotId> = (self.connections_into(index).iter())
             .map(|wire| &wire.to_input.slot)
             .collect();
-        interface.placement(None, |id| {
+        interface.binding(None, |id| {
             let contract = &interface.input(id.as_str())?.contract;
             // Whether it refuses a wire depends on no encoding.
             wired
@@ -526,22 +526,22 @@ impl<'a> SceneLowering<'a> {
             }
         };
         // No UiNode name in these errors: `lower` adds it.
-        let placement = placement_of(interface, &wired, implicit.as_ref());
-        // An input with nothing to read says so before a placement refusing it does.
-        let dimension = (placement.as_ref()).map_or(Dimension::default(), |placement| {
-            placement.bound_types.dimension()
+        let binding = binding_of(interface, &wired, implicit.as_ref());
+        // An input with nothing to read says so before a binding refusing it does.
+        let dimension = (binding.as_ref()).map_or(Dimension::default(), |binding| {
+            binding.bound_types.dimension()
         });
         verify_functions_wired((interface, scene), &wired, dimension)
             .map_err(pointing_to_a_particle_scene)?;
-        let placement = placement.map_err(pointing_to_a_particle_scene)?;
-        let bound = self.bound_slots_of(index, interface, &placement)?;
+        let binding = binding.map_err(pointing_to_a_particle_scene)?;
+        let bound = self.bound_slots_of(index, interface, &binding)?;
         let update_rate = ui_node
             .update_rate
             .map(|rate| graph.add_node(HirConstant::new(rate.clone())));
         let (mut call, scene_warnings) =
             scene.place(&ui_node.instance_label, &bound, update_rate)?;
         warnings.extend(scene_warnings);
-        let wiring = NodeWires::new(self, ui_node, interface, &placement.bound_types, &wired);
+        let wiring = NodeWires::new(self, ui_node, interface, &binding.bound_types, &wired);
         // Its own scale times its scene's: what it places renders at that fraction of the render
         // size, but only its own scale stores its outputs - what the scene's alone shrinks, the
         // scene's image Outputs store (`place_output`), so a scene at 50% does not bake between
@@ -824,15 +824,15 @@ fn drawn_particles(
     })
 }
 
-/// The placement of a UiNode of `interface` that `wired` wires into: each generic input bound to
+/// The binding of a UiNode of `interface` that `wired` wires into: each generic input bound to
 /// the type of what is wired into it whole - an output of a UiNode placed before it, and so
 /// already bound, or a default function - or what `implicit` feeds into it; each generic
 /// parameter its code names to the encoding its producers declare (`Interface::bind`).
-pub(super) fn placement_of(
+pub(super) fn binding_of(
     interface: &Interface,
     wired: &BTreeMap<SlotPath, Wire>,
     implicit: Option<&ImplicitInput>,
-) -> Result<Placement> {
+) -> Result<Binding> {
     let implicit_type = match implicit {
         Some(implicit) => Some((
             implicit.id,
@@ -841,7 +841,7 @@ pub(super) fn placement_of(
         )),
         None => None,
     };
-    interface.placement(None, |input| match &implicit_type {
+    interface.binding(None, |input| match &implicit_type {
         // The particles' Table, of no encoding of its own.
         Some((id, slot_type)) if *id == input => {
             Some(Arriving::encoding_unknown(slot_type.clone()))
@@ -862,34 +862,34 @@ pub(super) fn is_wired(ui_graph: &UiGraph, index: UiNodeIndex, slot: &SlotId) ->
 }
 
 impl SceneLowering<'_> {
-    /// What the UiNode at `index` placing a scene of `interface` as `placement` says binds it
+    /// What the UiNode at `index` placing a scene of `interface` as `binding` says binds it
     /// to: its types, and the scene wired into each of its inputs calling one on each row -
     /// picked, the UiNode it owns there. A user error where none is.
     fn bound_slots_of(
         &self,
         index: UiNodeIndex,
         interface: &Interface,
-        placement: &Placement,
+        binding: &Binding,
     ) -> Result<BoundSlots> {
         let mut functions = BTreeMap::new();
         for input in interface.inputs_called_on_rows() {
             let id = &input.contract.id;
             let wire = (self.connections_into(index).iter()).find(|wire| wire.to_input.slot == *id);
             let Some(wire) = wire else {
-                let label = input.label(placement.bound_types.dimension());
+                let label = input.label(binding.bound_types.dimension());
                 return Err(
                     user_error!("no scene is wired into or picked for '{label}'")
                         .fix("wire one into it, or pick one in its dropdown"),
                 );
             };
             let function = self
-                .wired_function(wire.from, &input.contract, &placement.bound_types)
+                .wired_function(wire.from, &input.contract, &binding.bound_types)
                 .with_context(|| format!("the scene wired into '{id}'"))?;
             functions.insert(id.clone(), function);
         }
         Ok(BoundSlots {
             functions,
-            types: placement.bound_types.clone(),
+            types: binding.bound_types.clone(),
             outputs: OutputsAs::Computed,
         })
     }
@@ -947,7 +947,7 @@ impl SceneLowering<'_> {
             })?;
         // TODO(Functions) bind a generic scene's inputs to the columns they read, which
         // `verify_called_on_rows` refuses until then.
-        let own = self.bound_slots_of(index, interface, &interface.unbound_placement())?;
+        let own = self.bound_slots_of(index, interface, &interface.unbound_binding())?;
         BoundFunction::new(interface.clone(), rows_read, scene.callee_for(&own))
     }
 

@@ -28,7 +28,7 @@
 //! inputs calling one, which must fit it (`slots::InputSlotContract::verify_called_on_rows`), at
 //! the types bound.
 //!
-//! What is bound is the UiNode's `slots::Placement` (`Interface::placement`): the one rule its
+//! What is bound is the UiNode's `slots::Binding` (`Interface::binding`): the one rule its
 //! pins' types follow. A Table, or one of its columns, wired into an input taking one value is
 //! refused there.
 //!

@@ -85,12 +85,12 @@ fn application(interface: &Interface, input: &str, wired: LeafType) -> Applicati
 }
 
 fn placed_output_of(interface: &Interface, wired: &[(&str, LeafType)]) -> Result<SlotType> {
-    let placement = interface.placement(None, |input| {
+    let binding = interface.binding(None, |input| {
         (wired.iter())
             .find(|(name, _)| *name == input.as_str())
             .map(|(_, leaf)| Arriving::encoding_unknown(SlotType::Leaf(leaf.clone())))
     })?;
-    Ok(placement.output_types[0].clone())
+    Ok(binding.output_types[0].clone())
 }
 
 #[test]
@@ -152,20 +152,20 @@ fn a_function_applied_by_the_domain_rule_keeps_the_encoding_it_arrives_in() {
             })
         }
     };
-    let placement = interface.placement(None, arriving_in(None)).unwrap();
+    let binding = interface.binding(None, arriving_in(None)).unwrap();
     let point = id("point");
     let radians = Encoding::Angle {
         unit: crate::AngleUnit::Radians,
     };
     assert_eq!(
-        placement.bound_types.applied_encoding(&point),
+        binding.bound_types.applied_encoding(&point),
         Some(radians.into())
     );
     let degrees = Encoding::Angle {
         unit: crate::AngleUnit::Degrees,
     };
-    let placement = (interface.placement(None, arriving_in(Some(degrees.into())))).unwrap();
-    let applied = interface.applied_inputs(&placement.bound_types);
+    let binding = (interface.binding(None, arriving_in(Some(degrees.into())))).unwrap();
+    let applied = interface.applied_inputs(&binding.bound_types);
     assert_eq!(applied[0].wired_encoding, Some(degrees.into()));
 }
 
@@ -189,13 +189,13 @@ fn a_colour_applied_by_the_domain_rule_keeps_its_runtime_space() {
     let at_runtime = CodeEncoding::ColorSpaceAtRuntime {
         alpha: crate::AlphaEncoding::Premultiplied,
     };
-    let placement = (interface.placement(None, arriving_in(at_runtime))).unwrap();
+    let binding = (interface.binding(None, arriving_in(at_runtime))).unwrap();
     assert_eq!(
-        placement.bound_types.applied_encoding(&id("point")),
+        binding.bound_types.applied_encoding(&id("point")),
         Some(at_runtime)
     );
     assert!(
-        (interface.placement(None, arriving_in(Encoding::Number.into()))).is_err(),
+        (interface.binding(None, arriving_in(Encoding::Number.into()))).is_err(),
         "a number arriving where a colour is wired"
     );
 }
@@ -652,7 +652,7 @@ fn a_colour_modifier_forwards_the_alpha_of_its_subject() {
         let modifier = colour_modifier(subject);
         let placed = |with_alpha| {
             modifier
-                .placement(None, |input| {
+                .binding(None, |input| {
                     (input.as_str() == "subject").then(|| {
                         Arriving::encoding_unknown(SlotType::Leaf(colour_image(with_alpha)))
                     })
@@ -711,13 +711,13 @@ fn a_subject_taking_a_function_forwards_nothing() {
         )],
         outputs: colour_modifier(ValueType::Color).outputs,
     };
-    let placement = fractalize
-        .placement(None, |input| {
+    let binding = fractalize
+        .binding(None, |input| {
             (input.as_str() == "image")
                 .then(|| Arriving::encoding_unknown(SlotType::Leaf(colour_image(true))))
         })
         .unwrap();
-    assert!(placement.bound_types.alpha_forwarding().is_none());
+    assert!(binding.bound_types.alpha_forwarding().is_none());
     assert!(!fractalize.forwards_alpha_through(&id("image"), Dimension::Two));
 }
 
@@ -726,8 +726,8 @@ fn a_subject_taking_a_function_forwards_nothing() {
 #[test]
 fn a_forwarding_subject_reads_what_its_wire_chose() {
     let average = ReadOut::ColorAsNumber(ColorToNumber::Average);
-    let placement = colour_modifier(ValueType::Number)
-        .placement(None, |input| {
+    let binding = colour_modifier(ValueType::Number)
+        .binding(None, |input| {
             (input.as_str() == "subject").then(|| Arriving {
                 conversion: Some(Conversion {
                     read_out: Some(average),
@@ -737,7 +737,7 @@ fn a_forwarding_subject_reads_what_its_wire_chose() {
             })
         })
         .unwrap();
-    let forwarding = placement.bound_types.alpha_forwarding().unwrap();
+    let forwarding = binding.bound_types.alpha_forwarding().unwrap();
     assert_eq!(
         (forwarding.straight_read_conversion.value_type_step)
             .and_then(|step| step.route())
@@ -758,15 +758,15 @@ fn only_a_colour_output_carries_the_forwarded_alpha() {
             LeafType::single(ValueType::Number),
             Encoding::Number,
         )));
-    let placement = modifier
-        .placement(None, |input| {
+    let binding = modifier
+        .binding(None, |input| {
             (input.as_str() == "subject")
                 .then(|| Arriving::encoding_unknown(SlotType::Leaf(colour_image(true))))
         })
         .unwrap();
     let number_image = function_of(&[ValueType::Position2D], ValueType::Number);
     assert_eq!(
-        placement.output_types,
+        binding.output_types,
         vec![
             SlotType::Leaf(colour_image(true)),
             SlotType::Leaf(number_image)
@@ -774,7 +774,7 @@ fn only_a_colour_output_carries_the_forwarded_alpha() {
     );
     let opacity = &modifier.outputs[1].contract;
     assert_eq!(
-        (modifier.arriving_encoding(opacity, &placement.bound_types)).unwrap(),
+        (modifier.arriving_encoding(opacity, &binding.bound_types)).unwrap(),
         Some(CodeEncoding::Fixed(Encoding::Number))
     );
 }

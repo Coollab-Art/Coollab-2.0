@@ -373,7 +373,7 @@ fn returned_image_function(
 
 /// The type of what is wired whole into the one pin of the Output UiNode at
 /// `index`, each UiNode upstream placed as the compile places it
-/// (`Interface::placement`), its graph's image inputs of the ValueType
+/// (`Interface::binding`), its graph's image inputs of the ValueType
 /// `input_value_type` gives. `None` when nothing is wired into it, or a UiNode
 /// upstream does not place.
 pub(crate) fn wired_type(
@@ -445,8 +445,8 @@ fn wired_into_output(
             }
             UiNodeKind::Scene(_) | UiNodeKind::Expression(_) | UiNodeKind::AudioLevels(_) => {
                 let interface = interface_of(&node.kind, scenes).ok()?;
-                let placement = interface
-                    .placement(None, |input| {
+                let binding = interface
+                    .binding(None, |input| {
                         let wired = wired_into(&outputs, upstream, input)?;
                         Some(Arriving {
                             slot_type: wired.slot_type,
@@ -455,11 +455,11 @@ fn wired_into_output(
                         })
                     })
                     .ok()?;
-                let bound_types = &placement.bound_types;
+                let bound_types = &binding.bound_types;
                 interface
                     .outputs
                     .iter()
-                    .zip(placement.output_types)
+                    .zip(binding.output_types)
                     .filter_map(|(output, slot_type)| {
                         let contract = &output.contract;
                         // A UiNode at a resolution scale of its own stores the images its code

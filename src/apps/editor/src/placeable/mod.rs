@@ -298,7 +298,7 @@ fn output_plugging(
     to: InPin<NodeId>,
 ) -> Result<SlotId> {
     let fed = fed.and_then(|(input, from)| Some((input, document.output_arriving(from)?)));
-    let placement = interface.placement(placed_in, |slot| match fed.as_ref() {
+    let binding = interface.binding(placed_in, |slot| match fed.as_ref() {
         Some((input, arriving)) if *input == slot => Some(arriving.clone()),
         _ => {
             let contract = &interface.input(slot.as_str())?.contract;
@@ -309,7 +309,7 @@ fn output_plugging(
     for output in interface.main_outputs() {
         let position = (interface.outputs.iter())
             .position(|declared| declared.contract.id == output.contract.id);
-        let Some(slot_type) = position.map(|position| &placement.output_types[position]) else {
+        let Some(slot_type) = position.map(|position| &binding.output_types[position]) else {
             continue;
         };
         match (document.plug_entry_output_into(slot_type, &output.contract, to))

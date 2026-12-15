@@ -687,7 +687,7 @@ fn read_member(
 }
 
 /// The type of what is wired whole into the input `input`: what it is placed with
-/// (`Interface::placement`).
+/// (`Interface::binding`).
 pub(super) fn wired_slot_type(
     wired: &BTreeMap<SlotPath, Wire>,
     input: &SlotId,

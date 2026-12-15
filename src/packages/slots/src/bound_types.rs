@@ -34,10 +34,10 @@ pub struct BoundTypes {
     /// What each generic parameter its slots name is bound to.
     parameters: BTreeMap<GenericName, BoundParameter>,
     /// The encoding of the function wired into each input applying it by the domain rule
-    /// (`Application::ByDomainRule`), which its UiNode computes in ([`Interface::placement`]).
+    /// (`Application::ByDomainRule`), which its UiNode computes in ([`Interface::binding`]).
     pub(crate) applied_encodings: BTreeMap<SlotId, CodeEncoding>,
     /// The subject whose alpha its UiNode's colours carry on, if any
-    /// ([`Interface::forwards_alpha_through`]): decided once, by [`Interface::placement`], and
+    /// ([`Interface::forwards_alpha_through`]): decided once, by [`Interface::binding`], and
     /// read by everything wiring and compiling its UiNode.
     pub(crate) alpha_forwarding: Option<AlphaForwarding>,
 }

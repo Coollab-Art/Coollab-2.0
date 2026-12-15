@@ -534,7 +534,7 @@ pub fn output_feeding(
     candidate: &Interface,
 ) -> Result<SlotId> {
     if slot.contract.is_called_on_rows() {
-        let bound = holder.unbound_placement().bound_types;
+        let bound = holder.unbound_binding().bound_types;
         slot.contract.verify_called_on_rows(candidate, &bound)?;
     }
     let output = (candidate.outputs.first()).ok_or_else(|| {
