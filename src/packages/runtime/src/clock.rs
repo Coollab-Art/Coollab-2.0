@@ -13,9 +13,11 @@ pub struct Clock {
     pub current_time_in_nanoseconds: i64,
     pub frame_delta: Duration,
     pub frame_index: i64,
-    /// Counts on with every frame, never back: a seek would move the time
-    /// and the frame index, never it. Only a restart, a clock started anew,
-    /// counts from 0 again (`ClockRole::StepIndex`).
+    /// One more with every frame, a seek's ([`Self::jump_to`]) included: a seek moves the time,
+    /// never this back. It counts from 0 again only where its driver starts the clock anew
+    /// ([`Self::starting_at`]), as one restarting its simulation ([`crate::Simulation::restart`])
+    /// does. A clip's Restart ([`crate::operations::WhileHidden::Restart`]) keeps counting on:
+    /// only its time starts over (`ClockRole::StepIndex`).
     pub step_index: i64,
     pub frame_rate_in_hertz: f64,
     /// The frame comes after a seek or a loop ([`Self::jump_to`]).
