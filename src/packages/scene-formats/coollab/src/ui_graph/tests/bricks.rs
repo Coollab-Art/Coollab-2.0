@@ -631,10 +631,10 @@ fn a_wire_from_an_output_following_the_dimension_carries_its_encoding_in_its_dim
     let output = output.interface().ready().unwrap().outputs[0]
         .contract
         .clone();
-    use crate::ui_graph::wiring::{Wire, wired_encoding};
     use compiler::hir_graph::GraphBuilder;
     use compiler::ir::HirConstantDyn;
     use runtime::operations::prelude::DataType;
+    use scene_format::{Wire, wired_encoding};
     use slots::{Encoding, ValueType};
     let position = DataType::Slot(SlotType::single(ValueType::Position2D)).default_value();
     let mut graph = HirGraph::new();

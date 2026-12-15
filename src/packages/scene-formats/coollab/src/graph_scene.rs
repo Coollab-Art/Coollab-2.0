@@ -5,14 +5,14 @@
 
 use crate::ui_graph::{
     GraphIndex, UiConnection, UiGraph, UiNodeIndex, at_node, build_scene_graph, interface_of,
-    is_stored_at_a_resolution_scale, node_at, upstream_of,
+    node_at, upstream_of,
 };
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{OutputDeclaration, ShownValueType, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::ValueFunctionType;
-use scene_format::{SceneFormat, Scenes};
+use scene_format::{SceneFormat, Scenes, is_stored_at_a_resolution_scale};
 use slots::{
     ArgumentUse, Arriving, Carrier, CodeEncoding, Dimension, Form, Genericity, InheritedRole,
     InputSlot, InputSlotContract, Interface, LeafType, NotAnArgument, OutputSlot,

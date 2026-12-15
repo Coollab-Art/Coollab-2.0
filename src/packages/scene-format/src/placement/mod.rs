@@ -1,4 +1,17 @@
-//! What placing a scene somewhere sets on it, whatever the format of the scene placed.
+//! Placing a scene somewhere, whatever its format: what is set on it, and wiring what arrives at
+//! its inputs into its call, the inputs nothing arrives at reading the values set on them.
+
+mod place;
+mod wiring;
+
+pub use place::{
+    ImplicitInput, binding_of, is_stored_at_a_resolution_scale, output_stored_at,
+    outputs_stored_at, plug_render_size, scaled_render_size,
+};
+pub use wiring::{
+    PlacementWiring, Target, Wire, connect_and_plug, converted_producer, plug_unwired, read_member,
+    unwired_image_data, wired_encoding, wired_slot_type,
+};
 
 use compiler::BakeSetting;
 use slots::ResolutionScale;

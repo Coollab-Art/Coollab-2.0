@@ -4,8 +4,7 @@ use super::interface::{
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
 use crate::AuthoredSceneKind;
-use crate::ui_graph::place::{ImplicitInput, SceneLowering, binding_of, verify_functions_wired};
-use crate::ui_graph::wiring::{NodeWires, Target, Wire, connect_and_plug, converted_producer};
+use crate::ui_graph::place::{SceneLowering, verify_functions_wired};
 use crate::ui_graph::{InputsFrom, Owner, UiConnection, UiNodeIndex, at_node};
 use crate::ui_node_kind::{UiNodeKind, graph_ui_node_pin_id};
 use compiler::BoundSlots;
@@ -22,6 +21,9 @@ use compiler::plug_unwired_value_inputs_with_stored_reads;
 use runtime::AuthoredId;
 use runtime::operations::prelude::{DtyColorImage, DtyFrequency};
 use runtime::{UiNodePath, ValueKey};
+use scene_format::{
+    ImplicitInput, PlacementWiring, Target, Wire, binding_of, connect_and_plug, converted_producer,
+};
 use slots::prelude::Value;
 use slots::{Dimension, Interface, LiftedAlpha, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -346,7 +348,14 @@ fn pack_parameters(
         .filter(|input| !input.contract.compile_time)
         .map(|input| argument_pin(input, &binding.bound_types))
         .collect::<Result<_>>()?;
-    let wiring = NodeWires::new(host, node, pins, &binding.bound_types, &wired);
+    let wiring = PlacementWiring::new(
+        (host.ui_graph.scene, node.id.into()),
+        &node.values_set_by_owner,
+        pins,
+        &binding.bound_types,
+        &wired,
+        &node.split_inputs,
+    );
     let warnings = connect_and_plug(graph, &mut arguments, &wiring)?;
     let parameters = (arguments.iter())
         .map(|pin| {

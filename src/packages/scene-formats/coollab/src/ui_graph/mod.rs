@@ -73,10 +73,10 @@ use compiler::ir::{HirValueFunction, UpdateRate};
 use compiler::particles::ParticleFilter;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 pub(crate) use place::GraphIndex;
-pub(crate) use place::is_stored_at_a_resolution_scale;
-use place::{SceneLowering, output_stored_at};
+
+use place::SceneLowering;
 use runtime::AuthoredId;
-use scene_format::{QualityTrade, SceneId, Scenes};
+use scene_format::{QualityTrade, SceneId, Scenes, output_stored_at};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{
     BoundTypes, Conversion, InheritedRole, InputSlot, Interface, LeafType, LibraryEntryId,

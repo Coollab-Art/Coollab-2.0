@@ -15,6 +15,8 @@
 //! Every entry also has its declaration ([`EntryDeclaration`]): what its file declares, merged
 //! with the `.clbmeta` sidecar beside it - the id and name a library knows it by, and its
 //! [`EntryMetadata`], which a project keeps (`288-Entry Metadata.md`).
+//! Placing a scene, whatever its format, is here too: wiring what arrives at its inputs into its
+//! call ([`PlacementWiring`]), the inputs nothing arrives at reading the values set on them.
 
 mod compilable;
 mod interface_state;
@@ -27,7 +29,7 @@ pub use metadata::{
     EntryDeclaration, EntryMetadata, SIDECAR_EXTENSION, entry_of_sidecar, read_sidecar_of,
     sidecar_path_of,
 };
-pub use placement::QualityTrade;
+pub use placement::*;
 /// Defined in `runtime`, whose value store keys by it.
 pub use runtime::SceneId;
 

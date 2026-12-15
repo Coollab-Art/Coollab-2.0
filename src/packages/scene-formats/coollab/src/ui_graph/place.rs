@@ -1,7 +1,3 @@
-use super::wiring::{
-    NodeWires, Target, Wire, connect_and_plug, converted_producer, unwired_image_data,
-    wired_encoding, wired_slot_type,
-};
 use super::{
     InputsFrom, Owner, UiConnection, UiGraph, UiNode, UiNodeIndex, at_node, interface_of, node_at,
 };
@@ -14,7 +10,6 @@ use crate::{
     OutputDeclaration, UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
-use compiler::image::HirScaledImageSize;
 use compiler::ir::{HirConstant, HirStored, ValueFunctionType};
 use compiler::particles::{carried_shape, shape_member_contract};
 use compiler::pin::{
@@ -25,11 +20,14 @@ use compiler::{BoundFunction, BoundSlots, OutputsAs};
 use runtime::AuthoredId;
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use runtime::{EntryDeclaration, UiNodePath};
-use scene_format::{Scene, Scenes};
+use scene_format::{
+    ImplicitInput, PlacementWiring, Scene, Scenes, Target, Wire, binding_of, connect_and_plug,
+    converted_producer, outputs_stored_at, plug_render_size, scaled_render_size,
+    unwired_image_data, wired_slot_type,
+};
 use slots::{
-    Arriving, Binding, BoundTypes, Dimension, Form, GridShape, InheritedRole, InputSlot,
-    InputSlotContract, Interface, LiftedAlpha, PassableScene, ReadAsFunction, Refusal,
-    ResolutionScale, Role, SlotId, SlotPath, SlotType, UsersWires,
+    Arriving, Binding, BoundTypes, Dimension, InputSlot, InputSlotContract, Interface, LiftedAlpha,
+    PassableScene, ReadAsFunction, Refusal, Role, SlotId, SlotPath, UsersWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -117,13 +115,6 @@ impl Placed {
             read_as_function: HashMap::new(),
         }
     }
-}
-
-/// What a scene placing this one feeds into its input `id` while no wire does: a renderer's
-/// particles, in a particle scene.
-pub(super) struct ImplicitInput<'a> {
-    pub id: &'a SlotId,
-    pub producer: OutputPin<TypedAtConstruction>,
 }
 
 impl<'a> SceneLowering<'a> {
@@ -543,7 +534,14 @@ impl<'a> SceneLowering<'a> {
         let (mut call, scene_warnings) =
             scene.place(&ui_node.instance_label, &bound, update_rate)?;
         warnings.extend(scene_warnings);
-        let wiring = NodeWires::new(self, ui_node, interface, &binding.bound_types, &wired);
+        let wiring = PlacementWiring::new(
+            (self.ui_graph.scene, ui_node.id.into()),
+            &ui_node.values_set_by_owner,
+            interface,
+            &binding.bound_types,
+            &wired,
+            &ui_node.split_inputs,
+        );
         // Its own scale times its scene's: what it places renders at that fraction of the render
         // size, but only its own scale stores its outputs - what the scene's alone shrinks, the
         // scene's image Outputs store (`place_output`), so a scene at 50% does not bake between
@@ -656,7 +654,14 @@ impl<'a> SceneLowering<'a> {
             .filter(|(path, _)| !arguments.contains(&path.slot))
             .map(|(path, wire)| (path.clone(), wire.clone()))
             .collect();
-        let wiring = NodeWires::new(self, ui_node, interface, &bound.types, &parameters);
+        let wiring = PlacementWiring::new(
+            (self.ui_graph.scene, ui_node.id.into()),
+            &ui_node.values_set_by_owner,
+            interface,
+            &bound.types,
+            &parameters,
+            &ui_node.split_inputs,
+        );
         connect_and_plug(graph, &mut function, &wiring)?;
         graph.add_node(function).output_pin()
     }
@@ -826,37 +831,6 @@ fn drawn_particles(
     })
 }
 
-/// The binding of a UiNode of `interface` that `wired` wires into: each generic input bound to
-/// the type of what is wired into it whole - an output of a UiNode placed before it, and so
-/// already bound, or a default function - or what `implicit` feeds into it; each generic
-/// parameter its code names to the encoding its producers declare (`Interface::bind`).
-pub(super) fn binding_of(
-    interface: &Interface,
-    wired: &BTreeMap<SlotPath, Wire>,
-    implicit: Option<&ImplicitInput>,
-) -> Result<Binding> {
-    let implicit_type = match implicit {
-        Some(implicit) => Some((
-            implicit.id,
-            (implicit.producer.pin_type().slot_type())
-                .internal_context("an implicit input fed no slot type")?,
-        )),
-        None => None,
-    };
-    interface.binding(None, |input| match &implicit_type {
-        // The particles' Table, of no encoding of its own.
-        Some((id, slot_type)) if *id == input => {
-            Some(Arriving::encoding_unknown(slot_type.clone()))
-        }
-        _ => Some(Arriving {
-            slot_type: wired_slot_type(wired, input)?,
-            encoding: wired_encoding(wired, input),
-            conversion: (wired.get(&SlotPath::of_slot(input.clone())))
-                .and_then(|wire| wire.conversion.clone()),
-        }),
-    })
-}
-
 /// Whether a wire goes into the input `slot` of the UiNode at `index` of `ui_graph`, whole or
 /// into one of its members.
 pub(super) fn is_wired(ui_graph: &UiGraph, index: UiNodeIndex, slot: &SlotId) -> bool {
@@ -975,69 +949,4 @@ impl SceneLowering<'_> {
         }
         Ok(true)
     }
-}
-
-/// The graph's render size times `scale`, where `scale` is not 1.
-pub(super) fn scaled_render_size(
-    graph: &mut HirGraph,
-    scale: ResolutionScale,
-) -> Option<OutputPin<DtyImageSize>> {
-    if scale.is_one() {
-        return None;
-    }
-    let mut size = HirScaledImageSize::new(scale);
-    size.size.connect(graph.render_size());
-    Some(graph.add_node(size))
-}
-
-/// Plugs each pin of `call` playing the render size with `size`: what it places renders at that
-/// size, inheriting it through the role.
-fn plug_render_size(call: &mut dyn InputPinGroup, size: OutputPin<DtyImageSize>) -> Result<()> {
-    for pin in call.input_pins_mut() {
-        let plays_render_size = pin
-            .role()
-            .and_then(Role::inherited)
-            .is_some_and(|role| matches!(role, InheritedRole::RenderSize { .. }));
-        if plays_render_size && pin.from().is_none() {
-            pin.connect(size.into_output_pin())?;
-        }
-    }
-    Ok(())
-}
-
-/// `outputs`, each function of a 2D position stored at `size`: what a UiNode at a resolution scale
-/// outputs, which its readers sample at their own size.
-fn outputs_stored_at(
-    graph: &mut HirGraph,
-    outputs: &OutputPins,
-    size: OutputPin<DtyImageSize>,
-) -> Result<OutputPins> {
-    let stored = (outputs.iter())
-        .map(|(name, output)| Ok((name.to_owned(), output_stored_at(graph, output, size)?)))
-        .collect::<Result<_>>()?;
-    Ok(OutputPins::new(stored))
-}
-
-/// Whether a function of `form` computed by a UiNode, or a graph, at a resolution scale of its own
-/// is stored at it ([`output_stored_at`]): a function of a 2D position.
-pub(crate) fn is_stored_at_a_resolution_scale(form: &Form) -> bool {
-    GridShape::of_function(form) == Some(GridShape::Texture2D)
-}
-
-/// `output` stored at `size` where it is a function of a 2D position, else as it is.
-pub(super) fn output_stored_at(
-    graph: &mut HirGraph,
-    output: &OutputPin<TypedAtConstruction>,
-    size: OutputPin<DtyImageSize>,
-) -> Result<OutputPin<TypedAtConstruction>> {
-    let PinType::ValueFunction(function) = output.pin_type() else {
-        return Ok(output.clone());
-    };
-    if !is_stored_at_a_resolution_scale(&function.form) {
-        return Ok(output.clone());
-    }
-    let image_type = DataType::Slot(SlotType::Leaf(function.leaf_type()));
-    let mut stored = HirStored::sampled_at_size(image_type, size)?;
-    stored.image.connect(output.clone())?;
-    Ok(graph.add_node(stored))
 }
