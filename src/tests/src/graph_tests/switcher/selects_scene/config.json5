@@ -1,6 +1,6 @@
 [
-  { name: "scene_0", inputs: { active_scene: 0 } },
-  { name: "scene_1", inputs: { active_scene: 1 } },
-  { name: "scene_2", inputs: { active_scene: 2 } },
-  { name: "empty_cell", inputs: { active_scene: 3 } },
+  { name: "scene_0", inputs: { selection: 0 } },
+  { name: "scene_1", inputs: { selection: 1 } },
+  { name: "scene_2", inputs: { selection: 2 } },
+  { name: "empty_cell", inputs: { selection: 3 } },
 ]

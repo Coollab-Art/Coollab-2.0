@@ -6,7 +6,7 @@
     clock: { frames: [10000] },
     soak: {
       every: 25,
-      inputs: [{ active_scene: 0 }, { active_scene: 1 }, { active_scene: 2 }],
+      inputs: [{ selection: 0 }, { selection: 1 }, { selection: 2 }],
       sizes: [
         { width: 128, height: 96 },
         { width: 256, height: 128 },

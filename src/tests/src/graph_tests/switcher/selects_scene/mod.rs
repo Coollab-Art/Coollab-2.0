@@ -20,7 +20,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     switcher
         .selection
         .connect(graph.add_parameter_with_default::<DtyInteger>(
-            "active_scene",
+            "selection",
             Value::Integer(IntegerValue(0)),
             EditingSpec::default(),
         ));

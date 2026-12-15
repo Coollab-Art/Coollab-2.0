@@ -5,7 +5,7 @@
 //! The selector is driven from the clock (`floor(time * 2)`) rather than from an
 //! input of the root, because a switch is an *event in time* and the harness
 //! gives a variant's inputs once for the whole run. This is what the
-//! `active_scene` pin buys over the ambient variable it replaced: the graph can
+//! `selection` pin buys over the ambient variable it replaced: the graph can
 //! compute it.
 //!
 //! The switch therefore happens at t = 0.5 s = frame 30, and with a 0.25 s
