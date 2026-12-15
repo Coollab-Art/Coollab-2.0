@@ -11,8 +11,10 @@
 //! (`module`), the Math Expression (`expression`: a line of WGSL a UiNode holds, placed as the
 //! Brick it makes), Audio Levels (`audio_levels`: the bands a UiNode holds, placed as the scene
 //! of their levels it makes), the particle scene (`particle_scene`: a UiGraph whose Rule UiNodes and
-//! population make one particle system, its renderers drawing it), one day
-//! the layer stack, the timeline, the mixer. The two scenes authored as a
+//! population make one particle system, its renderers drawing it), the Switcher
+//! (`switcher`: a grid of clips, each layer a row picking one column and switching through its
+//! transition, the layers composited bottom to top through their blends), one day the timeline,
+//! the mixer. The two scenes authored as a
 //! graph of UiNodes (`AuthoredSceneKind`) decide which UiNodes each holds
 //! (`UiNodeKind::may_be_placed_in`).
 //! Each turns what the user authored, or what the build defines, into the
@@ -30,6 +32,7 @@ mod graph_scene;
 mod graph_template;
 mod module;
 mod particle_scene;
+mod switcher;
 pub mod ui_graph;
 mod ui_node_kind;
 
@@ -57,6 +60,11 @@ pub use particle_scene::{
     HeldRule, ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes, RuleReflection,
 };
 pub use scene_format::PlacedAs;
+pub use switcher::{
+    BLEND_INPUT, Clip, Column, Layer, LayerId, SELECTION_INPUT, Switcher, SwitcherScene,
+    SwitcherSettings, TRANSITION_DURATION_INPUT, TRANSITION_INPUT, blend_input, layer_inputs,
+    selection_options, transition_input,
+};
 pub use ui_node_kind::{
     AuthoredSceneKind, CompileTimeValues, DEFAULT_FUNCTION_INPUT, EntryToPlace, GRAPH_UI_NODE_PIN,
     HoldsPlaced, InheritedInputDeclaration, InlineScene, InputDeclaration, IntrinsicUiNodeEntry,

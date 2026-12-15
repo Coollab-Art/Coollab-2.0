@@ -77,7 +77,7 @@ use compiler::particles::ParticleFilter;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 pub(crate) use place::GraphIndex;
 
-use place::SceneLowering;
+pub(crate) use place::SceneLowering;
 use runtime::AuthoredId;
 use scene_format::{SceneId, ScenePlacementId, Scenes, output_stored_at};
 use slots::prelude::{Value, hash_value};
@@ -513,7 +513,7 @@ impl UiGraph {
 }
 
 /// Where a graph's Input UiNodes take what they give from.
-enum InputsFrom {
+pub(crate) enum InputsFrom {
     /// The graph's parameters, by input id: a graph placed in another.
     Parameters(BTreeMap<SlotId, OutputPin<TypedAtConstruction>>),
     /// Their defaults: a graph shown on its own.
@@ -629,7 +629,10 @@ fn verify_shows_its_declared_value_type(
 /// Errs, as our bug, when lowering an authored scene read an inherited role its
 /// `interface` does not list (`graph_interface`'s prediction missed it): the
 /// calls placing it would pass one argument fewer than its function takes.
-fn verify_reads_only_declared_roles(graph: &HirGraph, interface: &Interface) -> Result<()> {
+pub(crate) fn verify_reads_only_declared_roles(
+    graph: &HirGraph,
+    interface: &Interface,
+) -> Result<()> {
     let declared: Vec<&InheritedRole> = interface
         .inputs
         .iter()
