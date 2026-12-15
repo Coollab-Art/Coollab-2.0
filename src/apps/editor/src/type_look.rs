@@ -103,16 +103,16 @@ impl Family {
     /// contributes to a particle system, else what it gives (its main output),
     /// else what it takes (its main input); `Unbound` while it is generic and
     /// nothing binds it.
-    pub fn of_node(node: ProjectedNode<'_>) -> Family {
-        if node.particle_role().is_system_part() {
+    pub fn of_node(node: &ProjectedNode) -> Family {
+        if node.derived.particle_role().is_system_part() {
             return Family::Particles;
         }
-        let Some(interface) = node.interface() else {
+        let Some(interface) = node.derived.interface() else {
             return Family::Unbound;
         };
         // Each with whether what gives it its type - a generic input, a generic parameter - is
         // bound: until then, it is only known as its declared bound.
-        let bound_types = node.bound_types();
+        let bound_types = node.derived.bound_types();
         let is_bound = |input: &SlotId| bound_types.type_of(input).is_some();
         let main = (interface.main_outputs().first())
             .map(|output| {
@@ -143,15 +143,17 @@ impl Family {
         if !bound {
             return Family::Unbound;
         }
-        (node.pin_type_at(side, &SlotPath::of_slot(id.clone())))
-            .map_or(Family::Unbound, |pin_type| Family::of(&pin_type))
+        (node
+            .derived
+            .pin_type_at(side, &SlotPath::of_slot(id.clone())))
+        .map_or(Family::Unbound, |pin_type| Family::of(&pin_type))
     }
 }
 
 /// The colour of `node`'s header: its family's, or black, as in Coollab 1,
 /// while what it places is gone or does not load - apart from every family.
-pub fn header_color(node: ProjectedNode<'_>, theme: Theme) -> Color32 {
-    match node.interface() {
+pub fn header_color(node: &ProjectedNode, theme: Theme) -> Color32 {
+    match node.derived.interface() {
         Some(_) => Family::of_node(node).color(theme),
         None => Color32::BLACK,
     }
@@ -188,9 +190,7 @@ fn pin_dots(slot_type: &SlotType) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::document::{
-        AuthoredSceneSpec, AuthoredUiNode, Document, StoredKind, UiNode, imagined_node,
-    };
+    use crate::document::{AuthoredSceneSpec, AuthoredUiNode, Document, StoredKind, imagined_node};
 
     use egui::ecolor;
     use runtime::SceneId;
@@ -302,18 +302,14 @@ mod tests {
     fn a_ui_node_whose_scene_is_gone_is_black() {
         let document = Document::new();
         let kind = StoredKind::placing_scene(SceneId::from_raw(1));
-        let (node, derived) = UiNode::new(
+        let node = ProjectedNode::new(
             document.entries(),
             AuthoredUiNode::placing(kind),
             imagined_node(),
             AuthoredSceneSpec::Graph,
         );
-        let node = ProjectedNode {
-            node: &node,
-            derived: &derived,
-        };
-        assert_eq!(header_color(node, Theme::Dark), Color32::BLACK);
-        assert_eq!(header_color(node, Theme::Light), Color32::BLACK);
+        assert_eq!(header_color(&node, Theme::Dark), Color32::BLACK);
+        assert_eq!(header_color(&node, Theme::Light), Color32::BLACK);
     }
 
     #[test]

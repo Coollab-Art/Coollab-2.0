@@ -131,7 +131,7 @@ fn a_dropped_image_wire_hides_generators_and_greys_them_in_a_search() {
     // generator.
     let generators = (editor.shown_graph().nodes())
         .filter(|(_, node)| {
-            (node.payload.kind().scene())
+            (node.payload.node.kind().scene())
                 .and_then(|scene| editor.document().scene(scene))
                 .is_some_and(|scene| scene.name() == "generator")
         })

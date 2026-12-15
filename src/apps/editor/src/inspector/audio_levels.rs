@@ -130,7 +130,7 @@ impl ShownBand {
 /// it, before the shared floor, attack and release.
 pub(super) fn band_editor(
     ui: &mut Ui,
-    (id, node): (NodeId, ProjectedNode<'_>),
+    (id, node): (NodeId, &ProjectedNode),
     bands: &AudioBands,
     wired: &BTreeSet<InputId>,
     widget_renders: &mut WidgetRenders,
@@ -284,9 +284,9 @@ pub(super) fn hidden_inputs(
 }
 
 /// The bands of `node`, at the values their inputs take.
-fn shown_bands(node: ProjectedNode<'_>, bands: &AudioBands) -> Result<Vec<ShownBand>> {
+fn shown_bands(node: &ProjectedNode, bands: &AudioBands) -> Result<Vec<ShownBand>> {
     let number = |slot: &SlotId, stored: f64| -> f64 {
-        let taken = (node.scene_input(input_id(slot.as_str())))
+        let taken = (node.derived.scene_input(input_id(slot.as_str())))
             .and_then(|input| node.input_values().slot_value_or_default(input));
         match taken.as_ref().map(|(value, _)| value.as_ref()) {
             Some(Value::Frequency(FrequencyValue(number)) | Value::Number(NumberValue(number))) => {

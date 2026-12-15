@@ -77,6 +77,7 @@ fn a_curve_wired_into_a_shape_goes_through_curve_to_shape() {
         .node(steps[0])
         .unwrap()
         .payload
+        .node
         .owner()
         .cloned();
     assert!(
@@ -161,7 +162,7 @@ fn a_bridged_wire_duplicated_goes_through_scenes_of_its_own() {
     let copied_soft_shape = (copies.iter())
         .find(|copy| {
             (editor.document().node(**copy))
-                .is_some_and(|node| node.payload.input_pin(wire.to.input).is_some())
+                .is_some_and(|node| node.payload.derived.input_pin(wire.to.input).is_some())
         })
         .copied()
         .unwrap();

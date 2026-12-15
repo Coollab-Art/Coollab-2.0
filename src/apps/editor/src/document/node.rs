@@ -6,7 +6,7 @@
 //! canvas draws and wires: a slot, or a member of a Bundle slot the user
 //! split, drawn under it (`PinAddress`).
 
-use super::{AuthoredSceneSpec, DerivedEntries, DerivedPins, NodeId, SceneId};
+use super::{DerivedEntries, NodeId, ProjectedNode, SceneId};
 use compiler::particles::ParticleFilter;
 pub use coollab_formats::StoredKind;
 use coollab_formats::ui_graph;
@@ -132,7 +132,7 @@ pub enum PlacementAt {
 /// A UiNode the user placed: what kind it is and what they authored on it. The document's record
 /// of what `coollab_formats::ui_graph::UiNode` is to the graph format: the canvas's box around a
 /// placement, or a UiNode intrinsic to its scene. Its slots, drawn as its pins, are derived beside
-/// it ([`DerivedPins`]).
+/// it ([`Derived`](super::Derived)).
 #[derive(Clone, Debug)]
 pub struct UiNode {
     /// What it is: a placement is the one holder of what is set on it.
@@ -156,7 +156,7 @@ pub struct UiNode {
     /// Recompiles when it changes.
     pub(super) filter: ParticleFilter<NodeId>,
     /// The input of another UiNode it feeds as the function placed there - its default, or a
-    /// scene picked (`ui_graph::UiNode::owner`) -, which the canvas hides it inside; `None` for a
+    /// scene picked (`Owner::Input`) -, which the canvas hides it inside; `None` for a
     /// UiNode the user placed. Recompiles when it changes.
     pub(super) owner: Option<Owner>,
 }
@@ -236,9 +236,9 @@ pub enum PinKind {
     /// [`PinAddress`].
     Split,
     /// A slot the scene placing it feeds: one playing an inherited role, on
-    /// Auto unless a wire overrides it - see [`DerivedPins::inherited_inputs`] -
+    /// Auto unless a wire overrides it - see [`Derived::inherited_inputs`](super::Derived::inherited_inputs) -
     /// or an implicit input, filled by its scene unless a wire feeds it - see
-    /// [`DerivedPins::is_implicit_input`].
+    /// [`Derived::is_implicit_input`](super::Derived::is_implicit_input).
     Inherited,
 }
 
@@ -315,39 +315,6 @@ impl AuthoredUiNode {
 }
 
 impl UiNode {
-    /// The UiNode `id` as `authored` places it, and what the projection derives of it.
-    /// `id` is what separates two placements of one scene: it keys the
-    /// values of its unwired inputs.
-    /// `placed_in` is what the scene it is placed in is: its kind, and
-    /// for a particle scene, its dimension.
-    pub fn new(
-        entries: &DerivedEntries,
-        authored: AuthoredUiNode,
-        id: NodeId,
-        placed_in: AuthoredSceneSpec,
-    ) -> (Self, DerivedPins) {
-        let mut node = authored.into_ui_node(id, String::new());
-        let mut derived = DerivedPins::pending();
-        node.refresh_from_entries(&mut derived, entries, id, placed_in);
-        (node, derived)
-    }
-
-    /// Reads `derived`, what the projection derives of it, again from what `entries` now
-    /// derives (`DerivedPins::refresh`), and its placement's label with it.
-    pub(super) fn refresh_from_entries(
-        &mut self,
-        derived: &mut DerivedPins,
-        entries: &DerivedEntries,
-        id: NodeId,
-        placed_in: AuthoredSceneSpec,
-    ) {
-        derived.refresh(entries, &self.kind, placed_in);
-        let label = format!("{} #{id}", self.name_with(derived.interface(), entries));
-        if let Some(placement) = self.kind.placement_mut() {
-            placement.label = label;
-        }
-    }
-
     /// What the UiNode is called, its scene's interface being `interface`: its scene's or its
     /// rule's name, its group's first for a Blend or a Transition ("Blend (Multiply)"), the label
     /// of an Input, an Output or a Value, what an inherited input reads, a Math Expression's
@@ -420,7 +387,7 @@ impl UiNode {
         self.kind.placed_entry()
     }
 
-    /// The scene it places; `None` for a UiNode intrinsic to the scene.
+    /// The project's scene it places, as a scene or a pack: see [`UiNodeKind::scene`].
     pub fn scene(&self) -> Option<SceneId> {
         self.kind.scene()
     }
@@ -476,11 +443,11 @@ pub struct OutputUiNode {
 
 /// The Output UiNodes of `graph`, in the order the scene's interface lists
 /// its outputs.
-pub fn output_ui_nodes(graph: &Graph<UiNode, NodeId>) -> Vec<OutputUiNode> {
+pub fn output_ui_nodes(graph: &Graph<ProjectedNode, NodeId>) -> Vec<OutputUiNode> {
     let mut outputs: Vec<OutputUiNode> = graph
         .nodes()
         .filter_map(|(node, ui_node)| {
-            let output = ui_node.payload.kind().as_output()?;
+            let output = ui_node.payload.node.kind().as_output()?;
             Some(OutputUiNode {
                 node,
                 id: output.id.clone(),

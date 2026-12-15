@@ -40,6 +40,7 @@ fn set_on(editor: &TestEditor, node: NodeId, input: &str) -> Option<Value> {
         .document()
         .node(node)?
         .payload
+        .node
         .slot_value(input_id(input))
         .cloned()
 }

@@ -29,9 +29,12 @@ fn its_inputs_follow_its_code_keeping_the_values_of_those_it_still_reads() {
     editor.settle();
     assert_eq!(input_names(&editor, expression), ["a", "scale"]);
     let node = &editor.document().node(expression).unwrap().payload;
-    let kept: Vec<(String, &Value)> = (node.slot_values().iter())
+    let kept: Vec<(String, &Value)> = (node.node.slot_values().iter())
         .filter_map(|(input, value)| {
-            Some((node.scene_input(*input)?.contract.id.to_string(), value))
+            Some((
+                node.derived.scene_input(*input)?.contract.id.to_string(),
+                value,
+            ))
         })
         .collect();
     assert_eq!(kept, [("a".to_owned(), &Value::Number(NumberValue(0.25)))]);
@@ -43,6 +46,7 @@ fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .node(node)
         .unwrap()
         .payload
+        .derived
         .input_pins()
         .iter())
     .map(|pin| pin.path.to_string())

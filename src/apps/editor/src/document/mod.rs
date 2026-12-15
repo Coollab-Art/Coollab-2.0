@@ -16,7 +16,7 @@ mod conflicts;
 mod controller_mappings;
 mod copy;
 mod dependencies;
-mod derived_pins;
+mod derived;
 mod edit;
 mod events;
 mod node;
@@ -55,7 +55,7 @@ pub use controller_mappings::{
 };
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
-pub use derived_pins::{DerivedPins, InputValues, PlacementView, ProjectedNode};
+pub use derived::{Derived, InputValues, PlacementView, ProjectedNode};
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, AuthoredIdMinter, NodeId, SceneId, new_scene_id};
@@ -288,7 +288,7 @@ impl Document {
     pub fn unused(&self) -> Unused {
         let used_scenes: BTreeSet<SceneId> = self.with_dependencies(
             self.nodes()
-                .filter_map(|(_, node)| node.payload.placed_entry()),
+                .filter_map(|(_, node)| node.payload.node.placed_entry()),
         );
         let mut unused = Unused {
             imported: Vec::new(),
@@ -365,7 +365,7 @@ impl Document {
                 (source.graph.nodes()).map(move |(node, ui_node)| (scene, node, ui_node))
             })
             .flat_map(|(scene, node, ui_node)| {
-                (ui_node.payload.tables().iter())
+                (ui_node.payload.node.tables().iter())
                     .map(move |(slot, table)| (scene, node, slot, table))
             })
     }
@@ -492,7 +492,7 @@ impl Document {
     pub fn nodes_placing(&self, scenes: &[SceneId]) -> Vec<NodeId> {
         self.nodes()
             .filter(|(_, node)| {
-                (node.payload.placed_entry()).is_some_and(|scene| scenes.contains(&scene))
+                (node.payload.node.placed_entry()).is_some_and(|scene| scenes.contains(&scene))
             })
             .map(|(id, _)| id)
             .collect()
@@ -705,7 +705,7 @@ impl Document {
         self.scene_graph(scene)
             .into_iter()
             .flat_map(|graph| graph.nodes())
-            .filter_map(|(_, node)| node.payload.kind().slot_id().cloned())
+            .filter_map(|(_, node)| node.payload.node.kind().slot_id().cloned())
             .chain(implicit)
             .collect()
     }
@@ -715,7 +715,7 @@ impl Document {
     pub fn is_unwired_output(&self, node: NodeId) -> bool {
         let is_output = self
             .node(node)
-            .is_some_and(|node| node.payload.kind().as_output().is_some());
+            .is_some_and(|node| node.payload.node.kind().as_output().is_some());
         is_output
             && self
                 .graph_of(node)
@@ -727,7 +727,7 @@ impl Document {
     pub fn is_unused_input(&self, node: NodeId) -> bool {
         let is_input = self.node(node).is_some_and(|node| {
             matches!(
-                node.payload.kind(),
+                node.payload.node.kind(),
                 UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_)
             )
         });
@@ -765,7 +765,7 @@ impl Document {
 
     /// The graph of `scene`; `None` for a copy or an authored table,
     /// or one that is not there.
-    pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<UiNode, NodeId>> {
+    pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<ProjectedNode, NodeId>> {
         Some(self.scenes.get(&scene)?.graph_source()?.graph())
     }
 
@@ -793,7 +793,7 @@ impl Document {
 
     /// The graph of the document's one authored scene, for a test that made one.
     #[cfg(test)]
-    pub fn graph(&self) -> &Graph<UiNode, NodeId> {
+    pub fn graph(&self) -> &Graph<ProjectedNode, NodeId> {
         let mut graphs = self.authored_scenes();
         let (_, _, graph) = graphs.next().expect("the test expects one authored scene");
         assert!(
@@ -812,7 +812,7 @@ impl Document {
     pub fn node_input(&self, node: NodeId, slot: &SlotId) -> Result<(InputValues<'_>, &InputSlot)> {
         let values = (self.input_values(node))
             .ok_or_else(|| user_error!("node {node} is no longer in the graph"))?;
-        let input = (values.pins().scene_input(input_id(slot.as_str())))
+        let input = (values.derived().scene_input(input_id(slot.as_str())))
             .ok_or_else(|| user_error!("node {node} has no input named \"{slot}\""))?;
         Ok((values, input))
     }
@@ -821,10 +821,7 @@ impl Document {
     /// placed ([`Self::placement`]), or a UiNode's own for one intrinsic to its scene - a Value's
     /// value, an Input's default. What the value store and the controllers read.
     pub fn input_values(&self, id: NodeId) -> Option<InputValues<'_>> {
-        match self.placement(id) {
-            Some(placed) => Some(placed.input_values()),
-            None => Some(self.node(id)?.payload.input_values()),
-        }
+        Some(self.node(id)?.payload.input_values())
     }
 
     /// The entry of a simulation's value store the input `slot` of the UiNode
@@ -853,7 +850,7 @@ impl Document {
         let Some(condition) = &slot.contract.used_when else {
             return true;
         };
-        let placed = self.node(node).map(|placed| placed.payload);
+        let placed = self.node(node).map(|placed| &placed.payload);
         let wired = self.wired_inputs(node);
         condition.holds(&|controller: &SlotId| {
             let input = input_id(controller.as_str());
@@ -861,25 +858,28 @@ impl Document {
                 return None;
             }
             let placed = placed?;
-            let controller = placed.scene_input(input)?;
-            (placed.input_values().slot_value_if_it_fits(controller))
-                .or(controller.fields(placed.dimension()).default.as_ref())
+            let controller = placed.derived.scene_input(input)?;
+            (placed.input_values().slot_value_if_it_fits(controller)).or(controller
+                .fields(placed.derived.dimension())
+                .default
+                .as_ref())
         })
     }
 
     /// The graph the UiNode `node` is in.
-    pub fn graph_of(&self, node: NodeId) -> Option<&Graph<UiNode, NodeId>> {
+    pub fn graph_of(&self, node: NodeId) -> Option<&Graph<ProjectedNode, NodeId>> {
         self.scene_graph(self.scene_of(node)?)
     }
 
     /// The UiNode `id`, with what the projection derives of it.
-    pub fn node(&self, id: NodeId) -> Option<Node<ProjectedNode<'_>>> {
+    pub fn node(&self, id: NodeId) -> Option<&Node<ProjectedNode>> {
         self.graph_source_of(id)?.node(id)
     }
 
-    /// What the projection derives of the UiNode or the placement `id`.
-    pub fn derived(&self, id: NodeId) -> Option<&DerivedPins> {
-        self.graph_source_of(id)?.derived(id)
+    /// What the UiNode or the placement `id` is called (`ProjectedNode::name`); `None` once it is
+    /// gone.
+    pub fn name_of(&self, id: NodeId) -> Option<String> {
+        Some(self.node(id)?.payload.name(self.entries()))
     }
 
     /// The scene placed as `id`, and where: what the Inspector and the commands on a placement
@@ -887,7 +887,7 @@ impl Document {
     pub fn placement(&self, id: NodeId) -> Option<PlacementView<'_>> {
         let scene = self.scene_of(id)?;
         let source = self.graph_source_of(id)?;
-        let node = &source.graph().node(id)?.payload;
+        let node = &source.graph().node(id)?.payload.node;
         let placement = node.kind().placement()?;
         let at = match node.owner().and_then(Owner::fed) {
             Some((owner, input)) => PlacementAt::Nested {
@@ -899,7 +899,7 @@ impl Document {
         Some(PlacementView {
             placement,
             at,
-            derived: source.derived(id)?,
+            derived: &source.node(id)?.payload.derived,
         })
     }
 
@@ -926,7 +926,7 @@ impl Document {
         graph
             .nodes()
             .filter_map(|(_, node)| {
-                let UiNodeKind::Input(input) = node.payload.kind() else {
+                let UiNodeKind::Input(input) = node.payload.node.kind() else {
                     return None;
                 };
                 let input = input_id(input.id.as_str());
@@ -944,7 +944,7 @@ impl Document {
     }
 
     /// Every UiNode, of every scene.
-    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, Node<ProjectedNode<'_>>)> {
+    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node<ProjectedNode>)> {
         self.scenes
             .values()
             .filter_map(EntryInProject::graph_source)
@@ -1187,7 +1187,7 @@ mod tests {
         let canvas_wires = (document.graph().wires().iter())
             .filter(|wire| {
                 let from = document.node(wire.from.node).unwrap();
-                from.payload.owner().and_then(Owner::fed).is_none()
+                from.payload.node.owner().and_then(Owner::fed).is_none()
             })
             .count();
         assert_eq!(ui_graph.connections.len(), canvas_wires);
@@ -1330,6 +1330,7 @@ mod tests {
                 .node(id)
                 .unwrap()
                 .payload
+                .derived
                 .interface()
                 .is_some_and(|interface| !interface.outputs.is_empty())
         );

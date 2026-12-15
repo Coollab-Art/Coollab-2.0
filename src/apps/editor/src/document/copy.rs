@@ -295,7 +295,7 @@ impl Document {
             .collect();
             for (_, node) in source.graph().nodes() {
                 // One that cannot be an input (of a Bundle) names none: its UiNode says why.
-                if let UiNodeKind::Input(input) = node.payload.kind()
+                if let UiNodeKind::Input(input) = node.payload.node.kind()
                     && let Ok(Some(function)) = input.stand_in_function()
                 {
                     named.extend(function.entries().cloned());
@@ -471,6 +471,7 @@ impl Document {
                 let kind = (self.node(id))
                     .with_internal_context(|| format!("updating node {id}, which is not there"))?
                     .payload
+                    .node
                     .kind()
                     .to_stored();
                 Ok((id, kind))

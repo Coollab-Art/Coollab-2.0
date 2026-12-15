@@ -1,4 +1,6 @@
 use crate::random::random_u64;
+/// Identifies a UiNode of a canvas, and in the document a placement nested in an input too, by
+/// the value of its placement's id (`NodeId::placing`): what the document keys each by.
 pub use coollab_formats::ui_graph::NodeId;
 use runtime::{AuthoredId, TypedAuthoredId};
 pub use scene_format::SceneId;

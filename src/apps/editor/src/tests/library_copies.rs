@@ -347,7 +347,7 @@ fn a_default_function_in_use_is_kept_by_a_cleanup() {
 /// The entry the UiNode `node` places.
 fn placed_entry(editor: &TestEditor, node: NodeId) -> SceneId {
     let payload = &editor.document().node(node).unwrap().payload;
-    payload.kind().scene().unwrap()
+    payload.node.kind().scene().unwrap()
 }
 
 /// The copy the Outline the UiNode `node` places resolves its default shape to.

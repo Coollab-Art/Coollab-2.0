@@ -31,7 +31,7 @@ fn add_scene(editor: &mut TestEditor, template: GraphTemplate) -> SceneId {
 /// The UiNodes of `scene` playing a part, with the part each plays.
 fn played_parts(editor: &TestEditor, scene: SceneId) -> Vec<(NodeId, ArchetypePart)> {
     (editor.document().scene_graph(scene).unwrap().nodes())
-        .filter_map(|(id, node)| Some((id, node.payload.kind().archetype_part()?)))
+        .filter_map(|(id, node)| Some((id, node.payload.node.kind().archetype_part()?)))
         .collect()
 }
 
@@ -148,7 +148,7 @@ fn a_copy_of_a_node_playing_a_part_plays_none() {
     assert_eq!(played_parts(&editor, scene).len(), 2);
     // Not the image each Input owns, what it shows on its own.
     let node_count = (editor.document().scene_graph(scene).unwrap().nodes())
-        .filter(|(_, node)| node.payload.owner().is_none())
+        .filter(|(_, node)| node.payload.node.owner().is_none())
         .count();
     assert_eq!(node_count, 4);
 }
@@ -175,8 +175,8 @@ fn owned_scenes(editor: &TestEditor, owner: NodeId) -> BTreeMap<String, SceneId>
     let graph = editor.document().graph_of(owner).unwrap();
     (graph.nodes())
         .filter_map(|(_, node)| {
-            let (owned_by, input) = node.payload.owner()?.fed()?;
-            let scene = node.payload.kind().scene()?;
+            let (owned_by, input) = node.payload.node.owner()?.fed()?;
+            let scene = node.payload.node.kind().scene()?;
             (owned_by == owner).then(|| (input.to_string(), scene))
         })
         .collect()

@@ -102,19 +102,8 @@ pub(in crate::document) fn insert_node(
     let node = scene_child(doc, scene, NODES)?
         .insert_container(&id.to_string(), LoroMap::new())
         .internal_context("could not add a node to the document")?;
-    write_kind(&node, kind)?;
+    write_fresh_node_fields(&node, kind)?;
     write_pos(&node, pos)?;
-    node.insert_container(SLOT_VALUES, LoroMap::new())
-        .internal_context("could not write a node's slot values")?;
-    node.insert_container(SPLIT_PINS, LoroMap::new())
-        .internal_context("could not write a node's split pins")?;
-    node.insert_container(TABLES, LoroMap::new())
-        .internal_context("could not write a node's tables")?;
-    write_enabled(&node, true)?;
-    write_filter(&node, &ParticleFilter::default())?;
-    let quality = QualityTrade::default();
-    write_resolution_scale(&node, quality.resolution_scale)?;
-    write_bake(&node, quality.bake_setting)?;
     write_owner(&node, None, &BTreeMap::new())
 }
 
@@ -142,21 +131,27 @@ pub(in crate::document) fn insert_owned(
         .internal_context("could not write an owned node's id")?;
     node.insert(OWNED_OUTPUT, output.0.to_string())
         .internal_context("could not write an owned node's output")?;
-    write_kind(&node, kind)?;
+    write_fresh_node_fields(&node, kind)?;
+    node.insert(VALUES_SET_BY_OWNER, to_loro(values_set_by_owner)?)
+        .internal_context("could not write the values a node's owner declares")?;
+    Ok(())
+}
+
+/// The fields of a UiNode of `kind` as it is placed, into its new map `node`: nothing set on it,
+/// enabled, running on every particle, at the default quality.
+fn write_fresh_node_fields(node: &LoroMap, kind: &StoredKind) -> Result<()> {
+    write_kind(node, kind)?;
     node.insert_container(SLOT_VALUES, LoroMap::new())
         .internal_context("could not write a node's slot values")?;
     node.insert_container(SPLIT_PINS, LoroMap::new())
         .internal_context("could not write a node's split pins")?;
     node.insert_container(TABLES, LoroMap::new())
         .internal_context("could not write a node's tables")?;
-    write_enabled(&node, true)?;
-    write_filter(&node, &ParticleFilter::default())?;
+    write_enabled(node, true)?;
+    write_filter(node, &ParticleFilter::default())?;
     let quality = QualityTrade::default();
-    write_resolution_scale(&node, quality.resolution_scale)?;
-    write_bake(&node, quality.bake_setting)?;
-    node.insert(VALUES_SET_BY_OWNER, to_loro(values_set_by_owner)?)
-        .internal_context("could not write the values a node's owner declares")?;
-    Ok(())
+    write_resolution_scale(node, quality.resolution_scale)?;
+    write_bake(node, quality.bake_setting)
 }
 
 pub(in crate::document) fn set_resolution_scale(

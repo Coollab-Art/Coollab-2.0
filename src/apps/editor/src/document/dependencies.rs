@@ -182,7 +182,7 @@ impl Document {
 
     /// The entries the UiNode `node` runs: those it places, the modules their code imports, and
     /// the default functions its unwired inputs place, with everything those depend on - and
-    /// those of the UiNodes it owns (`ui_graph::UiNode::owner`), which run inside it. Each of
+    /// those of the UiNodes it owns (`Owner`), which run inside it. Each of
     /// them changing changes what it renders: a newer version of one is offered on it.
     pub fn entries_used_by(&self, node: NodeId) -> BTreeSet<SceneId> {
         let mut used = self.entries_used_by_itself(node);
@@ -194,10 +194,11 @@ impl Document {
 
     /// [`Self::entries_used_by`] `node`, without the UiNodes it owns.
     fn entries_used_by_itself(&self, node: NodeId) -> BTreeSet<SceneId> {
-        let Some(placed) = self.node(node).map(|node| node.payload) else {
+        let Some(placed) = self.node(node).map(|node| &node.payload) else {
             return BTreeSet::new();
         };
-        let inputs = (placed.interface().into_iter()).flat_map(|interface| interface.inputs.iter());
+        let inputs =
+            (placed.derived.interface().into_iter()).flat_map(|interface| interface.inputs.iter());
         // Asked of every UiNode each frame: most have no function input to scan the wires for.
         let unwired_defaults: Vec<&LibraryEntryId> =
             if inputs.clone().all(|input| input.default_entry().is_none()) {
@@ -210,7 +211,7 @@ impl Document {
                     .flat_map(DefaultFunction::entries)
                     .collect()
             };
-        let placed = placed.placed_entry();
+        let placed = placed.node.placed_entry();
         // Not the placed entry's every dependency: a default behind a wired input runs nothing.
         let mut runs = Vec::new();
         if let Some(dependencies) = placed.and_then(|entry| self.dependencies(entry)) {
@@ -236,7 +237,9 @@ impl Document {
         if updates.is_empty() {
             return Vec::new();
         }
-        let placed = self.node(node).and_then(|node| node.payload.placed_entry());
+        let placed = self
+            .node(node)
+            .and_then(|node| node.payload.node.placed_entry());
         let mut outdated: Vec<SceneId> = (self.entries_used_by(node).into_iter())
             .filter(|entry| updates.contains_key(entry))
             .collect();
@@ -255,7 +258,7 @@ impl Document {
     /// changes. A UiNode another owns counts as its outermost owner, which runs it.
     pub fn nodes_using_any(&self, entries: &[SceneId]) -> Vec<NodeId> {
         (self.nodes())
-            .filter(|(_, node)| node.payload.owner().is_none())
+            .filter(|(_, node)| node.payload.node.owner().is_none())
             .map(|(id, _)| id)
             .filter(|id| {
                 let used = self.entries_used_by(*id);
@@ -378,7 +381,7 @@ fn main(p: vec2f) -> f32 {{
 
     /// The entry the UiNode `node` places.
     fn placed(document: &Document, node: NodeId) -> SceneId {
-        document.node(node).unwrap().payload.scene().unwrap()
+        document.node(node).unwrap().payload.node.scene().unwrap()
     }
 
     /// The copy of `module` the copy `id` imports.

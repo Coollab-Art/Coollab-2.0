@@ -77,13 +77,14 @@ fn place_population(editor: &mut TestEditor, scene: SceneId) -> NodeId {
 /// Whether `node`'s `drive_position` toggle is set off.
 fn drives_position(editor: &TestEditor, node: NodeId) -> bool {
     let set = (editor.document().node(node).unwrap().payload)
+        .node
         .slot_value(input_id("drive_position"))
         .cloned();
     set != Some(Value::Bool(BoolValue(false)))
 }
 
 fn enabled(editor: &TestEditor, node: NodeId) -> bool {
-    editor.document().node(node).unwrap().payload.enabled()
+    editor.document().node(node).unwrap().payload.node.enabled()
 }
 
 /// What the compile errors and hints said, drained: these tests are about
@@ -117,8 +118,16 @@ fn placing_an_init_rule_turns_the_spawners_toggles_off_in_its_undo_entry() {
     assert!(!drives_position(&editor, second));
     assert!(drives_position(&editor, sphere));
     let notice = last_notice(&editor);
-    let label =
-        |node: NodeId| (editor.document().node(node).unwrap().payload.label(node)).into_owned();
+    let label = |node: NodeId| {
+        (editor
+            .document()
+            .node(node)
+            .unwrap()
+            .payload
+            .node
+            .label(node))
+        .into_owned()
+    };
     assert!(notice.contains(&label(first)) && notice.contains(&label(second)));
 
     let notices = editor.notices().len();
@@ -172,6 +181,7 @@ fn an_init_rule_filtered_to_one_spawner_conflicts_with_it_alone() {
             .node(sphere)
             .unwrap()
             .payload
+            .node
             .filter()
             .clone()
     };
@@ -209,6 +219,7 @@ fn a_filter_names_only_sources_of_its_scene() {
             .node(node)
             .unwrap()
             .payload
+            .node
             .filter()
             .sources)
             .clone()
@@ -336,7 +347,14 @@ fn placing_an_init_rule_beside_a_pack_turns_the_pack_s_toggle_off() {
     let sphere = place(&mut editor, host, "sphere.clbbrick");
     assert!(!drives_position(&editor, pack));
     assert!(drives_position(&editor, sphere));
-    let label = (editor.document().node(pack).unwrap().payload.label(pack)).into_owned();
+    let label = (editor
+        .document()
+        .node(pack)
+        .unwrap()
+        .payload
+        .node
+        .label(pack))
+    .into_owned();
     assert!(last_notice(&editor).contains(&label));
     assert!(drives_position(&editor, click));
 
@@ -439,7 +457,15 @@ fn an_undo_after_a_user_file_rule_update_restores_the_toggles_it_changed() {
     reload_entry(&mut editor, (entry, warnings));
     editor.settle();
     assert!(drives_position(&editor, sphere));
-    let Some(copy) = editor.document().node(spray).unwrap().payload.kind().rule() else {
+    let Some(copy) = editor
+        .document()
+        .node(spray)
+        .unwrap()
+        .payload
+        .node
+        .kind()
+        .rule()
+    else {
         panic!("a rule");
     };
 
@@ -498,7 +524,7 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     editor.settle();
     let filter = |editor: &TestEditor| {
         let node = editor.document().node(sphere).unwrap();
-        node.payload.filter().clone()
+        node.payload.node.filter().clone()
     };
     let notices = editor.notices().len();
 
@@ -512,6 +538,7 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
         .node(sphere)
         .unwrap()
         .payload
+        .node
         .kind()
         .rule()
     else {
@@ -776,7 +803,7 @@ fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneI
         })
         .unwrap();
     let table_node = (editor.document().nodes())
-        .find(|(_, node)| node.payload.scene() == Some(table))
+        .find(|(_, node)| node.payload.node.scene() == Some(table))
         .map(|(id, _)| id)
         .unwrap();
     let population = place_population(editor, particles);
@@ -963,7 +990,7 @@ fn a_rule_s_icons_toggle_what_it_drives_and_whether_it_takes_part() {
     let particles = add_particle_scene(&mut editor);
     let rule = place(&mut editor, particles, "sphere.clbbrick");
     assert!(drives_position(&editor, rule) && enabled(&editor, rule));
-    let payload = editor.document().node(rule).unwrap().payload;
+    let payload = &editor.document().node(rule).unwrap().payload;
     assert_eq!(Family::of_node(payload), Family::Particles);
     let click = |editor: &mut TestEditor, label: &str| {
         let toggle = editor

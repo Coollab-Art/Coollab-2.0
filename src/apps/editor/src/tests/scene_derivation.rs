@@ -14,7 +14,15 @@ const FLOAT_THEN_IMAGE: &str = "float_then_image.fs";
 
 /// Whether the interface of the scene the UiNode `node` places is pending.
 fn is_pending(editor: &TestEditor, node: NodeId) -> bool {
-    let Some(scene) = editor.document().node(node).unwrap().payload.kind().scene() else {
+    let Some(scene) = editor
+        .document()
+        .node(node)
+        .unwrap()
+        .payload
+        .node
+        .kind()
+        .scene()
+    else {
         panic!("a UiNode placing a scene");
     };
     let scene = editor.document().compilable_scenes().get(scene);
@@ -93,7 +101,7 @@ fn the_defaults_placed_when_an_isf_lands_follow_the_undo_and_redo_of_their_owner
     let owned_by_node = |editor: &TestEditor| {
         (editor.shown_graph().nodes())
             .filter(|(_, ui_node)| {
-                (ui_node.payload.owner()).is_some_and(|owner| owner.node() == Some(node))
+                (ui_node.payload.node.owner()).is_some_and(|owner| owner.node() == Some(node))
             })
             .count()
     };

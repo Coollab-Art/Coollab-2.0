@@ -21,28 +21,28 @@ pub trait NodeContent {
     /// How the application identifies a node.
     type Id: NodeIdentifier;
 
-    fn inputs(&mut self, id: Self::Id, node: &Self::Node) -> Vec<InputSpec>;
-    fn outputs(&mut self, id: Self::Id, node: &Self::Node) -> Vec<OutputSpec>;
+    fn inputs(&mut self, node: &Self::Node) -> Vec<InputSpec>;
+    fn outputs(&mut self, node: &Self::Node) -> Vec<OutputSpec>;
 
-    fn title(&mut self, id: Self::Id, node: &Self::Node) -> String;
+    fn title(&mut self, node: &Self::Node) -> String;
 
     /// Whether `node` is drawn: a node hidden is neither drawn nor pointed at, nor is a wire
     /// touching it. Defaults to shown.
-    fn is_shown(&mut self, id: Self::Id, node: &Self::Node) -> bool {
-        let _ = (id, node);
+    fn is_shown(&mut self, node: &Self::Node) -> bool {
+        let _ = node;
         true
     }
 
     /// The header's fill, per node - a category colour, say. `None` takes the
     /// style's `header_fill`.
-    fn header_color(&mut self, id: Self::Id, node: &Self::Node) -> Option<Color32> {
-        let _ = (id, node);
+    fn header_color(&mut self, node: &Self::Node) -> Option<Color32> {
+        let _ = node;
         None
     }
 
     /// The outline `node` is drawn with. Defaults to a box with a header.
-    fn shape(&mut self, id: Self::Id, node: &Self::Node) -> NodeShape {
-        let _ = (id, node);
+    fn shape(&mut self, node: &Self::Node) -> NodeShape {
+        let _ = node;
         NodeShape::HeaderBox
     }
 
@@ -56,7 +56,8 @@ pub trait NodeContent {
     /// selectable one would swallow the drag that moves the node. A pill
     /// draws only it.
     fn header(&mut self, ui: &mut Ui, id: Self::Id, node: &Self::Node) {
-        let title = self.title(id, node);
+        let _ = id;
+        let title = self.title(node);
         ui.add(egui::Label::new(title).selectable(false));
     }
 
@@ -92,8 +93,8 @@ pub trait NodeContent {
     /// Whether a delete or a cut stroke may remove `node`. One that may not
     /// stays out of the [`DeleteRequested`](super::CanvasEvent::DeleteRequested)
     /// event, so no chain is reconnected over it. Defaults to every node.
-    fn may_be_removed(&mut self, id: Self::Id, node: &Self::Node) -> bool {
-        let _ = (id, node);
+    fn may_be_removed(&mut self, node: &Self::Node) -> bool {
+        let _ = node;
         true
     }
 
@@ -110,9 +111,9 @@ pub trait NodeContent {
     /// cannot sit on a wire. What a delete closes a chain over
     /// ([`Graph::reconnections_over`](crate::Graph::reconnections_over)). Defaults to the
     /// first of each.
-    fn chain_pins(&mut self, id: Self::Id, node: &Self::Node) -> Option<(InputId, OutputId)> {
-        let input = self.inputs(id, node).first()?.id;
-        let output = self.outputs(id, node).first()?.id;
+    fn chain_pins(&mut self, node: &Self::Node) -> Option<(InputId, OutputId)> {
+        let input = self.inputs(node).first()?.id;
+        let output = self.outputs(node).first()?.id;
         Some((input, output))
     }
 
@@ -126,8 +127,8 @@ pub trait NodeContent {
         node: &Self::Node,
         wire: &Wire<Self::Id>,
     ) -> Option<(InputId, OutputId)> {
-        let _ = wire;
-        self.chain_pins(id, node)
+        let _ = (id, wire);
+        self.chain_pins(node)
     }
 }
 

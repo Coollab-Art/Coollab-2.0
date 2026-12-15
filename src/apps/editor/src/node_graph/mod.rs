@@ -19,8 +19,8 @@ use crate::command::commands::Placing;
 use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use crate::document::{
-    Document, NodeId, OutputUiNode, Pin, PinKind, ProjectedNode, SceneId, UiNode, UiNodeKind,
-    WirePlug, output_ui_nodes,
+    Document, NodeId, OutputUiNode, Pin, PinKind, ProjectedNode, SceneId, UiNodeKind, WirePlug,
+    output_ui_nodes,
 };
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::placeable::PlaceAt;
@@ -173,7 +173,10 @@ impl NodeGraphState {
     }
 
     /// The graph of the scene the canvas shows.
-    pub fn shown_graph<'a>(&self, document: &'a Document) -> Option<&'a Graph<UiNode, NodeId>> {
+    pub fn shown_graph<'a>(
+        &self,
+        document: &'a Document,
+    ) -> Option<&'a Graph<ProjectedNode, NodeId>> {
         document.scene_graph(self.shown_scene(document)?)
     }
 
@@ -308,7 +311,6 @@ impl NodeGraphState {
             shown_nodes(document, &take_highlighted_nodes(ui.ctx())),
             performance_badges,
             self.theme,
-            None,
         );
         let response = self.canvas.show(ui, graph, &mut content, &self.style);
         if let Some(node) = content.update_menu_requested() {
@@ -519,7 +521,7 @@ impl NodeGraphState {
         .layout(egui::Layout::top_down_justified(egui::Align::Min))
         .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)))
         .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
-        .show(|ui| node_menu_items(ui, commands, id, node.payload));
+        .show(|ui| node_menu_items(ui, commands, id, &node.payload));
         if shown.is_none() {
             self.node_menu = None;
         }
@@ -780,12 +782,12 @@ impl NodeGraphState {
 
 /// The menu of the UiNode `id`: enabling or disabling a rule,
 /// a Table of particles or a pack, converting a Value into an Input or back.
-fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: ProjectedNode<'_>) {
-    let mut enabled = node.enabled();
-    if node.may_be_disabled() && ui.checkbox(&mut enabled, "Enabled").changed() {
+fn node_menu_items(ui: &mut Ui, commands: &mut CommandQueue, id: NodeId, node: &ProjectedNode) {
+    let mut enabled = node.node.enabled();
+    if node.derived.may_be_disabled() && ui.checkbox(&mut enabled, "Enabled").changed() {
         commands.push(commands::graph::SetEnabled { node: id, enabled });
     }
-    match node.kind() {
+    match node.node.kind() {
         UiNodeKind::Value(_) => {
             if ui.button("Convert to input").clicked() {
                 commands.push(commands::graph::ConvertToInput { node: Some(id) });
@@ -849,17 +851,17 @@ fn pin_menu_items(document: &Document, pin: AnyPin<NodeId>) -> Vec<PinMenuItem> 
     let items = match pin {
         AnyPin::In(pin) => document
             .node(pin.node)
-            .and_then(|node| node.payload.input_pin(pin.input))
+            .and_then(|node| node.payload.derived.input_pin(pin.input))
             .map(menu_items_of),
         AnyPin::Out(pin) => document
             .node(pin.node)
-            .and_then(|node| node.payload.output_pin(pin.output))
+            .and_then(|node| node.payload.derived.output_pin(pin.output))
             .map(menu_items_of),
     };
     items.unwrap_or_default()
 }
 
-fn menu_items_of<Id>(drawn: Pin<Id>) -> Vec<PinMenuItem> {
+fn menu_items_of<Id>(drawn: &Pin<Id>) -> Vec<PinMenuItem> {
     let mut items = Vec::new();
     if matches!(drawn.slot_type, SlotType::Bundle { .. }) {
         items.push(match drawn.kind {

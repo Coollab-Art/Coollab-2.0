@@ -5,7 +5,8 @@ use crate::command::{
     CommandQueue, Risk, StaticRisk,
 };
 use crate::document::{
-    AuthoredUiNode, Edit, EntryInProject, NodeId, SceneId, StoredKind, UiNode, input_id, output_id,
+    AuthoredUiNode, Edit, EntryInProject, NodeId, ProjectedNode, SceneId, StoredKind, input_id,
+    output_id,
 };
 use crate::node_graph::GraphContent;
 use crate::placeable::{DanglingWire, PlaceAt, WireToFit, fit};
@@ -167,7 +168,7 @@ fn make_room(
     let placed_in = (ctx.document.scene(scene))
         .and_then(EntryInProject::authored_spec)
         .internal_context("inserting into a wire of a scene that holds no graph")?;
-    let (payload, derived) = UiNode::new(
+    let payload = ProjectedNode::new(
         ctx.document.entries(),
         AuthoredUiNode::placing(kind.clone()),
         id,
@@ -186,7 +187,6 @@ fn make_room(
             Vec::new(),
             None,
             ctx.node_graph.theme,
-            Some((id, &derived)),
         );
         ctx.node_graph.canvas.measure_node(
             ctx.ui,

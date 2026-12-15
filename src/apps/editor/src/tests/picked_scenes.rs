@@ -104,7 +104,7 @@ fn pick(editor: &mut TestEditor, node: NodeId, scene: SceneToRun) {
 fn pick_scene(editor: &TestEditor, node: NodeId, scene: SceneToRun) -> PickScene {
     let slot = {
         let node = editor.document().node(node).unwrap();
-        let slot = node.payload.inputs_called_on_rows().next().unwrap();
+        let slot = node.payload.derived.inputs_called_on_rows().next().unwrap();
         slot.contract.id.to_string()
     };
     PickScene { node, slot, scene }
@@ -135,11 +135,12 @@ fn picked(editor: &TestEditor, node: NodeId) -> SceneId {
         .find(|(_, owned)| {
             owned
                 .payload
+                .node
                 .owner()
                 .is_some_and(|owner| owner.node() == Some(node))
         })
         .unwrap();
-    owned.payload.scene().unwrap()
+    owned.payload.node.scene().unwrap()
 }
 
 /// The dropdown lists the scenes reading what a row of the Table wired in
@@ -366,7 +367,7 @@ fn owned(editor: &TestEditor, owner: NodeId, slot: &str) -> NodeId {
 /// The value set on the input `slot` of `node`.
 fn slot_value(editor: &TestEditor, node: NodeId, slot: &str) -> Option<Value> {
     let node = editor.document().node(node).unwrap();
-    node.payload.slot_value(input_id(slot)).cloned()
+    node.payload.node.slot_value(input_id(slot)).cloned()
 }
 
 /// An Outline whose shape is a Square picked, its size edited.
@@ -392,7 +393,7 @@ const QUARTER: Value = Value::Length(LengthValue(0.25));
 fn assert_copied_with_its_square(editor: &TestEditor, copy: NodeId, square: NodeId) {
     let copied = owned(editor, copy, "shape");
     assert_ne!(copied, square);
-    let scene_of = |node: NodeId| editor.document().node(node).unwrap().payload.scene();
+    let scene_of = |node: NodeId| editor.document().node(node).unwrap().payload.node.scene();
     assert_eq!(scene_of(copied), scene_of(square));
     assert_eq!(slot_value(editor, copied, "size"), Some(QUARTER));
     assert!(!selection(editor).contains(&copied));
@@ -562,7 +563,7 @@ fn an_expanded_default_carries_the_values_its_owner_set_as_its_own() {
     let soft_shape = owned(&editor, sprites, "sprite");
     let set_by_owner = |editor: &TestEditor, node: NodeId| {
         let node = editor.document().node(node).unwrap();
-        node.payload.values_set_by_owner().clone()
+        node.payload.node.values_set_by_owner().clone()
     };
     assert!(set_by_owner(&editor, soft_shape).contains_key(&SlotId::new("align").unwrap()));
 
@@ -593,7 +594,7 @@ fn a_pick_is_edited_in_its_owner_s_inspector_and_expanded_into_a_node() {
     let expanded = wired_into(&editor, outline, "shape");
     assert!(editor.document().node(square).is_none());
     let node = editor.document().node(expanded).unwrap();
-    assert!(node.payload.owner().is_none());
+    assert!(node.payload.node.owner().is_none());
     assert_eq!(slot_value(&editor, expanded, "size"), Some(QUARTER));
     let shape = SlotId::new("shape").unwrap();
     assert!(editor.document().owned_at(outline, &shape).is_none());
@@ -676,6 +677,7 @@ fn a_node_wired_into_a_function_input_collapses_into_it() {
             .node(square)
             .unwrap()
             .payload
+            .node
             .owner()
             .is_none()
     );
@@ -714,6 +716,7 @@ fn a_rule_places_its_default_and_picks_another_in_its_place() {
             .node(node)
             .unwrap()
             .payload
+            .node
             .scene()
             .unwrap();
         editor.document().scene(scene).unwrap().name().to_owned()
@@ -856,6 +859,7 @@ fn typing_in_a_pick_s_dropdown_filters_its_list() {
         .node(square)
         .unwrap()
         .payload
+        .node
         .scene()
         .unwrap();
     assert_eq!(editor.document().scene(scene).unwrap().name(), "Square");
@@ -882,6 +886,7 @@ fn enter_in_a_pick_s_dropdown_picks_the_highlighted_scene() {
             .node(shape)
             .unwrap()
             .payload
+            .node
             .scene()
             .unwrap();
         editor.document().scene(scene).unwrap().name().to_owned()

@@ -7,8 +7,7 @@
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{
-    AssetId, AuthoredIdMinter, Dependencies, DerivedPins, Edit, NodeId, ProjectedNode,
-    ProjectedPlug, SceneId, UiNode,
+    AssetId, AuthoredIdMinter, Dependencies, Edit, NodeId, ProjectedNode, ProjectedPlug, SceneId,
 };
 use compiler::ModulePath;
 use coollab_formats::{AuthoredSceneKind, GraphTemplate, ParticleSceneSettings, UiNodeKind};
@@ -125,10 +124,8 @@ pub struct GraphSource {
     pub(super) order: f64,
     /// The user's trade of the whole scene's image for speed (`UiGraph::resolution_scale`).
     pub(super) resolution_scale: ResolutionScale,
-    pub(super) graph: Graph<UiNode, NodeId>,
-    /// What the projection derives of each UiNode of `graph`, those nested in an input included:
-    /// one per UiNode, added and removed with it.
-    pub(super) derived: BTreeMap<NodeId, DerivedPins>,
+    /// Each UiNode with what the projection derives of it.
+    pub(super) graph: Graph<ProjectedNode, NodeId>,
     /// Every wire the document holds in the scene, those the graph hides
     /// included - into an input its UiNode no longer declares - so they come
     /// back with their input.
@@ -139,10 +136,10 @@ pub struct GraphSource {
     /// What each wire shown takes to plug, by its input: derived with the
     /// UiNodes' placements.
     pub(super) plugs: BTreeMap<InPin<NodeId>, ProjectedPlug>,
-    /// The UiNodes each UiNode owns (`ui_graph::UiNode::owner`), derived with the graph.
+    /// The UiNodes each UiNode owns (`Owner`), derived with the graph.
     pub(super) owned_by: BTreeMap<NodeId, Vec<NodeId>>,
     /// The wire from each UiNode nested in another as the function of one of its inputs into that
-    /// input (`ui_graph::Owner::Input`), by the UiNode nested: held by being nested, never stored.
+    /// input (`Owner::Input`), by the UiNode nested: held by being nested, never stored.
     pub(super) owned_wires: BTreeMap<NodeId, Wire<NodeId>>,
     /// The UiNodes nested in each UiNode of the canvas, at any depth, projected with it.
     pub(super) nested: BTreeMap<NodeId, Vec<NodeId>>,
@@ -339,7 +336,6 @@ impl GraphSource {
             order,
             resolution_scale,
             graph: Graph::new(),
-            derived: BTreeMap::new(),
             stored_wires: BTreeSet::new(),
             conversions: BTreeMap::new(),
             plugs: BTreeMap::new(),
@@ -361,7 +357,7 @@ impl GraphSource {
     pub(super) fn refresh_indexes(&mut self) {
         self.owned_by.clear();
         for (id, node) in self.graph.nodes() {
-            if let Some(owner) = node.payload.owner().and_then(|owner| owner.node()) {
+            if let Some(owner) = node.payload.node.owner().and_then(|owner| owner.node()) {
                 self.owned_by.entry(owner).or_default().push(id);
             }
         }
@@ -371,50 +367,25 @@ impl GraphSource {
     }
 
     /// Read-only. Every change goes through an [`super::Edit`].
-    pub fn graph(&self) -> &Graph<UiNode, NodeId> {
+    pub fn graph(&self) -> &Graph<ProjectedNode, NodeId> {
         &self.graph
     }
 
-    /// What the projection derives of the UiNode `id`.
-    pub fn derived(&self, id: NodeId) -> Option<&DerivedPins> {
-        self.derived.get(&id)
-    }
-
     /// The UiNode `id`, with what the projection derives of it.
-    pub fn node(&self, id: NodeId) -> Option<Node<ProjectedNode<'_>>> {
-        let node = self.graph.node(id)?;
-        Some(Node {
-            pos: node.pos,
-            payload: ProjectedNode {
-                node: &node.payload,
-                derived: self.derived.get(&id)?,
-            },
-        })
+    pub fn node(&self, id: NodeId) -> Option<&Node<ProjectedNode>> {
+        self.graph.node(id)
     }
 
     /// Every UiNode, with what the projection derives of it.
-    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, Node<ProjectedNode<'_>>)> {
-        (self.graph.nodes()).filter_map(|(id, _)| Some((id, self.node(id)?)))
+    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node<ProjectedNode>)> {
+        self.graph.nodes()
     }
 
     /// Adds the UiNode `id`, with what the projection derives of it, at `pos`.
-    pub(super) fn add_node(
-        &mut self,
-        id: NodeId,
-        (node, derived): (UiNode, DerivedPins),
-        pos: Pos2,
-    ) -> Result<()> {
+    pub(super) fn add_node(&mut self, id: NodeId, node: ProjectedNode, pos: Pos2) -> Result<()> {
         self.graph
             .add_node(id, node, pos)
-            .map_err(|IdInUse(id)| internal_error!("node {id} was projected twice"))?;
-        self.derived.insert(id, derived);
-        Ok(())
-    }
-
-    /// Removes the UiNode `id`, and what the projection derives of it.
-    pub(super) fn remove_node(&mut self, id: NodeId) {
-        self.graph.remove_node(id);
-        self.derived.remove(&id);
+            .map_err(|IdInUse(id)| internal_error!("node {id} was projected twice"))
     }
 
     pub fn resolution_scale(&self) -> ResolutionScale {

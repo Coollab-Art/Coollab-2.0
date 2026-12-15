@@ -33,7 +33,7 @@ impl Command for SetEnabled {
         let Some(node) = ctx.document.node(self.node) else {
             return super::require_nodes(ctx, [&self.node]);
         };
-        if !node.payload.may_be_disabled() {
+        if !node.payload.derived.may_be_disabled() {
             return Availability::unavailable(format!(
                 "node {} is neither a rule, '{}', '{}' nor a particle scene packed in another: only those can be disabled for now",
                 self.node,

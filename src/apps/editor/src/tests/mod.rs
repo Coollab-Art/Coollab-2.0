@@ -275,7 +275,7 @@ fn rendered_ui_node(editor: &TestEditor) -> Option<NodeId> {
 /// placed into its inputs.
 fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
     (editor.shown_graph().nodes())
-        .filter(|(_, node)| node.payload.owner().is_none())
+        .filter(|(_, node)| node.payload.node.owner().is_none())
         .map(|(id, _)| id)
         .collect()
 }
@@ -297,7 +297,7 @@ fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
         .flat_map(|(_, _, scene)| {
             let graph = scene.graph();
             let is_shown = move |node: NodeId| {
-                (graph.node(node)).is_some_and(|ui_node| ui_node.payload.owner().is_none())
+                (graph.node(node)).is_some_and(|ui_node| ui_node.payload.node.owner().is_none())
             };
             (graph.wires().iter().copied())
                 .filter(move |wire| is_shown(wire.from.node) && is_shown(wire.to.node))

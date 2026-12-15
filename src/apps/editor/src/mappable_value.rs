@@ -50,10 +50,10 @@ impl ValueAddress {
                     return Err(user_error!("a wire feeds input '{slot}'")
                         .fix("remove the wire for a controller to drive the value"));
                 }
-                let value_type = mappable_value_type(values.pins(), declared)?;
+                let value_type = mappable_value_type(values.derived(), declared)?;
                 let (current, _) = (values.unwired_value(&SlotPath::of_slot(slot.clone())))
                     .ok_or_else(|| user_error!("input '{slot}' holds no value to drive"))?;
-                let dimension = values.pins().dimension();
+                let dimension = values.derived().dimension();
                 Ok(MappableValue {
                     value_type,
                     editing: declared.fields(dimension).editing_spec.clone(),
@@ -145,7 +145,7 @@ impl ValueAddress {
     pub fn label(&self, document: &Document) -> String {
         match self {
             ValueAddress::NodeInput { node, slot } => {
-                let Some(pins) = document.derived(*node) else {
+                let Some(pins) = document.node(*node).map(|node| &node.payload.derived) else {
                     return format!("a deleted node - {slot}");
                 };
                 let input = (pins.scene_input(input_id(slot.as_str())))

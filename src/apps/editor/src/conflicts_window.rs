@@ -28,7 +28,7 @@ pub fn describe(document: &Document, field: &Field) -> String {
         Field::SlotValue(node, input) => {
             let slot = document
                 .node(*node)
-                .and_then(|placed| placed.payload.scene_input(*input))
+                .and_then(|placed| placed.payload.derived.scene_input(*input))
                 .map_or_else(
                     || "an input".to_owned(),
                     |slot| slot.contract.id.to_string(),

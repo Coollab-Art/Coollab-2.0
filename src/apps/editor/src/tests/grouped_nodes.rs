@@ -95,7 +95,7 @@ fn picking_another_blend_keeps_its_wires_and_its_values() {
         .unwrap();
     let opacity_of = |editor: &TestEditor| {
         let node = &editor.document().node(blend).unwrap().payload;
-        node.slot_value(input_id("opacity")).cloned()
+        node.node.slot_value(input_id("opacity")).cloned()
     };
 
     pick(&mut editor, blend, "Bricks/Screen.clbbrick");

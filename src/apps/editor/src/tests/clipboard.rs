@@ -80,6 +80,7 @@ fn nodes_paste_into_another_project() {
         node.payload.derived.scene_inputs().next().is_some()
             || node
                 .payload
+                .derived
                 .interface()
                 .is_some_and(|interface| !interface.outputs.is_empty())
     }));
@@ -97,7 +98,7 @@ fn a_brick_pasted_into_another_project_brings_its_default() {
     editor.add_blank_graph_scene();
     paste(&mut editor, &text, Pos2::ZERO);
     let (_, pasted) = editor.shown_graph().nodes().next().unwrap();
-    let outline = pasted.payload.scene().unwrap();
+    let outline = pasted.payload.node.scene().unwrap();
     let document = editor.document();
     let disk = document.dependencies(outline).unwrap().owned_entry_copies
         [&entry_id("Bricks/Disk.clbbrick")];
@@ -115,7 +116,7 @@ fn a_brick_pasted_beside_one_of_another_default_keeps_its_own() {
     let text = text_of(&mut editor, &[outline]);
     let default_of = |editor: &TestEditor, node: NodeId| {
         let document = editor.document();
-        let outline = document.node(node).unwrap().payload.scene().unwrap();
+        let outline = document.node(node).unwrap().payload.node.scene().unwrap();
         let disk = document.dependencies(outline).unwrap().owned_entry_copies
             [&entry_id("Bricks/Disk.clbbrick")];
         (

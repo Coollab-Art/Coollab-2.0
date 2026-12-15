@@ -119,6 +119,7 @@ fn a_particle_scene_holds_its_rule_across_a_restart() {
             .node(spray)
             .unwrap()
             .payload
+            .node
             .kind()
             .rule()
             .is_some()
@@ -359,7 +360,15 @@ fn an_edited_rule_file_updates_its_copy() {
     editor.settle();
     assert_eq!(input_names(&editor, spray), ["speed", "drive_velocity"]);
 
-    let Some(copy) = editor.document().node(spray).unwrap().payload.kind().rule() else {
+    let Some(copy) = editor
+        .document()
+        .node(spray)
+        .unwrap()
+        .payload
+        .node
+        .kind()
+        .rule()
+    else {
         panic!("a rule");
     };
     editor
@@ -400,9 +409,9 @@ fn a_rule_file_dropped_on_a_particle_scene_places_a_rule() {
     let document = editor.document();
     // Beside the renderer the scene places while it places none, hidden.
     let (rule, node) = (document.scene_graph(particles).unwrap().nodes())
-        .find(|(_, node)| node.payload.owner().is_none())
+        .find(|(_, node)| node.payload.node.owner().is_none())
         .unwrap();
-    assert!(node.payload.kind().rule().is_some());
+    assert!(node.payload.node.kind().rule().is_some());
     assert_eq!(input_names(&editor, rule), ["speed", "drive_velocity"]);
 }
 
@@ -457,6 +466,7 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_unwired() {
         .node(sprites)
         .unwrap()
         .payload
+        .derived
         .input_pins();
     let drawn = pins
         .iter()
@@ -671,6 +681,7 @@ fn a_particle_scene_is_placed_in_another_as_a_scene_or_a_pack_but_never_in_one_i
         });
         editor.settle();
         (editor.document().node(node).unwrap().payload)
+            .derived
             .particle_role()
             .clone()
     };
@@ -752,9 +763,9 @@ fn an_exported_particle_scene_is_imported_as_one() {
         .find(|(_, scene, _)| scene.authored_kind() == Some(AuthoredSceneKind::Particles))
         .unwrap();
     let held = (document.nodes()).find(|(id, node)| {
-        document.scene_of(*id) == Some(imported) && node.payload.owner().is_none()
+        document.scene_of(*id) == Some(imported) && node.payload.node.owner().is_none()
     });
-    assert!(held.is_some_and(|(_, node)| node.payload.kind().rule().is_some()));
+    assert!(held.is_some_and(|(_, node)| node.payload.node.kind().rule().is_some()));
 }
 
 /// A render error is located on the UiNode whose call failed, as a compile
@@ -1248,7 +1259,7 @@ fn new_table_of_positions(editor: &mut TestEditor, particles: SceneId) -> NodeId
         })
         .unwrap();
     (editor.document().nodes())
-        .find(|(_, node)| node.payload.scene() == Some(table))
+        .find(|(_, node)| node.payload.node.scene() == Some(table))
         .map(|(id, _)| id)
         .unwrap()
 }
@@ -1291,7 +1302,7 @@ fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
             .is_function_of_a_position_2d()
     );
     assert_eq!(
-        Family::of_node(editor.document().node(node).unwrap().payload),
+        Family::of_node(&editor.document().node(node).unwrap().payload),
         Family::Images
     );
     editor
@@ -1306,7 +1317,7 @@ fn a_particle_scene_switches_between_an_image_generator_and_a_pack() {
         ParticleRole::Pack(())
     ));
     assert_eq!(
-        Family::of_node(editor.document().node(node).unwrap().payload),
+        Family::of_node(&editor.document().node(node).unwrap().payload),
         Family::Particles
     );
     let in_the_graph = editor.node(AddNode {
@@ -1356,6 +1367,7 @@ fn a_pack_pasted_in_a_node_graph_runs_on_its_own() {
     let pasted = (editor.document().scene_graph(graph).unwrap().nodes())
         .find_map(|(_, node)| {
             node.payload
+                .node
                 .kind()
                 .placement()
                 .map(|placement| placement.placed.clone())
@@ -1438,7 +1450,7 @@ fn read_and_held_offset(editor: &TestEditor, node: NodeId) -> (Vec<f64>, Value) 
         .unwired_value(&SlotPath::of_slot(SlotId::new("offset").unwrap())))
     .unwrap();
     assert!(misfit.is_none(), "{misfit:?}");
-    let held = payload.slot_value(input_id("offset")).unwrap().clone();
+    let held = payload.node.slot_value(input_id("offset")).unwrap().clone();
     (read.float_components().unwrap().to_vec(), held)
 }
 
@@ -1454,6 +1466,7 @@ fn paste_rule_holding(
         .node(node)
         .unwrap()
         .payload
+        .node
         .kind()
         .to_stored();
     let nodes = PortableNodes {

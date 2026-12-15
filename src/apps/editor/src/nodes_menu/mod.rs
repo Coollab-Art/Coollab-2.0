@@ -17,8 +17,8 @@ use crate::command::commands::scene::NewScene;
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    AuthoredSceneSpec, AuthoredUiNode, DerivedPins, Document, EntryInProject, PlacingRule, SceneId,
-    UiNode, imagined_node,
+    AuthoredSceneSpec, AuthoredUiNode, Document, EntryInProject, PlacingRule, ProjectedNode,
+    SceneId, imagined_node,
 };
 use crate::node_graph::{GraphContent, NodesMenuRequest, canvas_style};
 use crate::placeable::{self, DanglingWire, Fits, PlaceAt, PlaceableEntry, WireToFit};
@@ -99,7 +99,7 @@ struct MenuEntry {
     input_labels: BTreeMap<SlotId, String>,
     /// For a UiNode intrinsic to the scene, it as placed there, with what is derived of it: what
     /// the Inputs & Outputs grid draws.
-    as_placed: Option<Arc<(UiNode, DerivedPins)>>,
+    as_placed: Option<Arc<ProjectedNode>>,
 }
 
 /// What a [`MenuEntry`]'s tile reads while browsing.
@@ -514,12 +514,12 @@ fn intrinsic_as_placed(
     document: &Document,
     placing: &Placing,
     placed_in: Option<AuthoredSceneSpec>,
-) -> Option<Arc<(UiNode, DerivedPins)>> {
+) -> Option<Arc<ProjectedNode>> {
     let Placing::Intrinsic(id) = placing else {
         return None;
     };
     let kind = intrinsic_ui_node_entry(id)?.kind.clone();
-    Some(Arc::new(UiNode::new(
+    Some(Arc::new(ProjectedNode::new(
         document.entries(),
         AuthoredUiNode::placing(kind),
         imagined_node(),
@@ -896,10 +896,9 @@ impl MenuView<'_> {
     /// its hover; placing it when clicked. A plain tile for one with nothing
     /// to draw.
     fn node_tile(&self, ui: &mut egui::Ui, entry: &MenuEntry) -> Option<MenuAction> {
-        let Some(as_placed) = &entry.as_placed else {
+        let Some(node) = &entry.as_placed else {
             return self.tile(ui, entry);
         };
-        let (node, derived) = as_placed.as_ref();
         let mut discarded = CommandQueue::default();
         let no_updates = BTreeMap::new();
         let mut content = GraphContent::new(
@@ -910,7 +909,6 @@ impl MenuView<'_> {
             Vec::new(),
             None,
             self.theme,
-            Some((imagined_node(), derived)),
         );
         let response = show_node(ui, &mut content, imagined_node(), node, &self.canvas_style);
         response

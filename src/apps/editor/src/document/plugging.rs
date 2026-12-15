@@ -168,8 +168,8 @@ impl Document {
     /// a split pin, which no control edits on its own.
     pub fn input_shown_range(&self, to: InPin<NodeId>) -> Option<ValueRange> {
         let node = &self.node(to.node)?.payload;
-        (node.scene_input(to.input)?)
-            .display_range(node.dimension())
+        (node.derived.scene_input(to.input)?)
+            .display_range(node.derived.dimension())
             .both_ends()
     }
 
@@ -249,18 +249,20 @@ impl Document {
         Some(
             self.node(from.node)?
                 .payload
+                .derived
                 .output_pin(from.output)?
-                .slot_type,
+                .slot_type
+                .clone(),
         )
     }
 
     /// What the output `from` gives ([`Self::output_type`]), and the encoding it arrives in where
-    /// its UiNode's placement knows it (`ProjectedNode::output_encoding`).
+    /// its UiNode's placement knows it (`Derived::output_encoding`).
     pub fn output_arriving(&self, from: OutPin<NodeId>) -> Option<Arriving> {
         let producer = &self.node(from.node)?.payload;
         Some(Arriving {
-            slot_type: producer.output_pin(from.output)?.slot_type,
-            encoding: producer.output_encoding(from.output),
+            slot_type: producer.derived.output_pin(from.output)?.slot_type.clone(),
+            encoding: producer.derived.output_encoding(from.output),
             conversion: None,
         })
     }
@@ -268,7 +270,14 @@ impl Document {
     /// The type the input `to` takes; `None` while its UiNode's pins are not
     /// known.
     pub fn input_type(&self, to: InPin<NodeId>) -> Option<SlotType> {
-        Some(self.node(to.node)?.payload.input_pin(to.input)?.slot_type)
+        Some(
+            self.node(to.node)?
+                .payload
+                .derived
+                .input_pin(to.input)?
+                .slot_type
+                .clone(),
+        )
     }
 
     /// What wiring `from` into the input `input` of a UiNode of `interface`
@@ -350,9 +359,9 @@ impl GraphSource {
     /// The scene of the UiNode `node`, as what a wire out of it may read it as; `None` while its
     /// UiNode's pins are not known.
     fn passable_scene(&self, node: NodeId) -> Option<PassableScene<'_>> {
-        let producer = self.node(node)?.payload;
+        let producer = &self.node(node)?.payload;
         Some(PassableScene {
-            interface: producer.interface()?,
+            interface: producer.derived.interface()?,
             label: producer.node.label(node),
             user_wires: &producer.derived.user_wires,
         })
@@ -366,26 +375,27 @@ impl GraphSource {
         from: OutPin<NodeId>,
         passable: Option<&'a PassableScene<'a>>,
     ) -> Option<OutputEnd<'a>> {
-        let producer = self.node(from.node)?.payload;
-        let interface = producer.interface()?;
-        let output = producer.output_pin(from.output)?;
+        let producer = &self.node(from.node)?.payload;
+        let interface = producer.derived.interface()?;
+        let output = producer.derived.output_pin(from.output)?;
         Some(OutputEnd {
             contract: interface.output_contract_at(&output.path),
-            slot_type: output.slot_type,
+            slot_type: output.slot_type.clone(),
             passable: passable.filter(|_| output.path.member.is_root()),
         })
     }
 
-    /// What the user wired into each input of each UiNode (`DerivedPins::user_wires`).
+    /// What the user wired into each input of each UiNode (`Derived::user_wires`).
     fn project_user_wires(&mut self) {
         let sources: BTreeMap<InPin<NodeId>, OutPin<NodeId>> = (self.graph.wires().iter())
             .map(|wire| (wire.to, wire.from))
             .collect();
-        let is_owned =
-            |node: NodeId| (self.node(node)).is_some_and(|node| node.payload.owner().is_some());
+        let is_owned = |node: NodeId| {
+            (self.node(node)).is_some_and(|node| node.payload.node.owner().is_some())
+        };
         let user_wires: Vec<(NodeId, UserWires)> = (self.nodes())
             .filter_map(|(node, placed)| {
-                let interface = placed.payload.interface()?;
+                let interface = placed.payload.derived.interface()?;
                 let wired = (interface.inputs.iter()).filter_map(|input| {
                     let id = &input.contract.id;
                     let input = input_id(id.as_str());
@@ -397,8 +407,8 @@ impl GraphSource {
             })
             .collect();
         for (node, user_wires) in user_wires {
-            if let Some(derived) = self.derived.get_mut(&node) {
-                derived.user_wires = user_wires;
+            if let Some(node) = self.graph.node_mut(node) {
+                node.payload.derived.user_wires = user_wires;
             }
         }
     }
@@ -420,12 +430,12 @@ impl GraphSource {
     }
 
     /// What the output `from` of a UiNode of this graph gives ([`Self::output_type`]), and the
-    /// encoding it arrives in where its placement knows it (`ProjectedNode::output_encoding`).
+    /// encoding it arrives in where its placement knows it (`Derived::output_encoding`).
     pub(super) fn output_arriving(&self, from: OutPin<NodeId>) -> Option<Arriving> {
         let producer = &self.node(from.node)?.payload;
         Some(Arriving {
-            slot_type: producer.output_pin(from.output)?.slot_type,
-            encoding: producer.output_encoding(from.output),
+            slot_type: producer.derived.output_pin(from.output)?.slot_type.clone(),
+            encoding: producer.derived.output_encoding(from.output),
             conversion: None,
         })
     }
@@ -441,7 +451,7 @@ impl GraphSource {
     /// known.
     pub(super) fn output_type(&self, from: OutPin<NodeId>) -> Option<SlotType> {
         let producer = &self.node(from.node)?.payload;
-        Some(producer.output_pin(from.output)?.slot_type)
+        Some(producer.derived.output_pin(from.output)?.slot_type.clone())
     }
 
     /// What wiring the end `from` into `to`, its UiNode in this graph,
@@ -452,18 +462,18 @@ impl GraphSource {
         from: &OutputEnd<'_>,
         to: InPin<NodeId>,
     ) -> (WirePlug, Option<Vec<SlotId>>) {
-        let Some(consumer) = self.node(to.node).map(|node| node.payload) else {
+        let Some(consumer) = self.node(to.node).map(|node| &node.payload) else {
             return (WirePlug::Unknown, None);
         };
-        let Some(to_interface) = consumer.interface() else {
+        let Some(to_interface) = consumer.derived.interface() else {
             return (WirePlug::Unknown, None);
         };
-        let Some(input) = consumer.input_pin(to.input) else {
+        let Some(input) = consumer.derived.input_pin(to.input) else {
             // An input no wire feeds draws no pin: its placement with the
             // wire refuses it, as the compile's does.
-            let refused = consumer.scene_input(to.input).and_then(|slot| {
+            let refused = consumer.derived.scene_input(to.input).and_then(|slot| {
                 to_interface
-                    .binding(consumer.rule_dimension(), |id| {
+                    .binding(consumer.derived.rule_dimension(), |id| {
                         // Whether it refuses the wire depends on no encoding.
                         (*id == slot.contract.id)
                             .then(|| Arriving::encoding_unknown(from.slot_type.clone()))
@@ -488,7 +498,7 @@ impl GraphSource {
             &input.path,
             &input.label,
             from.end(read.as_ref()),
-            consumer.rule_dimension(),
+            consumer.derived.rule_dimension(),
             |slot| self.wired_arriving(to.node, slot),
         );
         (plug.into(), read.map(|function| function.arguments))
@@ -510,7 +520,7 @@ impl GraphSource {
                 // A wire into a UiNode missing gets no badge.
                 let badge =
                     (plug.offer().zip(self.node(wire.to.node))).and_then(|(offer, node)| {
-                        let dimension = node.payload.dimension();
+                        let dimension = node.payload.derived.dimension();
                         let reads_function = function_arguments.is_some();
                         let converted =
                             wire_badge(offer, reads_function, self.conversion(wire.to), dimension);
@@ -554,8 +564,9 @@ impl GraphSource {
                 },
             }
         }
-        for (id, derived) in &mut self.derived {
-            derived.function_arguments = (arguments.remove(id).flatten()).unwrap_or_default();
+        for (id, node) in self.graph.nodes_mut() {
+            node.payload.derived.function_arguments =
+                (arguments.remove(&id).flatten()).unwrap_or_default();
         }
     }
 }

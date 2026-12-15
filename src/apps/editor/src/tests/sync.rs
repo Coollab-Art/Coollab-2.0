@@ -915,8 +915,14 @@ fn a_slot_value_both_set_is_offered_and_settled() {
     assert_eq!(conflict.field, Field::SlotValue(node, input_id("amount")));
 
     editor.run_command(conflicts::UseOther { id }).unwrap();
-    let value =
-        editor.document().node(node).unwrap().payload.slot_values()[&input_id("amount")].clone();
+    let value = editor
+        .document()
+        .node(node)
+        .unwrap()
+        .payload
+        .node
+        .slot_values()[&input_id("amount")]
+        .clone();
     let expected = if conflict.kept_mine { 0.75 } else { 0.25 };
     assert_eq!(value, Value::Number(NumberValue(expected)));
 }

@@ -101,7 +101,7 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
 /// The Input UiNode of the graph scene `scene`, which holds one.
 fn input_node(editor: &TestEditor, scene: SceneId) -> NodeId {
     (editor.document().scene_graph(scene).unwrap().nodes())
-        .find(|(_, node)| matches!(node.payload.kind().to_stored(), StoredKind::Input(_)))
+        .find(|(_, node)| matches!(node.payload.node.kind().to_stored(), StoredKind::Input(_)))
         .map(|(id, _)| id)
         .unwrap()
 }
@@ -364,6 +364,7 @@ fn editing_a_soft_range_does_not_recompile() {
         .node(placed)
         .unwrap()
         .payload
+        .derived
         .interface()
         .unwrap()
         .positional_inputs()
@@ -463,6 +464,7 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
             .node(placed)
             .unwrap()
             .payload
+            .node
             .slot_value(input_id("number"))
             .cloned()
     };
@@ -510,7 +512,13 @@ fn a_wire_into_a_value_s_own_input_is_refused() {
         })
         .unwrap();
     assert!(matches!(outcome, CommandCompletion::Unavailable { .. }));
-    let pins = editor.document().node(into).unwrap().payload.input_pins();
+    let pins = editor
+        .document()
+        .node(into)
+        .unwrap()
+        .payload
+        .derived
+        .input_pins();
     assert!(pins.is_empty());
 }
 
@@ -528,6 +536,7 @@ fn converting_a_value_to_an_input_and_back_keeps_its_value_and_wires() {
             .node(value)
             .unwrap()
             .payload
+            .node
             .kind()
             .clone()
     };
@@ -584,6 +593,7 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
         .node(placed)
         .unwrap()
         .payload
+        .derived
         .input_pins()
         .iter()
         .map(|pin| pin.kind == PinKind::Inherited)
@@ -651,6 +661,7 @@ fn the_preview_shows_the_output_picked() {
         .node(same)
         .unwrap()
         .payload
+        .node
         .kind()
         .slot_id()
         .unwrap()
@@ -737,5 +748,5 @@ fn a_position_modifier_takes_the_family_of_what_it_deforms() {
 }
 
 fn family(editor: &TestEditor, node: NodeId) -> Family {
-    Family::of_node(editor.document().node(node).unwrap().payload)
+    Family::of_node(&editor.document().node(node).unwrap().payload)
 }

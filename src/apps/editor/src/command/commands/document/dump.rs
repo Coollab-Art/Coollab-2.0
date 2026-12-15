@@ -76,7 +76,7 @@ fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json
     })
 }
 
-fn node_json(id: NodeId, node: &Node<ProjectedNode<'_>>) -> serde_json::Value {
+fn node_json(id: NodeId, node: &Node<ProjectedNode>) -> serde_json::Value {
     // A Value's value, an Input's default: the value set on its own input.
     let own_value = || {
         node.payload
@@ -84,7 +84,7 @@ fn node_json(id: NodeId, node: &Node<ProjectedNode<'_>>) -> serde_json::Value {
             .own_value()
             .map(|(value, _)| value.into_owned())
     };
-    let payload = match node.payload.kind().to_stored() {
+    let payload = match node.payload.node.kind().to_stored() {
         StoredKind::Placement(Placed::Scene(scene, _)) => json!({ "scene": scene }),
         StoredKind::Placement(Placed::Rule(entry)) => json!({ "rule": entry }),
         StoredKind::TableOfParticles(table) => json!({ "table_of_particles": table.table_use }),
@@ -112,11 +112,13 @@ fn node_json(id: NodeId, node: &Node<ProjectedNode<'_>>) -> serde_json::Value {
     // By slot name; a value whose input is gone shows its input id.
     let slot_values: serde_json::Map<String, serde_json::Value> = node
         .payload
+        .node
         .slot_values()
         .iter()
         .map(|(input, value)| {
             let name = node
                 .payload
+                .derived
                 .scene_input(*input)
                 .map_or_else(|| input.0.to_string(), |slot| slot.contract.id.to_string());
             (name, json!(value))
@@ -127,10 +129,10 @@ fn node_json(id: NodeId, node: &Node<ProjectedNode<'_>>) -> serde_json::Value {
         "pos": node.pos,
         "payload": payload,
         "slot_values": slot_values,
-        "split_pins": node.payload.split_pins(),
-        "enabled": node.payload.enabled(),
-        "filter": node.payload.filter(),
-        "quality": node.payload.quality(),
+        "split_pins": node.payload.node.split_pins(),
+        "enabled": node.payload.node.enabled(),
+        "filter": node.payload.node.filter(),
+        "quality": node.payload.node.quality(),
     })
 }
 

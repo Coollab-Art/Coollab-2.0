@@ -23,7 +23,7 @@ impl Command for CollapseIntoInput {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let owner = collapsed_into(ctx.document, self.node)?;
         let scene = (ctx.document.node(self.node))
-            .and_then(|node| node.payload.scene())
+            .and_then(|node| node.payload.node.scene())
             .with_internal_context(|| format!("collapsing node {}, placing no scene", self.node))?;
         let (owner_node, input) = owner.fed().internal_context("collapsing into no input")?;
         // Derived, as the id of every UiNode an input owns is.
@@ -61,11 +61,11 @@ fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
     let node = document
         .node(id)
         .with_internal_context(|| format!("node {id} is gone"))?;
-    if node.payload.owner().is_some() {
+    if node.payload.node.owner().is_some() {
         return Err(user_error!("it is already shown inside the input it feeds")
             .fix("edit it in the inspector of the node it feeds"));
     }
-    if node.payload.kind().scene().is_none() {
+    if node.payload.node.kind().scene().is_none() {
         return Err(
             user_error!("only a node placing a scene can be shown inside an input")
                 .fix("wire a node placing a scene into the input instead"),
@@ -82,7 +82,7 @@ fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
     };
     let owner = (document.node(wire.to.node))
         .with_internal_context(|| format!("node {id} is wired into a node gone"))?;
-    let input = (owner.payload.scene_input(wire.to.input))
+    let input = (owner.payload.derived.scene_input(wire.to.input))
         .and_then(|slot| document.function_input(wire.to.node, &slot.contract.id));
     let Some(input) = input else {
         return Err(user_error!("the input it is wired into takes no function")

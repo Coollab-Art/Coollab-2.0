@@ -98,7 +98,7 @@ pub struct PortableNode {
     pub enabled: bool,
     /// Its sources by the ids of the UiNodes beside it, which a paste maps to their copies.
     pub filter: ParticleFilter<NodeId>,
-    /// What placed it beside the others (`ui_graph::UiNode::owner`): the input it feeds, or the
+    /// What placed it beside the others (`Owner`): the input it feeds, or the
     /// wire it is routed through, which a paste maps to its copy's.
     pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
@@ -144,16 +144,16 @@ impl PortableNodes {
                 let node = document.node(*id)?;
                 Some(PortableNode {
                     id: *id,
-                    kind: node.payload.kind.to_stored(),
+                    kind: node.payload.node.kind.to_stored(),
                     pos: node.pos,
-                    slot_values: node.payload.slot_values().clone(),
-                    split_pins: node.payload.split_pins.clone(),
-                    tables: node.payload.tables().clone(),
-                    enabled: node.payload.enabled,
-                    filter: node.payload.filter.clone(),
-                    owner: node.payload.owner.clone(),
-                    values_set_by_owner: node.payload.values_set_by_owner().clone(),
-                    quality: node.payload.quality(),
+                    slot_values: node.payload.node.slot_values().clone(),
+                    split_pins: node.payload.node.split_pins.clone(),
+                    tables: node.payload.node.tables().clone(),
+                    enabled: node.payload.node.enabled,
+                    filter: node.payload.node.filter.clone(),
+                    owner: node.payload.node.owner.clone(),
+                    values_set_by_owner: node.payload.node.values_set_by_owner().clone(),
+                    quality: node.payload.node.quality(),
                 })
             })
             .collect();

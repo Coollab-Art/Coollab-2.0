@@ -11,7 +11,7 @@ use crate::command::commands::graph::{Paste, PortableNodes};
 use crate::command::registry::{self, CommandCall};
 use crate::command::{Answer, Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::library;
-use crate::document::{NodeId, SceneId, UiNode};
+use crate::document::{NodeId, ProjectedNode, SceneId};
 use crate::editor_state::{EditorEnvironment, EditorState, PaintTarget};
 use crate::errors::Errors;
 use crate::frame_times::WindowPresence;
@@ -402,7 +402,7 @@ impl TestEditor {
 
     /// The graph of the scene the canvas shows: what a test places its
     /// UiNodes in.
-    pub fn shown_graph(&self) -> &Graph<UiNode, NodeId> {
+    pub fn shown_graph(&self) -> &Graph<ProjectedNode, NodeId> {
         let scene = self.shown_scene();
         self.document()
             .scene_graph(scene)

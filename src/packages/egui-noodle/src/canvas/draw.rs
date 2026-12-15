@@ -31,7 +31,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         for id in &self.draw_order {
             let Some(node) = graph
                 .node(*id)
-                .filter(|node| content.is_shown(*id, &node.payload))
+                .filter(|node| content.is_shown(&node.payload))
             else {
                 continue;
             };
@@ -318,7 +318,7 @@ mod layout_tests {
         type Node = ();
         type Id = SequentialNodeId;
 
-        fn inputs(&mut self, _id: SequentialNodeId, _node: &()) -> Vec<InputSpec> {
+        fn inputs(&mut self, _node: &()) -> Vec<InputSpec> {
             ["center_position_xy", "random_seed", "zoom_amount"]
                 .iter()
                 .enumerate()
@@ -336,7 +336,7 @@ mod layout_tests {
                 .collect()
         }
 
-        fn outputs(&mut self, _id: SequentialNodeId, _node: &()) -> Vec<OutputSpec> {
+        fn outputs(&mut self, _node: &()) -> Vec<OutputSpec> {
             vec![OutputSpec {
                 id: OutputId(0),
                 label: "image".to_owned(),
@@ -348,7 +348,7 @@ mod layout_tests {
             }]
         }
 
-        fn title(&mut self, _id: SequentialNodeId, _node: &()) -> String {
+        fn title(&mut self, _node: &()) -> String {
             "cloud_eleven_with_a_long_name.fs".to_owned()
         }
     }

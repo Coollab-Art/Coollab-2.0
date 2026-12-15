@@ -54,7 +54,16 @@ fn once_the_library_entry_changes_only_its_new_version_is_listed() {
     );
     let new = place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
     assert_eq!(editor.document().isfs().count(), 2);
-    let placed = |node| editor.document().node(node).unwrap().payload.kind().scene();
+    let placed = |node| {
+        editor
+            .document()
+            .node(node)
+            .unwrap()
+            .payload
+            .node
+            .kind()
+            .scene()
+    };
     assert_ne!(placed(old), placed(new));
     assert!(
         !(editor.document().isfs())

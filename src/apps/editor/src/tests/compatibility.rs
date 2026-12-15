@@ -69,7 +69,7 @@ fn every_release_s_project_still_opens() {
         for (_, _, scene) in editor.document().authored_scenes() {
             for (id, node) in scene.nodes() {
                 placed += 1;
-                if let InterfaceState::Failed(error) = node.payload.interface_state()
+                if let InterfaceState::Failed(error) = node.payload.derived.interface_state()
                     && error.find::<RuleFromBeforeDerivedVelocity>().is_none()
                     && error.find::<NoArchetype>().is_none()
                 {
@@ -177,11 +177,18 @@ fn place_everything(editor: &mut TestEditor, scene: SceneId, shipped: &BTreeSet<
                 .node(previous)
                 .unwrap()
                 .payload
+                .derived
                 .output_pins()
                 .first())
             .map(|pin| pin.id);
-            let input =
-                (document.node(node).unwrap().payload.input_pins().first()).map(|pin| pin.id);
+            let input = (document
+                .node(node)
+                .unwrap()
+                .payload
+                .derived
+                .input_pins()
+                .first())
+            .map(|pin| pin.id);
             if let (Some(output), Some(input)) = (output, input) {
                 // Refused where the types do not plug: no wire then.
                 let _ = editor.try_run_command(Connect {

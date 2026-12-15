@@ -38,7 +38,7 @@ impl Command for SetSlotValue {
         let (values, slot) = (ctx.document.node_input(self.node, &self.slot))
             .internal_context("setting an input availability found")?;
         let fitted = match &self.value {
-            Some(value) => slot.fitted_if_outside(value, values.pins().dimension())?,
+            Some(value) => slot.fitted_if_outside(value, values.derived().dimension())?,
             None => None,
         };
         // Set in what the input holds: its 3D form for one following the dimension.
@@ -55,7 +55,7 @@ impl Command for SetSlotValue {
                 "asked": self.value,
                 "set": fitted,
                 "why": format!("input \"{}\" receives only the values of its domain", self.slot),
-                "domain": slot.domain(values.pins().dimension()),
+                "domain": slot.domain(values.derived().dimension()),
             })),
             None => CommandOutput::Nothing,
         };
@@ -99,7 +99,11 @@ pub(crate) fn slot_value_availability(
         Ok(found) => found,
         Err(error) => return Availability::from(&error),
     };
-    if declared.fields(values.pins().dimension()).default.is_none() {
+    if declared
+        .fields(values.derived().dimension())
+        .default
+        .is_none()
+    {
         return Availability::unavailable(format!(
             "input \"{slot}\" takes a {}, which only a wire can provide",
             declared.contract.slot_type()
@@ -108,7 +112,7 @@ pub(crate) fn slot_value_availability(
     let Some(value) = value else {
         return Availability::Available;
     };
-    let shown = values.pins().shown_type(declared);
+    let shown = values.derived().shown_type(declared);
     if DataType::Slot(shown.clone()).holds(value) {
         Availability::Available
     } else {

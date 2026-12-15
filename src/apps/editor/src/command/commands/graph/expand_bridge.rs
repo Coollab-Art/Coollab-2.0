@@ -49,6 +49,7 @@ impl Command for ExpandBridge {
                 let dimension = (ctx.document.node(node))
                     .with_internal_context(|| format!("node {node} is gone"))?
                     .payload
+                    .derived
                     .dimension();
                 Ok(ExpandedStep {
                     node,

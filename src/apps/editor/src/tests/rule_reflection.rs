@@ -18,7 +18,15 @@ use utils::ErrorKind;
 
 /// The reflection of the rule the Rule UiNode `node` places.
 pub(super) fn reflection_of(editor: &TestEditor, node: NodeId) -> &RuleReflection {
-    let Some(rule) = editor.document().node(node).unwrap().payload.kind().rule() else {
+    let Some(rule) = editor
+        .document()
+        .node(node)
+        .unwrap()
+        .payload
+        .node
+        .kind()
+        .rule()
+    else {
         panic!("a Rule UiNode");
     };
     let derived = &editor.document().entries().rules[&rule];

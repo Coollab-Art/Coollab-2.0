@@ -249,7 +249,7 @@ pub enum Edit {
         enabled: bool,
     },
     /// The input of another UiNode it feeds as the function placed there, and the values that
-    /// function's default sets on its inputs (`ui_graph::UiNode::owner`): set when it is placed
+    /// function's default sets on its inputs (`ui_graph::UiNode::nested`): set when it is placed
     /// for its owner, `None` once it is a UiNode of its own. Recompiles.
     SetOwner {
         id: NodeId,
@@ -704,7 +704,7 @@ impl Edit {
                 let placing = &kind;
                 document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
                 document.verify_may_hold(scene, placing)?;
-                let placed = document.node(id).map(|node| node.payload.node);
+                let placed = document.node(id).map(|node| &node.payload.node);
                 for (input, default) in document.defaults_copied_onto(&placing, placed) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
@@ -830,7 +830,7 @@ mod tests {
                 .flat_map(|(_, _, source)| source.nodes())
                 .map(|(id, node)| {
                     let what = node.payload.name(document.entries());
-                    (id, node.pos, what, node.payload.slot_values().clone())
+                    (id, node.pos, what, node.payload.node.slot_values().clone())
                 })
                 .collect(),
         )
@@ -1531,8 +1531,8 @@ mod tests {
     type BandsEdit<'a> = dyn Fn(&AudioBands) -> Result<AudioBands> + 'a;
 
     fn bands_of(document: &Document, node: NodeId) -> AudioBands {
-        let payload = document.node(node).unwrap().payload;
-        let Some(InlineScene::AudioLevels(bands)) = payload.kind().inline() else {
+        let payload = &document.node(node).unwrap().payload;
+        let Some(InlineScene::AudioLevels(bands)) = payload.node.kind().inline() else {
             panic!("node {node} is no Audio Levels node");
         };
         bands.clone()

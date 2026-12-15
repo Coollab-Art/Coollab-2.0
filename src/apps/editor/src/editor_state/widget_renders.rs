@@ -374,7 +374,7 @@ fn table_compile_key(
         document.compiled_scene_key(placed_scene)?.hash(&mut hasher);
     }
     let output = (document.node(node))
-        .and_then(|placed| placed.payload.scene_outputs().next())
+        .and_then(|placed| placed.payload.derived.scene_outputs().next())
         .with_internal_context(|| format!("node {node}, drawn by a widget, has no output"))?;
     add_drawing(&mut ui_graph, node, output.contract.id.as_str(), drawing)?;
     (ui_graph.compile_hash(), debug_options).hash(&mut hasher);

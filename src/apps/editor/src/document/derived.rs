@@ -2,12 +2,12 @@
 //! the user authored on it: its interface, drawn as its pins, and how its placement binds it.
 
 use super::{
-    AuthoredSceneSpec, DerivedEntries, Pin, PinAddress, PinKind, Placement, PlacementAt, SceneId,
-    UiNode, UiNodeKind, input_id,
+    AuthoredSceneSpec, AuthoredUiNode, DerivedEntries, NodeId, Pin, PinAddress, PinKind, Placement,
+    PlacementAt, PlacementValues, SceneId, UiNode, UiNodeKind, input_id, output_id,
 };
 use compiler::particles::drive_toggle_id;
 use coollab_formats::ui_graph::ParticleRole;
-use coollab_formats::{AuthoredSceneKind, PinsFrom, picker_defaults_arriving};
+use coollab_formats::{AuthoredSceneKind, ParticleScene, PinsFrom, picker_defaults_arriving};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::InterfaceState;
@@ -18,19 +18,18 @@ use slots::{
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Deref;
 use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::{Error, Result, internal_error, user_error};
 
 use super::slot_takes;
 
-/// What the projection derives of a placement or of a UiNode intrinsic to its scene: one per
-/// [`NodeId`](super::NodeId) in its scene's projection (`GraphSource::derived`), a placement nested in an input
-/// included. Never edited, never stored. What only a placement has - its pickers' defaults - is
-/// empty for a UiNode intrinsic to its scene.
+/// What the projection derives of a placement or of a UiNode intrinsic to its scene, held beside
+/// what the user authored on it: in its canvas UiNode ([`ProjectedNode`]). Never edited, never
+/// stored. What only a placement has - its pickers' defaults - is empty for a UiNode intrinsic to
+/// its scene.
 #[derive(Clone, Debug)]
-pub struct DerivedPins {
+pub struct Derived {
     /// The slots of the scene it places, of the rule it places, or an
     /// Input's or Output's own (`UiNodeKind::own_interface`). Taken from the same `Scene`
     /// compilation places - the same reflection of a rule its particle scene compiles - so the
@@ -45,12 +44,11 @@ pub struct DerivedPins {
     rule_dimension: Option<Dimension>,
     /// The kind of the scene it is placed in. Set with `interface`.
     placed_in_kind: AuthoredSceneKind,
-    /// What its scene's interface is where it is placed, from the types
-    /// wired into it (`Interface::binding`, which the compile places it
-    /// by): its generic inputs bound, and the type of each of its outputs.
-    /// Its pins show it. Unbound, its pins showing the types they declare,
-    /// while it does not place.
-    /// Derived by the projection, from the wires shown. Set with [`Self::set_binding`].
+    /// How its placement binds its scene's interface (`Interface::binding`, which the compile
+    /// places it by): each generic input bound to what is wired into it - or nested in it -, else
+    /// to what its picker places unwired, and the type of each of its outputs; its pins show it.
+    /// Unbound but for its dimension while it does not place, its pins then showing the types
+    /// they declare. Set by the projection, with [`Self::set_binding`].
     binding: Binding,
     /// What arrives from the function each of its scene's pickers of a single value places while
     /// nothing is wired into it (`coollab_formats::picker_defaults_arriving`, which the compile
@@ -71,9 +69,13 @@ pub struct DerivedPins {
     /// a pick, which an argument replaces. What decides whether a wire out of it reads it as a
     /// function (`slots::PassableScene`). Derived by the projection.
     pub(super) user_wires: UserWires,
+    /// The input pins to draw and wire, cached with what they are read from ([`Self::input_pins`]).
+    input_pins: Vec<Pin<InputId>>,
+    /// The output pins to draw and wire, cached as [`Self::input_pins`].
+    output_pins: Vec<Pin<OutputId>>,
 }
 
-impl DerivedPins {
+impl Derived {
     /// Nothing known yet: what [`Self::refresh`] fills.
     pub(super) fn pending() -> Self {
         Self {
@@ -85,18 +87,22 @@ impl DerivedPins {
             particle_role: ParticleRole::Ordinary,
             function_arguments: BTreeSet::new(),
             user_wires: UserWires::default(),
+            input_pins: Vec::new(),
+            output_pins: Vec::new(),
         }
     }
 
     /// Reads its interface again, from the scene or the rule `kind` places as `entries` now
     /// derives it, or from `kind` itself, and what of it a scene such as `placed_in` feeds
-    /// itself. An Input or Output whose pins cannot be drawn (a Bundle) fails, saying why. What
-    /// the projection derives from the wires is kept, until it derives it again.
+    /// itself, its pins split as `split_pins` says. An Input or Output whose pins cannot be drawn
+    /// (a Bundle) fails, saying why. What the projection derives from the wires is kept, until it
+    /// derives it again.
     pub(super) fn refresh(
         &mut self,
         entries: &DerivedEntries,
         kind: &UiNodeKind,
         placed_in: AuthoredSceneSpec,
+        split_pins: &BTreeSet<PinAddress>,
     ) {
         let role = match placed_in.kind() {
             AuthoredSceneKind::Particles => entries.particle_role(kind),
@@ -108,22 +114,7 @@ impl DerivedPins {
             }
             AuthoredSceneSpec::Particles(_) | AuthoredSceneSpec::Graph => None,
         };
-        self.interface = match (&role, kind.pins_from()) {
-            // A pack's pins are a rule's, not its scene's: failing when its scene's Inputs collide
-            // with them.
-            (ParticleRole::Pack(scene), _) => scene.pack_pins().cloned().into(),
-            (_, PinsFrom::Scene(scene)) => match entries.scenes.get(scene) {
-                // While pending, its last interface: its pins do not flicker.
-                Ok(scene) => scene.latest_interface().cloned(),
-                // Two sessions merged: one removed the scene the other placed.
-                Err(_) => InterfaceState::Failed(
-                    user_error!("the scene it places is no longer in the project")
-                        .fix("delete the node"),
-                ),
-            },
-            (_, PinsFrom::Rule(rule)) => rule_interface(entries, rule, rule_dimension),
-            (_, PinsFrom::Own(own)) => own.map(Arc::new).into(),
-        };
+        self.interface = interface_of(entries, kind, &role, rule_dimension);
         self.rule_dimension = rule_dimension;
         self.placed_in_kind = placed_in.kind();
         self.particle_role = role.without_scene();
@@ -145,14 +136,30 @@ impl DerivedPins {
                 .unwrap_or_else(|_| interface.unbound_binding()),
             None => Binding::default(),
         };
-        self.set_binding(binding);
+        self.binding = binding;
+        self.cache_pins(split_pins);
     }
 
-    /// Binds its scene as `binding` says. Returns whether its binding changed.
-    pub(super) fn set_binding(&mut self, binding: Binding) -> bool {
-        let changed = self.binding != binding;
+    /// Binds its scene as `binding` says, its pins split as `split_pins` says. Returns whether its
+    /// binding changed.
+    pub(super) fn set_binding(
+        &mut self,
+        binding: Binding,
+        split_pins: &BTreeSet<PinAddress>,
+    ) -> bool {
+        if self.binding == binding {
+            return false;
+        }
         self.binding = binding;
-        changed
+        self.cache_pins(split_pins);
+        true
+    }
+
+    /// Derives its pins again, from its interface and its binding, split as `split_pins` says:
+    /// after either changes, or the pins split.
+    pub(super) fn cache_pins(&mut self, split_pins: &BTreeSet<PinAddress>) {
+        self.input_pins = self.computed_input_pins(split_pins);
+        self.output_pins = self.computed_output_pins(split_pins);
     }
 
     /// Where its scene is placed, from the types wired into it ([`Self::set_binding`]).
@@ -281,10 +288,45 @@ impl DerivedPins {
         (self.interface().into_iter()).flat_map(|interface| interface.outputs.iter())
     }
 
-    /// The input pins to draw and wire, with the Bundle pins `split_pins` splits:
-    /// [`Self::scene_inputs`] a wire may feed, each split one followed by its members' pins, a
-    /// generic one of the type it is bound to, then [`Self::inherited_inputs`].
-    pub fn input_pins(&self, split_pins: &BTreeSet<PinAddress>) -> Vec<Pin<InputId>> {
+    /// The input pins to draw and wire, split as the user split them: [`Self::scene_inputs`] a
+    /// wire may feed, each split one followed by its members' pins, a generic one of the type it
+    /// is bound to, then [`Self::inherited_inputs`].
+    pub fn input_pins(&self) -> &[Pin<InputId>] {
+        &self.input_pins
+    }
+
+    /// The output pins to draw and wire, as [`Self::input_pins`]: each of the type its placement
+    /// gives it.
+    pub fn output_pins(&self) -> &[Pin<OutputId>] {
+        &self.output_pins
+    }
+
+    /// The input pin with this id - see [`Pin::id`].
+    pub fn input_pin(&self, input: InputId) -> Option<&Pin<InputId>> {
+        self.input_pins.iter().find(|pin| pin.id == input)
+    }
+
+    pub fn output_pin(&self, output: OutputId) -> Option<&Pin<OutputId>> {
+        self.output_pins.iter().find(|pin| pin.id == output)
+    }
+
+    /// The encoding what its output `output` gives arrives in where it is known before it runs,
+    /// as its placement says (`Interface::arriving_encoding`); `None` for a member of an output,
+    /// and while its pins are not known.
+    pub fn output_encoding(&self, output: OutputId) -> Option<CodeEncoding> {
+        self.output_encoding_at(&self.output_pin(output)?.path)
+    }
+
+    /// The type of the pin at `path` on `side`, if it draws one there.
+    pub fn pin_type_at(&self, side: Side, path: &SlotPath) -> Option<&SlotType> {
+        match side {
+            Side::Input => find_pin_type(&self.input_pins, path),
+            Side::Output => find_pin_type(&self.output_pins, path),
+        }
+    }
+
+    /// [`Self::input_pins`], with the Bundle pins `split_pins` splits.
+    fn computed_input_pins(&self, split_pins: &BTreeSet<PinAddress>) -> Vec<Pin<InputId>> {
         let slots = self
             .scene_inputs()
             .filter(|slot| {
@@ -318,9 +360,8 @@ impl DerivedPins {
         pins
     }
 
-    /// The output pins to draw and wire, as [`Self::input_pins`]: each of
-    /// the type its placement gives it.
-    pub fn output_pins(&self, split_pins: &BTreeSet<PinAddress>) -> Vec<Pin<OutputId>> {
+    /// [`Self::output_pins`], with the Bundle pins `split_pins` splits.
+    fn computed_output_pins(&self, split_pins: &BTreeSet<PinAddress>) -> Vec<Pin<OutputId>> {
         let slots =
             self.scene_outputs()
                 .zip(&self.binding.output_types)
@@ -332,7 +373,7 @@ impl DerivedPins {
                     archetype_part: slot.archetype_part(),
                 });
         pins_of(split_pins, Side::Output, slots, |path| {
-            super::output_id(&path.to_string())
+            output_id(&path.to_string())
         })
     }
 
@@ -350,85 +391,74 @@ impl DerivedPins {
     }
 }
 
-/// A UiNode with what the projection derives of it: what the canvas draws, and what reads its
-/// pins and the values set on them.
-#[derive(Clone, Copy, Debug)]
-pub struct ProjectedNode<'a> {
-    pub node: &'a UiNode,
-    pub derived: &'a DerivedPins,
+//// A UiNode of a canvas: what the user authored on it, and what the projection derives of it. The
+/// payload of its scene's graph: what the canvas draws, and what reads its pins and the values set
+/// on them.
+#[derive(Clone, Debug)]
+pub struct ProjectedNode {
+    pub node: UiNode,
+    pub derived: Derived,
 }
 
-impl Deref for ProjectedNode<'_> {
-    type Target = UiNode;
-
-    fn deref(&self) -> &UiNode {
-        self.node
+impl ProjectedNode {
+    /// The UiNode `id` as `authored` places it, its pins read from `entries`. `id` is what
+    /// separates two placements of one scene: it keys the values of its unwired inputs.
+    /// `placed_in` is what the scene it is placed in is: its kind, and for a particle scene, its
+    /// dimension.
+    pub fn new(
+        entries: &DerivedEntries,
+        authored: AuthoredUiNode,
+        id: NodeId,
+        placed_in: AuthoredSceneSpec,
+    ) -> Self {
+        let mut projected = Self {
+            node: authored.into_ui_node(id, String::new()),
+            derived: Derived::pending(),
+        };
+        projected.refresh_from_entries(entries, id, placed_in);
+        projected
     }
-}
 
-impl<'a> ProjectedNode<'a> {
-    /// What it sets on its inputs, read through its pins.
-    pub fn input_values(self) -> InputValues<'a> {
-        InputValues {
-            slot_values: self.node.slot_values(),
-            values_set_by_owner: self.node.values_set_by_owner(),
-            derived: self.derived,
+    /// Reads what the projection derives of it again from what `entries` now derives
+    /// ([`Derived::refresh`]), and its placement's label with it.
+    pub(super) fn refresh_from_entries(
+        &mut self,
+        entries: &DerivedEntries,
+        id: NodeId,
+        placed_in: AuthoredSceneSpec,
+    ) {
+        let node = &mut self.node;
+        (self.derived).refresh(entries, &node.kind, placed_in, &node.split_pins);
+        let label = format!(
+            "{} #{id}",
+            node.name_with(self.derived.interface(), entries)
+        );
+        if let Some(placement) = node.kind.placement_mut() {
+            placement.label = label;
+        }
+    }
+
+    /// What it sets on its inputs, read through its pins: its placement's, or its own for a
+    /// UiNode intrinsic to its scene.
+    pub fn input_values(&self) -> InputValues<'_> {
+        match self.node.placement() {
+            Some(placement) => InputValues::of_placement(placement, &self.derived),
+            None => InputValues {
+                slot_values: &self.node.own_values,
+                values_set_by_owner: self.node.values_set_by_owner(),
+                derived: &self.derived,
+            },
         }
     }
 
     /// What the user named it, see [`UiNode::name_with`].
-    pub fn name(self, entries: &DerivedEntries) -> String {
+    pub fn name(&self, entries: &DerivedEntries) -> String {
         self.node.name_with(self.derived.interface(), entries)
-    }
-
-    /// See [`DerivedPins::interface`].
-    pub fn interface(self) -> Option<&'a Interface> {
-        self.derived.interface()
-    }
-
-    pub fn interface_state(self) -> &'a InterfaceState {
-        self.derived.interface_state()
-    }
-
-    pub fn dimension(self) -> Dimension {
-        self.derived.dimension()
-    }
-
-    pub fn particle_role(self) -> &'a ParticleRole {
-        self.derived.particle_role()
-    }
-
-    pub fn may_be_disabled(self) -> bool {
-        self.derived.may_be_disabled()
-    }
-
-    pub fn is_function_argument(self, id: &SlotId) -> bool {
-        self.derived.is_function_argument(id)
-    }
-
-    pub fn inputs_called_on_rows(self) -> impl Iterator<Item = &'a InputSlot> {
-        self.derived.inputs_called_on_rows()
-    }
-
-    pub fn bound_types(self) -> &'a BoundTypes {
-        self.derived.bound_types()
-    }
-
-    pub fn rule_dimension(self) -> Option<Dimension> {
-        self.derived.rule_dimension()
-    }
-
-    pub fn scene_input(self, input: InputId) -> Option<&'a InputSlot> {
-        self.derived.scene_input(input)
-    }
-
-    pub fn scene_outputs(self) -> impl Iterator<Item = &'a OutputSlot> {
-        self.derived.scene_outputs()
     }
 
     /// Whether it holds a filter it may not (`ParticleRole::may_hold_a_filter`): a rule become a
     /// spawner, a UiNode pasted or merged where it takes none.
-    pub fn holds_a_filter_it_does_not_take(self) -> bool {
+    pub fn holds_a_filter_it_does_not_take(&self) -> bool {
         !self.node.filter.lets_every_particle_pass()
             && !self.derived.particle_role.may_hold_a_filter()
     }
@@ -438,7 +468,7 @@ impl<'a> ProjectedNode<'a> {
     /// scene: set inside that scene, not here. None for any other UiNode -
     /// a graph scene's never shows what particles drive -, or a particle
     /// scene that does not load.
-    pub fn roles_driven_inside(self, entries: &DerivedEntries) -> &[ElementRole] {
+    pub fn roles_driven_inside<'e>(&self, entries: &'e DerivedEntries) -> &'e [ElementRole] {
         let (ParticleRole::Ordinary, AuthoredSceneKind::Particles) =
             (&self.derived.particle_role, self.derived.placed_in_kind)
         else {
@@ -447,45 +477,6 @@ impl<'a> ProjectedNode<'a> {
         (self.node.scene())
             .and_then(|scene| entries.particle_scenes.get(&scene))
             .map_or(&[], |particles| particles.driven_roles())
-    }
-
-    /// The input pins to draw and wire: [`DerivedPins::input_pins`], split as the user split
-    /// them.
-    pub fn input_pins(self) -> Vec<Pin<InputId>> {
-        self.derived.input_pins(self.node.split_pins())
-    }
-
-    /// The output pins to draw and wire: [`DerivedPins::output_pins`], split as the user split
-    /// them.
-    pub fn output_pins(self) -> Vec<Pin<OutputId>> {
-        self.derived.output_pins(self.node.split_pins())
-    }
-
-    /// The input pin with this id - see [`Pin::id`].
-    // TODO(Editor) builds every pin of the UiNode to find one, once per wire
-    // a caller looks up: keep the pins with the interface instead.
-    pub fn input_pin(self, input: InputId) -> Option<Pin<InputId>> {
-        self.input_pins().into_iter().find(|pin| pin.id == input)
-    }
-
-    pub fn output_pin(self, output: OutputId) -> Option<Pin<OutputId>> {
-        self.output_pins().into_iter().find(|pin| pin.id == output)
-    }
-
-    /// The encoding what its output `output` gives arrives in where it is known before it runs,
-    /// as its placement says (`Interface::arriving_encoding`); `None` for a member of an output,
-    /// and while its pins are not known.
-    pub fn output_encoding(self, output: OutputId) -> Option<CodeEncoding> {
-        self.derived
-            .output_encoding_at(&self.output_pin(output)?.path)
-    }
-
-    /// The type of the pin at `path` on `side`, if it draws one there.
-    pub fn pin_type_at(self, side: Side, path: &SlotPath) -> Option<SlotType> {
-        match side {
-            Side::Input => find_pin_type(self.input_pins(), path),
-            Side::Output => find_pin_type(self.output_pins(), path),
-        }
     }
 }
 
@@ -499,11 +490,11 @@ pub struct PlacementView<'a> {
         not(any(test, feature = "test-support")),
         expect(
             dead_code,
-            reason = "step 6b's clips, placements in a timeline's cells, are told apart by it"
+            reason = "a placement in a timeline's cell, which no Inspector shows yet, is told apart by it"
         )
     )]
     pub at: PlacementAt,
-    pub derived: &'a DerivedPins,
+    pub derived: &'a Derived,
 }
 
 impl<'a> PlacementView<'a> {
@@ -515,11 +506,7 @@ impl<'a> PlacementView<'a> {
 
     /// What it sets on its inputs, read through its pins.
     pub fn input_values(&self) -> InputValues<'a> {
-        InputValues {
-            slot_values: &self.placement.values.slot_values,
-            values_set_by_owner: &self.placement.values_set_by_owner,
-            derived: self.derived,
-        }
+        InputValues::of_placement(self.placement, self.derived)
     }
 }
 
@@ -530,12 +517,22 @@ pub struct InputValues<'a> {
     slot_values: &'a BTreeMap<InputId, Value>,
     /// The values its owner's default sets on its inputs: none but for a placement.
     values_set_by_owner: &'a BTreeMap<SlotId, serde_json::Value>,
-    derived: &'a DerivedPins,
+    derived: &'a Derived,
 }
 
 impl<'a> InputValues<'a> {
-    /// The pins they are read through.
-    pub fn pins(self) -> &'a DerivedPins {
+    /// What `placement` sets on its inputs, read through `derived`, its pins.
+    fn of_placement(placement: &'a Placement, derived: &'a Derived) -> Self {
+        let PlacementValues { slot_values, .. } = &placement.values;
+        Self {
+            slot_values,
+            values_set_by_owner: &placement.values_set_by_owner,
+            derived,
+        }
+    }
+
+    /// What the projection derives of what they are set on: the pins they are read through.
+    pub fn derived(self) -> &'a Derived {
         self.derived
     }
 
@@ -545,7 +542,7 @@ impl<'a> InputValues<'a> {
     }
 
     /// The values its compile-time inputs take where one is set on them
-    /// (a rule's `drive_<role>` toggles), by slot - see [`DerivedPins::compile_time_values_of`].
+    /// (a rule's `drive_<role>` toggles), by slot - see [`Derived::compile_time_values_of`].
     pub fn compile_time_values(self) -> BTreeMap<SlotId, Value> {
         self.derived.compile_time_values_of(self.slot_values)
     }
@@ -739,10 +736,35 @@ fn push_pins<Id>(
     }
 }
 
-fn find_pin_type<Id>(pins: Vec<Pin<Id>>, path: &SlotPath) -> Option<SlotType> {
-    pins.into_iter()
+fn find_pin_type<'a, Id>(pins: &'a [Pin<Id>], path: &SlotPath) -> Option<&'a SlotType> {
+    (pins.iter())
         .find(|pin| &pin.path == path)
-        .map(|pin| pin.slot_type)
+        .map(|pin| &pin.slot_type)
+}
+
+/// The interface of a UiNode of `kind` playing `role` in the scene it is placed in: a pack's is
+/// a rule's, failing when its scene's Inputs collide with it; a scene's as `entries` holds it,
+/// its last while pending, so its pins do not flicker; a rule's reflected in `rule_dimension`;
+/// else its own.
+fn interface_of(
+    entries: &DerivedEntries,
+    kind: &UiNodeKind,
+    role: &ParticleRole<&ParticleScene>,
+    rule_dimension: Option<Dimension>,
+) -> InterfaceState {
+    match (role, kind.pins_from()) {
+        (ParticleRole::Pack(scene), _) => scene.pack_pins().cloned().into(),
+        (_, PinsFrom::Scene(scene)) => match entries.scenes.get(scene) {
+            Ok(scene) => scene.latest_interface().cloned(),
+            // Two sessions merged: one removed the scene the other placed.
+            Err(_) => InterfaceState::Failed(
+                user_error!("the scene it places is no longer in the project")
+                    .fix("delete the node"),
+            ),
+        },
+        (_, PinsFrom::Rule(rule)) => rule_interface(entries, rule, rule_dimension),
+        (_, PinsFrom::Own(own)) => own.map(Arc::new).into(),
+    }
 }
 
 /// The pins of a UiNode placing the rule `rule` in a particle scene of `dimension`, as `entries`

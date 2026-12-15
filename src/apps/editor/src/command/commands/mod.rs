@@ -811,8 +811,10 @@ fn add_again_under_id(
         .collect();
     let filters: Vec<_> = (ctx.document.nodes())
         .filter(|(node, _)| !moved.contains(node))
-        .filter(|(_, node)| (node.payload.filter().sources.iter()).any(|it| moved.contains(it)))
-        .map(|(node, it)| (node, it.payload.filter().clone()))
+        .filter(|(_, node)| {
+            (node.payload.node.filter().sources.iter()).any(|it| moved.contains(it))
+        })
+        .map(|(node, it)| (node, it.payload.node.filter().clone()))
         .collect();
     // Removing a UiNode removes its mappings: they are added back, onto the UiNode as it is now.
     let mappings: Vec<_> = (ctx.document.controller_mappings())

@@ -7,7 +7,7 @@ use super::events::Touched;
 use super::store::{StoredGraph, StoredNode};
 use super::{
     AuthoredSceneSpec, AuthoredUiNode, Changes, DerivedEntries, Document, EntryInProject,
-    EntrySource, GraphSource, NodeId, SceneId, TableAt, UiNode, UiNodeKind, input_id,
+    EntrySource, GraphSource, NodeId, ProjectedNode, SceneId, TableAt, UiNodeKind, input_id,
     own_value_input, store,
 };
 use crate::document::Owner;
@@ -207,7 +207,7 @@ impl Document {
         if change == NodeChange::Pins {
             self.interfaces_read.insert(id);
         }
-        Ok(self.note_nested(scene, nested, changes).most_with(change))
+        Ok(self.note_nested(scene, nested, changes).max(change))
     }
 
     /// The authored table `scene` read again, its rows edited: its columns
@@ -298,7 +298,7 @@ impl Document {
                     if let Some(previous_scene) = (self.scenes.get_mut(&previous))
                         .and_then(|scene| scene.source.graph_source_mut())
                     {
-                        previous_scene.remove_node(*node);
+                        previous_scene.graph.remove_node(*node);
                     }
                     self.forget_node(*node, previous);
                 }
@@ -419,11 +419,10 @@ impl Document {
         // changed - an update, a file relinked, a hot reload.
         let entries = &self.entries;
         for (node_id, node) in scene.graph.nodes_mut() {
-            let scene_changed = (self.entries_shaping_pins_of(&node.payload).iter())
+            let scene_changed = (self.entries_shaping_pins_of(&node.payload.node).iter())
                 .any(|entry| changed_scenes.contains(entry));
-            if scene_changed && let Some(derived) = scene.derived.get_mut(&node_id) {
-                node.payload
-                    .refresh_from_entries(derived, entries, node_id, spec);
+            if scene_changed {
+                node.payload.refresh_from_entries(entries, node_id, spec);
                 self.interfaces_read.insert(node_id);
             }
         }
@@ -450,10 +449,10 @@ impl Document {
     fn note_nested(
         &mut self,
         scene: SceneId,
-        nested: NestedSet,
+        nested: NestingOutcome,
         changes: &mut Changes,
     ) -> NodeChange {
-        for (node, tables) in nested.set {
+        for (node, tables) in nested.placed {
             self.scene_of.insert(node, scene);
             self.interfaces_read.insert(node);
             self.note_node_tables(node, tables);
@@ -547,21 +546,21 @@ impl Document {
                     let nodes = graph
                         .nodes()
                         .map(|(node, shown)| {
-                            let payload = shown.payload;
+                            let payload = &shown.payload;
                             let slot_values_and_split_pins = format!(
                                 "{:?} {:?} {:?} {} {:?} {:?}",
-                                payload.slot_values(),
-                                payload.split_pins,
+                                payload.node.slot_values(),
+                                payload.node.split_pins,
                                 payload.derived.binding(),
-                                payload.enabled,
-                                payload.filter,
-                                payload.quality()
+                                payload.node.enabled,
+                                payload.node.filter,
+                                payload.node.quality()
                             );
-                            let has_interface = payload.interface().is_some();
+                            let has_interface = payload.derived.interface().is_some();
                             (
                                 node,
                                 shown.pos,
-                                payload.kind.clone(),
+                                payload.node.kind.clone(),
                                 slot_values_and_split_pins,
                                 has_interface,
                             )
@@ -616,11 +615,11 @@ impl Document {
     }
 }
 
-/// What [`GraphSource::set_nested`] did: the UiNodes it set, each with the tables of its inputs
-/// that changed, those it removed, whether the wires it holds by nesting them changed, and what of
-/// the scene that changed.
-struct NestedSet {
-    set: Vec<(NodeId, BTreeSet<SlotPath>)>,
+/// What [`GraphSource::set_nested`] did: the UiNodes it placed or changed, each with the tables
+/// of its inputs that changed, those it removed, whether the wires it holds by nesting them
+/// changed, and what of the scene that changed.
+struct NestingOutcome {
+    placed: Vec<(NodeId, BTreeSet<SlotPath>)>,
     removed: Vec<NodeId>,
     wires_changed: bool,
     change: NodeChange,
@@ -668,22 +667,22 @@ impl GraphSource {
         let mut removed = vec![node];
         removed.extend(self.nested.remove(&node).unwrap_or_default());
         for node in &removed {
-            self.remove_node(*node);
+            self.graph.remove_node(*node);
             self.owned_wires.remove(node);
         }
         removed
     }
 
-    /// The UiNodes `nested` in the UiNode `top` of the canvas made those the graph holds for it,
-    /// each with the wire it is held by: those it held and no longer does removed.
+    /// Makes the UiNodes nested in the canvas UiNode `top` those of `nested`, each held by its wire
+    /// into the input it feeds; those nested in it before and no longer removed.
     fn set_nested(
         &mut self,
         top: NodeId,
         nested: Vec<(NodeId, StoredNode, Wire<NodeId>)>,
         context: (&DerivedEntries, AuthoredSceneSpec),
-    ) -> Result<NestedSet> {
-        let mut result = NestedSet {
-            set: Vec::new(),
+    ) -> Result<NestingOutcome> {
+        let mut result = NestingOutcome {
+            placed: Vec::new(),
             removed: Vec::new(),
             wires_changed: false,
             change: NodeChange::Layout,
@@ -691,7 +690,7 @@ impl GraphSource {
         let held = self.nested.remove(&top).unwrap_or_default();
         let ids: Vec<NodeId> = nested.iter().map(|(id, _, _)| *id).collect();
         for gone in held.into_iter().filter(|node| !ids.contains(node)) {
-            self.remove_node(gone);
+            self.graph.remove_node(gone);
             self.owned_wires.remove(&gone);
             result.removed.push(gone);
             result.wires_changed = true;
@@ -703,8 +702,8 @@ impl GraphSource {
                 result.wires_changed = true;
                 result.change = NodeChange::Pins;
             }
-            result.change = result.change.most_with(change);
-            result.set.push((id, tables));
+            result.change = result.change.max(change);
+            result.placed.push((id, tables));
         }
         if !ids.is_empty() {
             self.nested.insert(top, ids);
@@ -713,41 +712,25 @@ impl GraphSource {
     }
 }
 
-/// What of an authored scene a UiNode the projection set changed.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// What of an authored scene a UiNode the projection set changed, from least to most: the most
+/// of two changes is their `max`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum NodeChange {
-    /// Its pins, so the wires the scene shows: rewired, then derived again.
-    Pins,
+    /// Nothing it means: where it sits, or nothing at all.
+    Layout,
+    /// Nothing its graph reads: a slot value, a Value's value.
+    Values,
     /// What its graph compiles to, or what only its graph's interface reads
     /// (the default set on an Input), none of its pins: derived again.
     Graph,
-    /// Nothing its graph reads: a slot value, a Value's value.
-    Values,
-    /// Nothing it means: where it sits, or nothing at all.
-    Layout,
-}
-
-impl NodeChange {
-    /// The most of the scene `self` and `other` change together.
-    fn most_with(self, other: NodeChange) -> NodeChange {
-        let rank = |change: NodeChange| match change {
-            NodeChange::Pins => 3,
-            NodeChange::Graph => 2,
-            NodeChange::Values => 1,
-            NodeChange::Layout => 0,
-        };
-        if rank(other) > rank(self) {
-            other
-        } else {
-            self
-        }
-    }
+    /// Its pins, so the wires the scene shows: rewired, then derived again.
+    Pins,
 }
 
 /// What the pins of a UiNode of `kind` come from. For one placing a scene: that scene, and what
 /// it places it as (a pack's pins are a rule's). Else its own interface
 /// (`UiNodeKind::own_interface`), `None` for a kind whose pins cannot be drawn.
-fn pins_of(
+fn pin_source(
     kind: &UiNodeKind,
 ) -> (
     Option<(SceneId, coollab_formats::Placing)>,
@@ -778,7 +761,8 @@ impl GraphSource {
         let split_pins = node.split_pins()?;
         let tables = node.take_tables()?;
         let none_held = BTreeMap::new();
-        let held = (self.graph.node(id)).map_or(&none_held, |existing| existing.payload.tables());
+        let held =
+            (self.graph.node(id)).map_or(&none_held, |existing| existing.payload.node.tables());
         let changed_tables = (tables.keys().chain(held.keys()))
             .filter(|slot| tables.get(*slot) != held.get(*slot))
             .cloned()
@@ -795,80 +779,59 @@ impl GraphSource {
             owner: node.owner,
             values_set_by_owner: node.values_set_by_owner,
         };
-        Ok(match self.graph.node_mut(id) {
-            Some(existing) => {
-                let derived = (self.derived.get_mut(&id)).with_internal_context(|| {
-                    format!("node {id} was projected without its pins")
-                })?;
-                // Its label is derived from the entries, read again when its pins are.
-                let label = existing.payload.label(id).into_owned();
-                let UiNode {
-                    kind,
-                    own_values,
-                    split_pins,
-                    enabled,
-                    filter,
-                    owner,
-                } = authored.into_ui_node(id, label);
-                let slot_values = match kind.placement() {
-                    Some(placement) => &placement.values.slot_values,
-                    None => &own_values,
-                };
-                let pins_changed = pins_of(&existing.payload.kind) != pins_of(&kind);
-                // A placement's quality and the values its owner sets on it are compiled too.
-                let compiled_changed = existing.payload.kind.compile_hash() != kind.compile_hash();
-                let interface_changed = existing
-                    .payload
-                    .kind
-                    .interface_only_hash(existing.payload.slot_value(own_value_input()))
-                    != kind.interface_only_hash(own_values.get(&own_value_input()));
-                // What its compile-time inputs take is compiled: read through
-                // the pins it has now, which change only with `Pins`.
-                let compile_time_changed = derived
-                    .compile_time_values_of(existing.payload.slot_values())
-                    != derived.compile_time_values_of(slot_values);
-                let change = match (
-                    pins_changed || existing.payload.split_pins != split_pins,
-                    compiled_changed
-                        || interface_changed
-                        || compile_time_changed
-                        || existing.payload.enabled != enabled
-                        || existing.payload.filter != filter
-                        || existing.payload.owner != owner,
-                ) {
-                    (true, _) => NodeChange::Pins,
-                    (false, true) => NodeChange::Graph,
-                    // A table it holds is read by its version, as a value is.
-                    (false, false)
-                        if existing.payload.kind != kind
-                            || existing.payload.own_values != own_values
-                            || !changed_tables.is_empty() =>
-                    {
-                        NodeChange::Values
-                    }
-                    (false, false) => NodeChange::Layout,
-                };
-                existing.payload.kind = kind;
-                existing.payload.own_values = own_values;
-                existing.payload.split_pins = split_pins;
-                existing.payload.enabled = enabled;
-                existing.payload.filter = filter;
-                existing.payload.owner = owner;
-                if pins_changed {
-                    existing
-                        .payload
-                        .refresh_from_entries(derived, entries, id, placed_in);
-                }
-                if existing.pos != pos {
-                    self.graph.set_pos(id, pos);
-                }
-                (change, changed_tables)
+        let Some(existing) = self.graph.node_mut(id) else {
+            let projected = ProjectedNode::new(entries, authored, id, placed_in);
+            self.add_node(id, projected, pos)?;
+            return Ok((NodeChange::Pins, changed_tables));
+        };
+        let held = &mut existing.payload.node;
+        // Its label is derived from the entries, read again when its pins are.
+        let new = authored.into_ui_node(id, held.label(id).into_owned());
+        let pins_changed = pin_source(&held.kind) != pin_source(&new.kind);
+        let split_changed = held.split_pins != new.split_pins;
+        // A placement's quality and the values its owner sets on it are compiled too.
+        let compiled_changed = held.kind.compile_hash() != new.kind.compile_hash();
+        let interface_changed = (held.kind).interface_only_hash(held.slot_value(own_value_input()))
+            != (new.kind).interface_only_hash(new.slot_value(own_value_input()));
+        // What its compile-time inputs take is compiled: read through the pins it has now, which
+        // change only with `Pins`.
+        let derived = &existing.payload.derived;
+        let compile_time_changed = derived.compile_time_values_of(held.slot_values())
+            != derived.compile_time_values_of(new.slot_values());
+        let change = match (
+            pins_changed || split_changed,
+            compiled_changed
+                || interface_changed
+                || compile_time_changed
+                || held.enabled != new.enabled
+                || held.filter != new.filter
+                || held.owner != new.owner,
+        ) {
+            (true, _) => NodeChange::Pins,
+            (false, true) => NodeChange::Graph,
+            // A table it holds is read by its version, as a value is.
+            (false, false)
+                if held.kind != new.kind
+                    || held.own_values != new.own_values
+                    || !changed_tables.is_empty() =>
+            {
+                NodeChange::Values
             }
-            None => {
-                self.add_node(id, UiNode::new(entries, authored, id, placed_in), pos)?;
-                (NodeChange::Pins, changed_tables)
-            }
-        })
+            (false, false) => NodeChange::Layout,
+        };
+        existing.payload.node = new;
+        if pins_changed {
+            existing
+                .payload
+                .refresh_from_entries(entries, id, placed_in);
+        } else if split_changed {
+            let ProjectedNode { node, derived } = &mut existing.payload;
+            derived.cache_pins(&node.split_pins);
+        }
+        if existing.pos != pos {
+            self.graph.set_pos(id, pos);
+        }
+        Ok((change, changed_tables))
     }
 
     /// [`Self::project_wires`], then each UiNode's placement derived from
@@ -894,7 +857,7 @@ impl GraphSource {
     /// Each UiNode's placement (`Interface::binding`, which the compile places it by) derived
     /// from the types and encodings of the outputs wired into it, producers first, so a chain of
     /// UiNodes keeping "the same Table" carries its types through - and from the function each
-    /// unwired picker places (`DerivedPins::picker_defaults`): a lone Outline outlines a Disk, a shape.
+    /// unwired picker places (`Derived::picker_defaults`): a lone Outline outlines a Disk, a shape.
     /// A wired input whose producer's type is not known yet stays unbound rather than taking its
     /// picker default: what it reads is the wire's. One that does not place - a generic input wired
     /// nothing, or what it does not take - is left unbound, showing the types it declares: the
@@ -903,7 +866,7 @@ impl GraphSource {
     fn project_bindings(&mut self, order: &[NodeId]) -> bool {
         let mut rebound = false;
         for &id in order {
-            let Some(derived) = self.derived(id) else {
+            let Some(derived) = self.node(id).map(|node| &node.payload.derived) else {
                 continue;
             };
             let binding = match derived.interface() {
@@ -917,8 +880,9 @@ impl GraphSource {
                     .unwrap_or_else(|_| interface.unbound_binding()),
                 None => Binding::default(),
             };
-            if let Some(derived) = self.derived.get_mut(&id) {
-                rebound |= derived.set_binding(binding);
+            if let Some(node) = self.graph.node_mut(id) {
+                let ProjectedNode { node, derived } = &mut node.payload;
+                rebound |= derived.set_binding(binding, &node.split_pins);
             }
         }
         rebound
@@ -954,10 +918,10 @@ impl GraphSource {
                 else {
                     return false;
                 };
-                (from.payload.interface().is_none()
-                    || from.payload.output_pin(wire.from.output).is_some())
-                    && (to.payload.interface().is_none()
-                        || to.payload.input_pin(wire.to.input).is_some())
+                (from.payload.derived.interface().is_none()
+                    || from.payload.derived.output_pin(wire.from.output).is_some())
+                    && (to.payload.derived.interface().is_none()
+                        || to.payload.derived.input_pin(wire.to.input).is_some())
             })
             .collect();
         let current: BTreeSet<Wire<NodeId>> = self.graph.wires().iter().copied().collect();

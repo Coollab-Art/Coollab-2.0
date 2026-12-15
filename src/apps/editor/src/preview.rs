@@ -9,7 +9,7 @@ use crate::command_button::{command_button, command_icon_button};
 use crate::controller_widgets::{CellName, MappingContext, learn_mode_cell, show_mappings};
 use crate::document::output_ui_nodes;
 use crate::document::{
-    Document, EntryInProject, NodeId, PreviewEvent, PreviewValue, UiNode, ValueAddress,
+    Document, EntryInProject, NodeId, PreviewEvent, PreviewValue, ProjectedNode, ValueAddress,
 };
 use crate::errors::{Errors, StatusKey, highlight_nodes, show_error_body, show_location_link};
 use crate::node_graph::NodeGraphState;
@@ -385,7 +385,7 @@ fn show_empty_preview_hint(
         Some(AuthoredSceneKind::Particles) => {
             let graph = shown.and_then(EntryInProject::graph_source);
             let nodes = graph.into_iter().flat_map(|graph| graph.nodes());
-            let roles = nodes.map(|(_, node)| node.payload.particle_role());
+            let roles = nodes.map(|(_, node)| node.payload.derived.particle_role());
             if !makes_no_particles(roles) {
                 return;
             }
@@ -451,7 +451,7 @@ fn show_preview_bar(
     ui: &mut egui::Ui,
     document: &Document,
     node_graph: &NodeGraphState,
-    graph: &Graph<UiNode, NodeId>,
+    graph: &Graph<ProjectedNode, NodeId>,
     commands: &mut CommandQueue,
 ) {
     let outputs = output_ui_nodes(graph);

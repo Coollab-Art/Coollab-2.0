@@ -30,7 +30,7 @@ pub(super) fn table_inputs(
     commands: &mut CommandQueue,
 ) -> usize {
     let mut shown = 0;
-    for slot in values.pins().scene_inputs() {
+    for slot in values.derived().scene_inputs() {
         let Some(named) = slot.contract.slot_type().named_table() else {
             continue;
         };
@@ -41,7 +41,7 @@ pub(super) fn table_inputs(
         ui.separator();
         // Its label, and in the corner how to use its widget, on hover.
         ui.horizontal(|ui| {
-            ui.label(RichText::new(slot.label(values.pins().dimension())).strong());
+            ui.label(RichText::new(slot.label(values.derived().dimension())).strong());
             if let Some(help) = help_of(named) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     help_icon(ui, help)

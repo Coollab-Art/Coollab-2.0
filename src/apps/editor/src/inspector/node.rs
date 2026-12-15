@@ -10,7 +10,7 @@ use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command_button::command_button_with;
 use crate::controller_widgets::{MappingContext, learn_mode_cell, show_mappings};
 use crate::document::{
-    DerivedPins, Document, EntryInProject, InputValues, NodeId, Origin, ProjectedNode, SceneId,
+    Derived, Document, EntryInProject, InputValues, NodeId, Origin, ProjectedNode, SceneId,
     UiNodeKind, ValueAddress, input_id, is_mappable,
 };
 use crate::editor_state::WidgetRenders;
@@ -45,11 +45,11 @@ pub(super) fn show_node(
     let Some(node) = document.node(id) else {
         return hint(ui, "That node is gone.");
     };
-    let node = node.payload;
+    let node = &node.payload;
     let entries = document.entries();
     let wired = &document.wired_inputs(id);
     ui.heading(node.name(entries));
-    if node.may_be_disabled()
+    if node.derived.may_be_disabled()
         || !node.input_values().drive_toggles().is_empty()
         || !node.roles_driven_inside(entries).is_empty()
     {
@@ -63,7 +63,7 @@ pub(super) fn show_node(
     if document.takes_a_filter(id) {
         filter_editor(ui, document, id, node, commands);
     }
-    match node.kind() {
+    match node.node.kind() {
         UiNodeKind::Placement(placement) => match &placement.placed {
             Placed::Rule(_) => {}
             Placed::Scene(scene, placed_as) => {
@@ -176,7 +176,7 @@ pub(super) fn show_node(
             );
         }
     }
-    match why_nothing_loaded(node.derived) {
+    match why_nothing_loaded(&node.derived) {
         Some(why) => hint(ui, why),
         None => {
             let shown = show_inputs(
@@ -195,7 +195,7 @@ pub(super) fn show_node(
             }
         }
     }
-    if node.kind().scene().is_some()
+    if node.node.kind().scene().is_some()
         && let Some(placed) = document.placement(id)
     {
         quality_editor(
@@ -208,10 +208,10 @@ pub(super) fn show_node(
     }
 }
 
-/// Why `node` shows no input to set while its interface is not ready: still loading, or its
-/// scene does not load. `None` once it is ready.
-fn why_nothing_loaded(pins: &DerivedPins) -> Option<&'static str> {
-    match pins.interface_state() {
+/// Why a UiNode of interface `derived` shows no input to set while it is not ready: still
+/// loading, or its scene does not load. `None` once it is ready.
+fn why_nothing_loaded(derived: &Derived) -> Option<&'static str> {
+    match derived.interface_state() {
         InterfaceState::Ready(_) => None,
         InterfaceState::Pending => Some("Loading its inputs..."),
         InterfaceState::Failed(_) => Some("Its scene does not load: nothing to set."),
@@ -271,11 +271,11 @@ fn show_inputs(
 fn implementation_dropdown(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, node): (NodeId, ProjectedNode<'_>),
+    (id, node): (NodeId, &ProjectedNode),
     scene: SceneId,
     commands: &mut CommandQueue,
 ) {
-    let Some(group) = node.interface().and_then(group_of) else {
+    let Some(group) = node.derived.interface().and_then(group_of) else {
         return;
     };
     let (document, library) = (context.document(), context.library);
@@ -361,6 +361,7 @@ fn value_grid(
     let mapping_context = context.mapping;
     let (document, controllers) = (context.document(), mapping_context.controllers);
     let mut shown = 0;
+    let dimension = values.derived().dimension();
     let rules_min_rate = (document
         .placement(id)
         .and_then(|placed| placed.placement.placed.scene()))
@@ -372,13 +373,13 @@ fn value_grid(
             let toggles: Vec<SlotId> = (values.drive_toggles().into_iter())
                 .map(|(_, slot, _)| slot)
                 .collect();
-            for slot in values.pins().scene_inputs() {
+            for slot in values.derived().scene_inputs() {
                 // Drawn above as icon toggles, or as the pick of the function it places, or
                 // below as the table it holds.
                 if hidden.contains(&slot.contract.id)
                     || wired.contains(&input_id(slot.contract.id.as_str()))
                     || toggles.contains(&slot.contract.id)
-                    || places_a_function(slot, values.pins().dimension())
+                    || places_a_function(slot, dimension)
                     || slot.contract.slot_type().named_table().is_some()
                 {
                     continue;
@@ -386,25 +387,25 @@ fn value_grid(
                 // A value set outside the input's domain is shown as set, the
                 // widget outlining it, though it is read brought into it.
                 // An input only a wire feeds has no default, and no widget.
-                let Some(default) = &slot.fields(values.pins().dimension()).default else {
+                let Some(default) = &slot.fields(dimension).default else {
                     continue;
                 };
                 let held = values.slot_value_if_it_fits(slot).unwrap_or(default);
                 shown += 1;
                 let slot_id = &slot.contract.id;
                 // A value following the dimension is held in 3D, shown in its UiNode's.
-                let in_dimension = match values.pins().value_in_bound_dimension(slot, held) {
+                let in_dimension = match values.derived().value_in_bound_dimension(slot, held) {
                     Ok(in_dimension) => in_dimension,
                     Err(error) => {
-                        ui.label(slot.label(values.pins().dimension()));
+                        ui.label(slot.label(dimension));
                         ui.vertical(|ui| show_error_body(ui, &error));
                         ui.end_row();
                         continue;
                     }
                 };
                 let value: &Value = in_dimension.as_ref().unwrap_or(held);
-                let mappable = is_mappable(values.pins(), slot);
-                let label = slot.label(values.pins().dimension());
+                let mappable = is_mappable(values.derived(), slot);
+                let label = slot.label(dimension);
                 let target = ValueAddress::NodeInput {
                     node: id,
                     slot: slot_id.clone(),
@@ -432,13 +433,13 @@ fn value_grid(
                     continue;
                 }
                 let widget_id = egui::Id::unique(("inspector_value", id, slot_id));
-                let enabled = Enabled::when(!values.pins().is_function_argument(slot_id), ARGUMENT_HINT)
+                let enabled = Enabled::when(!values.derived().is_function_argument(slot_id), ARGUMENT_HINT)
                     .and_when(
                         document.is_input_used(id, slot),
                         "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
                     );
                 let widget = widgets::enabled_scope(ui, enabled, |ui| {
-                    value_widget(ui, widget_id, value, slot, values.pins().dimension())
+                    value_widget(ui, widget_id, value, slot, dimension)
                 });
                 if let Some((edited, released)) = widget {
                     if edited != *value {
@@ -509,13 +510,13 @@ fn filter_editor(
     ui: &mut Ui,
     document: &Document,
     id: NodeId,
-    node: ProjectedNode<'_>,
+    node: &ProjectedNode,
     commands: &mut CommandQueue,
 ) {
     let Some(scene) = document.scene_of(id) else {
         return;
     };
-    let filter = node.filter();
+    let filter = node.node.filter();
     let set_filter = |sources: Vec<NodeId>, condition: Option<String>| graph::SetFilter {
         node: id,
         sources,
@@ -661,11 +662,11 @@ fn show_picks(
     let (document, library) = (context.document(), context.library);
     let picked_for = |slot: &SlotId| {
         let owned = document.owned_at(id, slot)?;
-        document.node(owned)?.payload.scene()
+        document.node(owned)?.payload.node.scene()
     };
     let inputs = document.function_inputs(id);
     for input in &inputs {
-        let label = input.slot.label(values.pins().dimension());
+        let label = input.slot.label(values.derived().dimension());
         let slot = input.id();
         if document.is_fed_by_the_user(id, slot) {
             collapse_row(ui, document, (id, slot), &label, commands);
@@ -676,7 +677,9 @@ fn show_picks(
             label: &label,
             picked: picked_for(slot),
             enabled: Enabled::when(
-                !values.pins().is_function_argument(&input.slot.contract.id),
+                !values
+                    .derived()
+                    .is_function_argument(&input.slot.contract.id),
                 ARGUMENT_HINT,
             ),
         };

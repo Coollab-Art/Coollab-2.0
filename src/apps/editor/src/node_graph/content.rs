@@ -3,16 +3,16 @@
 //! UiNode is set to - its values, the scenes picked for its function inputs -
 //! is edited in the Inspector, not in its body.
 //!
-//! A UiNode's pins are read off what the projection derives of it (`DerivedPins`, found by the
-//! UiNode's id) - the interface taken from the same `Scene` the compiler places. There is
+//! A UiNode's pins are read off what the projection derives of it, which its payload carries
+//! (`ProjectedNode::derived`) - the interface taken from the same `Scene` the compiler places. There is
 //! no second description of a UiNode's shape here to drift out of step with
 //! it. See `181-Pins Belong to the Node.md`.
 
 use crate::attribute_icons::{DISABLED_ICON, ENABLED_ICON, attribute_icon};
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    DerivedEntries, DerivedPins, Document, NodeId, Origin, PinKind, ProjectedNode, SceneId, UiNode,
-    UiNodeKind, WirePlug, input_id, output_id,
+    DerivedEntries, Document, NodeId, Origin, PinKind, ProjectedNode, SceneId, UiNodeKind,
+    WirePlug, input_id, output_id,
 };
 use crate::preview_profile::PreviewProfile;
 use crate::theme::Theme;
@@ -49,9 +49,6 @@ pub struct GraphContent<'a> {
     theme: Theme,
     /// The UiNode whose Update button was clicked this frame: its menu of updates opens.
     update_menu_requested: Option<NodeId>,
-    /// A UiNode drawn that the document does not hold, with what is derived of it: an entry of
-    /// the nodes menu, a UiNode measured before it is added.
-    imagined: Option<(NodeId, &'a DerivedPins)>,
 }
 
 /// What the UiNodes' performance badges read.
@@ -75,7 +72,6 @@ impl<'a> GraphContent<'a> {
         highlighted: Vec<NodeId>,
         performance_badges: Option<PerformanceBadges<'a>>,
         theme: Theme,
-        imagined: Option<(NodeId, &'a DerivedPins)>,
     ) -> Self {
         Self {
             document,
@@ -86,20 +82,7 @@ impl<'a> GraphContent<'a> {
             performance_badges,
             theme,
             update_menu_requested: None,
-            imagined,
         }
-    }
-
-    /// `node`, the UiNode `id`, with what is derived of it; `None` while nothing is.
-    fn projected<'n>(&self, id: NodeId, node: &'n UiNode) -> Option<ProjectedNode<'n>>
-    where
-        'a: 'n,
-    {
-        let derived = match self.imagined {
-            Some((imagined, derived)) if imagined == id => derived,
-            Some(_) | None => self.document.derived(id)?,
-        };
-        Some(ProjectedNode { node, derived })
     }
 
     /// The UiNode whose Update button was clicked while it was shown, whose menu of updates
@@ -110,13 +93,13 @@ impl<'a> GraphContent<'a> {
 }
 
 impl NodeContent for GraphContent<'_> {
-    type Node = UiNode;
+    type Node = ProjectedNode;
     type Id = NodeId;
 
     /// A UiNode another owns - the function placed into one of its inputs - is shown inside it,
     /// in the Inspector.
-    fn is_shown(&mut self, _: NodeId, node: &UiNode) -> bool {
-        node.owner().is_none()
+    fn is_shown(&mut self, node: &ProjectedNode) -> bool {
+        node.node.owner().is_none()
     }
 
     /// A split input's own pin is its rest, which its members' pins
@@ -124,22 +107,20 @@ impl NodeContent for GraphContent<'_> {
     /// holding the UiNode inherits, unless a wire overrides it. An input
     /// taking the argument of the function every wire out of the UiNode
     /// passes it as says so.
-    fn inputs(&mut self, id: NodeId, node: &UiNode) -> Vec<InputSpec> {
-        let Some(node) = self.projected(id, node) else {
-            return Vec::new();
-        };
-        node.input_pins()
-            .into_iter()
+    fn inputs(&mut self, node: &ProjectedNode) -> Vec<InputSpec> {
+        (node.derived.input_pins().iter())
             .map(|pin| {
                 let look = pin_look(&pin.slot_type, pin.archetype_part, self.theme);
                 let is_function_argument =
-                    pin.path.member.is_root() && node.is_function_argument(&pin.path.slot);
+                    pin.path.member.is_root() && node.derived.is_function_argument(&pin.path.slot);
                 InputSpec {
                     id: pin.id,
-                    label: match (pin.kind, pin.canvas_label) {
+                    label: match (pin.kind, &pin.canvas_label) {
                         (PinKind::Split, None) => "(rest)".to_owned(),
                         (PinKind::Split, Some(label)) => format!("{label} (rest)"),
-                        (PinKind::Plain | PinKind::Inherited, label) => label.unwrap_or_default(),
+                        (PinKind::Plain | PinKind::Inherited, label) => {
+                            label.clone().unwrap_or_default()
+                        }
                     },
                     note: is_function_argument.then(|| ARGUMENT_NOTE.to_owned()),
                     look: match pin.kind {
@@ -155,36 +136,25 @@ impl NodeContent for GraphContent<'_> {
             .collect()
     }
 
-    fn outputs(&mut self, id: NodeId, node: &UiNode) -> Vec<OutputSpec> {
-        let Some(node) = self.projected(id, node) else {
-            return Vec::new();
-        };
-        node.output_pins()
-            .into_iter()
+    fn outputs(&mut self, node: &ProjectedNode) -> Vec<OutputSpec> {
+        (node.derived.output_pins().iter())
             .map(|pin| OutputSpec {
                 id: pin.id,
                 look: pin_look(&pin.slot_type, pin.archetype_part, self.theme),
-                label: pin.canvas_label.unwrap_or_default(),
+                label: pin.canvas_label.clone().unwrap_or_default(),
             })
             .collect()
     }
 
-    fn title(&mut self, id: NodeId, node: &UiNode) -> String {
-        let entries = self.document.entries();
-        match self.projected(id, node) {
-            Some(node) => node.name(entries),
-            None => node.name_with(None, entries),
-        }
+    fn title(&mut self, node: &ProjectedNode) -> String {
+        node.name(self.document.entries())
     }
 
     /// The title, a badge when something is wrong on the UiNode, a button when
     /// what it runs has another version, and an outline while
     /// an error toast points at it.
-    fn header(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode) {
-        let title = self.title(id, node);
-        let Some(node) = self.projected(id, node) else {
-            return;
-        };
+    fn header(&mut self, ui: &mut Ui, id: NodeId, node: &ProjectedNode) {
+        let title = self.title(node);
         // What it runs besides what it places too - the default functions its unwired inputs
         // place, the modules its code imports: the one place their copies show.
         let is_outdated = self.document.runs_outdated(id, self.outdated);
@@ -213,7 +183,7 @@ impl NodeContent for GraphContent<'_> {
                 )
                 .on_hover_text("Nothing reads this input: wire it into a node, or delete it");
             }
-            if node.interface_state().is_pending() {
+            if node.derived.interface_state().is_pending() {
                 ui.add(
                     egui::Label::new(
                         RichText::new("loading")
@@ -260,21 +230,19 @@ impl NodeContent for GraphContent<'_> {
         self.document.compute_plug(from, to).may_connect()
     }
 
-    fn header_color(&mut self, id: NodeId, node: &UiNode) -> Option<Color32> {
-        Some(header_color(self.projected(id, node)?, self.theme))
+    fn header_color(&mut self, node: &ProjectedNode) -> Option<Color32> {
+        Some(header_color(node, self.theme))
     }
 
     /// What crosses the scene's boundary points the way it crosses it: an
     /// input's pin at its right tip, an output's at its left; a Value, which
     /// crosses nothing, a plain pill. One drawing several pins on a side - a
     /// split Bundle - keeps its box, where each has a row.
-    fn shape(&mut self, id: NodeId, node: &UiNode) -> NodeShape {
-        if let Some(projected) = self.projected(id, node)
-            && (projected.input_pins().len() > 1 || projected.output_pins().len() > 1)
-        {
+    fn shape(&mut self, node: &ProjectedNode) -> NodeShape {
+        if node.derived.input_pins().len() > 1 || node.derived.output_pins().len() > 1 {
             return NodeShape::HeaderBox;
         }
-        match node.kind() {
+        match node.node.kind() {
             UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => {
                 NodeShape::PointedPill { tip: Tip::Right }
             }
@@ -286,7 +254,7 @@ impl NodeContent for GraphContent<'_> {
 
     /// Its performance badge, while the setting is on: above it, so it never
     /// makes the UiNode grow.
-    fn above(&mut self, ui: &mut Ui, id: NodeId, _node: &UiNode) {
+    fn above(&mut self, ui: &mut Ui, id: NodeId, _node: &ProjectedNode) {
         if let Some(badges) = &self.performance_badges
             && let Some(timing) = badges.profile.node_timing(id)
         {
@@ -295,8 +263,8 @@ impl NodeContent for GraphContent<'_> {
     }
 
     /// Every UiNode but one playing its scene's part (`UiNodeKind::is_locked`).
-    fn may_be_removed(&mut self, _: NodeId, node: &UiNode) -> bool {
-        !node.kind().is_locked()
+    fn may_be_removed(&mut self, node: &ProjectedNode) -> bool {
+        !node.node.kind().is_locked()
     }
 
     /// The conversion the wire applies, where it has a choice.
@@ -306,8 +274,8 @@ impl NodeContent for GraphContent<'_> {
 
     /// A UiNode sits on a wire by its first main input and its first main
     /// output. One with neither cannot.
-    fn chain_pins(&mut self, id: NodeId, node: &UiNode) -> Option<(InputId, OutputId)> {
-        let interface = self.projected(id, node)?.interface()?;
+    fn chain_pins(&mut self, node: &ProjectedNode) -> Option<(InputId, OutputId)> {
+        let interface = node.derived.interface()?;
         let input = interface.main_inputs().into_iter().next()?;
         let output = interface.main_outputs().into_iter().next()?;
         Some((
@@ -322,10 +290,10 @@ impl NodeContent for GraphContent<'_> {
     fn pins_onto_wire(
         &mut self,
         id: NodeId,
-        node: &UiNode,
+        node: &ProjectedNode,
         wire: &Wire<NodeId>,
     ) -> Option<(InputId, OutputId)> {
-        let interface = self.projected(id, node)?.interface()?;
+        let interface = node.derived.interface()?;
         let plugs = |plug: WirePlug| plug.verify_plugs_or_unknown().is_ok();
         let input = (interface.main_inputs().into_iter())
             .map(|input| input_id(input.contract.id.as_str()))
@@ -369,13 +337,13 @@ const ARGUMENT_NOTE: &str = "<- argument";
 pub fn node_toggles(
     ui: &mut Ui,
     id: NodeId,
-    node: ProjectedNode<'_>,
+    node: &ProjectedNode,
     entries: &DerivedEntries,
     ink: Color32,
     commands: &mut CommandQueue,
 ) {
-    if node.may_be_disabled() {
-        let enabled = node.enabled();
+    if node.derived.may_be_disabled() {
+        let enabled = node.node.enabled();
         let (icon, hover) = if enabled {
             (
                 ENABLED_ICON,

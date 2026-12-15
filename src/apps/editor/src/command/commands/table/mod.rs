@@ -57,7 +57,7 @@ use utils::{Result, ResultExt, internal_error, user_error};
 /// its own, when it places a table, authored or read from a CSV file.
 pub fn shown_table(document: &Document, node_graph: &NodeGraphState) -> Option<SceneId> {
     let node = node_graph.last_single_selection(document)?;
-    let scene = document.node(node)?.payload.scene()?;
+    let scene = document.node(node)?.payload.node.scene()?;
     let is_table =
         document.scene(scene)?.table().is_some() || csv_table_of(document, scene).is_ok();
     is_table.then_some(scene)
@@ -136,7 +136,7 @@ pub fn table_at<'a>(document: &'a Document, at: &TableAt) -> Result<&'a Authored
         user_error!("node {node} is no longer in the project")
             .fix("pick another node: someone may have removed this one")
     })?;
-    let interface = match ui_node.payload.interface_state() {
+    let interface = match ui_node.payload.derived.interface_state() {
         InterfaceState::Ready(interface) => interface,
         InterfaceState::Pending => {
             return Err(user_error!("node {node} is still loading its inputs")

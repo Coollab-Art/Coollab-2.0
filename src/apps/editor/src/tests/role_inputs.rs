@@ -77,7 +77,7 @@ fn pick_brick(node: NodeId, slot: &str, name: &str) -> PickScene {
 fn placed_into(editor: &TestEditor, node: NodeId, slot: &str) -> Option<String> {
     let document = editor.document();
     let owned = document.owned_at(node, &id(slot))?;
-    let scene = document.node(owned)?.payload.scene()?;
+    let scene = document.node(owned)?.payload.node.scene()?;
     Some(document.scene(scene)?.name().to_owned())
 }
 
@@ -222,7 +222,7 @@ fn a_brick_passed_as_a_function_takes_the_reader_s_parameter_as_its_argument() {
         projected.badge
     );
     let payload = &editor.document().node(sine).unwrap().payload;
-    let argument = |slot: &str| payload.is_function_argument(&id(slot));
+    let argument = |slot: &str| payload.derived.is_function_argument(&id(slot));
     assert!(argument("x"));
     assert!(!argument("amplitude"));
     render(&mut editor, plot);
@@ -384,7 +384,12 @@ fn a_brick_is_typed_and_offered_as_its_picker_defaults_place_it() {
     );
     let outline = add(&mut editor, "Outline", 0.0);
     let payload = &editor.document().node(outline).unwrap().payload;
-    let output = payload.output_pin(output_id("main")).unwrap().slot_type;
+    let output = payload
+        .derived
+        .output_pin(output_id("main"))
+        .unwrap()
+        .slot_type
+        .clone();
     let output = output.as_leaf().unwrap();
     assert_eq!(*output.value_type(), ValueType::SignedDistance);
     assert!(output.form().is_function_of_a_position_2d(), "{output:?}");
@@ -419,7 +424,7 @@ fn a_brick_also_read_as_a_value_has_no_argument() {
     let projected = editor.document().projected_plug(passed).unwrap();
     assert!(projected.function_arguments.is_some());
     let payload = &editor.document().node(sine).unwrap().payload;
-    assert!(!payload.is_function_argument(&id("x")));
+    assert!(!payload.derived.is_function_argument(&id("x")));
 }
 
 /// A Brick reading its caller's clock shows it as an inherited pin, on Auto, as any scene placed
@@ -433,6 +438,7 @@ fn a_brick_reading_the_time_shows_its_inherited_pin_and_is_given_the_preview_s()
         .node(clock)
         .unwrap()
         .payload
+        .derived
         .input_pins()
         .iter())
     .map(|pin| pin.kind == PinKind::Inherited)

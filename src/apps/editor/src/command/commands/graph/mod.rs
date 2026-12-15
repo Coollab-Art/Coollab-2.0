@@ -214,7 +214,7 @@ fn filters_naming_none_of(document: &Document, removed: &[NodeId]) -> Vec<Edit> 
             continue;
         };
         for (id, node) in graph.nodes() {
-            let filter = node.payload.filter();
+            let filter = node.payload.node.filter();
             if removed.contains(&id)
                 || !filter.sources.iter().any(|source| removed.contains(source))
             {
@@ -234,7 +234,7 @@ pub const PLAYS_A_PART: &str = "one of the scene's main inputs and outputs, whic
 /// Whether the UiNode `node` is in `document` and plays no part of its
 /// graph's archetype (`UiNodeKind::is_locked`).
 fn is_removable(document: &Document, node: NodeId) -> bool {
-    (document.node(node)).is_some_and(|placed| !placed.payload.kind().is_locked())
+    (document.node(node)).is_some_and(|placed| !placed.payload.node.kind().is_locked())
 }
 
 /// Unavailable when `nodes` holds UiNodes still in the document, all of them
@@ -294,7 +294,7 @@ fn require_bundle_pin(
     let Some(placed) = ctx.document.node(node) else {
         return require_nodes(ctx, [&node]);
     };
-    match placed.payload.pin_type_at(side, slot) {
+    match placed.payload.derived.pin_type_at(side, slot) {
         None => Availability::unavailable(format!(
             "node {node} draws no {side} pin \"{slot}\" - split the Bundle holding it first"
         )),
@@ -399,6 +399,7 @@ pub(in crate::command) fn edit_kind(
         .node(node)
         .with_internal_context(|| format!("{what} of node {node}, which is gone"))?
         .payload
+        .node
         .kind()
         .clone();
     edit(&mut kind)?;
@@ -439,7 +440,7 @@ fn require_scene_node(ctx: &CommandContext, node: NodeId) -> Availability {
     let Some(placed) = ctx.document.node(node) else {
         return require_nodes(ctx, [&node]);
     };
-    if placed.payload.kind().scene().is_none() {
+    if placed.payload.node.kind().scene().is_none() {
         return Availability::unavailable(format!(
             "node {node} places no scene: only a node placing one renders at a resolution of its own, or outputs what others read baked"
         ));

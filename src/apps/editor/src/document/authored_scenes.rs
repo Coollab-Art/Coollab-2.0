@@ -91,7 +91,7 @@ impl Document {
         {
             Some(source) => (source.graph.nodes())
                 .filter(|(_, node)| {
-                    (self.entries_shaping_pins_of(&node.payload).iter())
+                    (self.entries_shaping_pins_of(&node.payload.node).iter())
                         .any(|entry| placing.contains(entry))
                 })
                 .map(|(id, _)| id)
@@ -111,11 +111,9 @@ impl Document {
         };
         let mut refreshed = false;
         for (node_id, node) in source.graph.nodes_mut() {
-            if shaped.contains(&node_id)
-                && let Some(derived) = source.derived.get_mut(&node_id)
-            {
+            if shaped.contains(&node_id) {
                 node.payload
-                    .refresh_from_entries(derived, entries, node_id, placed_in);
+                    .refresh_from_entries(entries, node_id, placed_in);
                 self.interfaces_read.insert(node_id);
                 refreshed = true;
             }
@@ -134,7 +132,7 @@ impl Document {
                 let placed: BTreeSet<SceneId> = source
                     .graph()
                     .nodes()
-                    .flat_map(|(_, node)| node.payload.kind().scene())
+                    .flat_map(|(_, node)| node.payload.node.kind().scene())
                     .filter(|scene| self.scene_graph(*scene).is_some())
                     .collect();
                 (id, placed.into_iter().collect())
@@ -470,6 +468,7 @@ mod tests {
         assert_eq!(inputs, ["source"]);
         assert!(
             payload
+                .derived
                 .interface()
                 .is_some_and(|interface| !interface.outputs.is_empty())
         );
@@ -493,8 +492,13 @@ mod tests {
         );
         add_wire(&mut document, wire(generator, placed, "source"));
 
-        let StoredKind::Input(mut declaration) =
-            document.node(input).unwrap().payload.kind().to_stored()
+        let StoredKind::Input(mut declaration) = document
+            .node(input)
+            .unwrap()
+            .payload
+            .node
+            .kind()
+            .to_stored()
         else {
             panic!("the input is an Input UiNode");
         };
@@ -508,7 +512,7 @@ mod tests {
 
         let payload = &document.node(placed).unwrap().payload;
         let labels: Vec<String> = (payload.derived.scene_inputs())
-            .map(|slot| slot.label(payload.dimension()).into_owned())
+            .map(|slot| slot.label(payload.derived.dimension()).into_owned())
             .collect();
         assert_eq!(labels, ["Picture"]);
         assert_eq!(document.graph_of(placed).unwrap().wires().len(), 1);
@@ -634,7 +638,13 @@ mod tests {
         .unwrap();
         document.import(&[peer.export()]).unwrap();
 
-        let StoredKind::Input(merged) = document.node(input).unwrap().payload.kind().to_stored()
+        let StoredKind::Input(merged) = document
+            .node(input)
+            .unwrap()
+            .payload
+            .node
+            .kind()
+            .to_stored()
         else {
             panic!("the UiNode is an Input");
         };
@@ -687,6 +697,7 @@ mod tests {
                 .node(placed)
                 .unwrap()
                 .payload
+                .node
                 .slot_value(input_id("speed"))
                 .cloned()
         };

@@ -328,7 +328,7 @@ fn a_dropped_file_is_placed_where_it_lands() {
     let placed = editor
         .shown_graph()
         .nodes()
-        .find(|(_, node)| node.payload.kind().scene() == Some(image))
+        .find(|(_, node)| node.payload.node.kind().scene() == Some(image))
         .unwrap();
     assert_eq!(placed.1.pos, Pos2::new(100.0, 50.0));
 }

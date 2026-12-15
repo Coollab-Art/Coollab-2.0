@@ -630,7 +630,7 @@ pub(super) fn node_placing(editor: &TestEditor, scene: SceneId) -> NodeId {
     editor
         .shown_graph()
         .nodes()
-        .find(|(_, node)| node.payload.scene() == Some(scene))
+        .find(|(_, node)| node.payload.node.scene() == Some(scene))
         .unwrap()
         .0
 }
@@ -692,6 +692,7 @@ fn pin_columns(editor: &TestEditor, node: NodeId, side: slots::Side, path: &str)
         .node(node)
         .unwrap()
         .payload
+        .derived
         .pin_type_at(side, &SlotPath::parse(path).unwrap())
         .unwrap();
     let SlotType::Bundle { bundle, .. } = pin_type else {

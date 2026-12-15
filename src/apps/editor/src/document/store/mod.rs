@@ -122,11 +122,11 @@ const ENABLED: &str = "enabled";
 const FILTER: &str = "filter";
 const RESOLUTION_SCALE: &str = "resolution_scale";
 const BAKE_SETTING: &str = "bake_setting";
-/// The input of another UiNode a UiNode feeds as its function (`ui_graph::Owner`).
+/// The input of another UiNode a UiNode feeds as its function (`Owner`).
 const OWNER: &str = "owner";
 /// The values its owner's default sets on an owned UiNode's inputs.
 const VALUES_SET_BY_OWNER: &str = "values_set_by_owner";
-/// The UiNodes a UiNode owns as the functions of its inputs, by input (`ui_graph::Owner::Input`):
+/// The UiNodes a UiNode owns as the functions of its inputs, by input (`Owner::Input`):
 /// each a map of a UiNode's keys, but its position and owner, which its owner gives, plus
 /// [`OWNED_ID`] and [`OWNED_OUTPUT`]. Nested in its owner, it goes with it, and needs no wire.
 const OWNED: &str = "owned";

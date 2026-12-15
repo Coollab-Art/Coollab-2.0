@@ -29,14 +29,15 @@ impl Command for ExpandIntoNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let node = (ctx.document.node(self.node))
             .with_internal_context(|| format!("expanding node {}", self.node))?;
-        let owner = (node.payload.owner().and_then(Owner::node)).with_internal_context(|| {
-            format!("expanding node {}, which no node owns", self.node)
-        })?;
+        let owner =
+            (node.payload.node.owner().and_then(Owner::node)).with_internal_context(|| {
+                format!("expanding node {}, which no node owns", self.node)
+            })?;
         let owner_pos = (ctx.document.node(owner))
             .with_internal_context(|| format!("node {} is owned by a node gone", self.node))?
             .pos;
         let interface = ctx.document.entry_interface(self.node).cloned();
-        let dimension = node.payload.dimension();
+        let dimension = node.payload.derived.dimension();
         // Minted: the id derived from its owner is for what the input places once it is gone.
         let id = ctx.node_ids.mint();
         add_again_under_id(ctx, self.node, id, |node| {
@@ -51,19 +52,19 @@ impl Command for ExpandIntoNode {
         let Some(node) = ctx.document.node(self.node) else {
             return require_nodes(ctx, [&self.node]);
         };
-        if let Some(Owner::Wire { node, input, .. }) = node.payload.owner() {
+        if let Some(Owner::Wire { node, input, .. }) = node.payload.node.owner() {
             return Availability::unavailable(format!(
                 "node {} is one a wire goes through: expand the wire into '{input}' of node {node} with `graph.expand_bridge`",
                 self.node
             ));
         }
-        let Some(owner) = node.payload.owner().and_then(Owner::node) else {
+        let Some(owner) = node.payload.node.owner().and_then(Owner::node) else {
             return Availability::unavailable(format!(
                 "node {} is already a node of its own",
                 self.node
             ));
         };
-        if (ctx.document.node(owner)).is_some_and(|owner| owner.payload.owner().is_some()) {
+        if (ctx.document.node(owner)).is_some_and(|owner| owner.payload.node.owner().is_some()) {
             return Availability::unavailable(
                 "the node it feeds is shown inside another: expand that one first",
             );

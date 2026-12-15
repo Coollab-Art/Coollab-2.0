@@ -305,7 +305,7 @@ impl EditorState {
         } = translated;
         let roles = (ui_graph.nodes.iter())
             .filter_map(|node| self.document.node(node.id()))
-            .map(|node| node.payload.particle_role());
+            .map(|node| node.payload.derived.particle_role());
         if makes_no_particles(roles) {
             return self.show_empty_preview();
         }
@@ -345,8 +345,8 @@ impl EditorState {
     /// interface is pending or ready again, or that is gone, loses its own.
     pub(super) fn show_interface_failures(&mut self) {
         for id in self.document.take_interfaces_read() {
-            let failure =
-                (self.document.node(id)).and_then(|node| node.payload.interface_state().failure());
+            let failure = (self.document.node(id))
+                .and_then(|node| node.payload.derived.interface_state().failure());
             match failure {
                 Some(error) => self.errors.set_status(
                     StatusKey::Interface(id),
@@ -382,7 +382,7 @@ impl EditorState {
         self.document.take_interfaces_read();
         let failures: Vec<_> = (self.document.nodes())
             .filter_map(|(id, node)| {
-                let error = node.payload.interface_state().failure()?.clone();
+                let error = node.payload.derived.interface_state().failure()?.clone();
                 Some((
                     StatusKey::Interface(id),
                     error,

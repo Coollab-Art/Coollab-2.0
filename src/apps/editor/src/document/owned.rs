@@ -1,4 +1,4 @@
-//! The UiNodes a graph owns (`ui_graph::UiNode::owner`), which the canvas hides: the functions
+//! The UiNodes a graph owns ([`Owner`]), which the canvas hides: the functions
 //! placed into inputs nothing else is wired into - their defaults, or the scenes the user picks -,
 //! and the renderer of a particle scene placing none. The document converges to holding them, and
 //! the tables of its UiNodes' inputs, after each command, and after what changes it off the
@@ -67,13 +67,13 @@ impl Document {
             return Vec::new();
         };
         let Some(slot) = (source.node(to.node))
-            .and_then(|node| node.payload.input_pin(to.input))
-            .map(|pin| pin.path.slot)
+            .and_then(|node| node.payload.derived.input_pin(to.input))
+            .map(|pin| pin.path.slot.clone())
         else {
             return Vec::new();
         };
         let mut steps: Vec<(u8, NodeId)> = (source.owned_by.get(&to.node).into_iter().flatten())
-            .filter_map(|owned| match source.node(*owned)?.payload.owner()? {
+            .filter_map(|owned| match source.node(*owned)?.payload.node.owner()? {
                 Owner::Wire { input, hop, .. } if *input == slot => Some((*hop, *owned)),
                 Owner::Wire { .. } | Owner::Input { .. } | Owner::Scene => None,
             })
@@ -87,7 +87,7 @@ impl Document {
     /// kernels, keep none of its Brick's carriers. `None` for an intrinsic UiNode, or one not
     /// ready.
     pub fn entry_interface(&self, node: NodeId) -> Option<&Arc<Interface>> {
-        let entry = self.node(node)?.payload.kind().placed_entry()?;
+        let entry = self.node(node)?.payload.node.kind().placed_entry()?;
         self.compilable_scenes().interface(entry)
     }
 
@@ -100,17 +100,17 @@ impl Document {
             return Vec::new();
         };
         let placed = &placed.payload;
-        let mut inputs: Vec<FunctionInput> = (placed.inputs_called_on_rows())
+        let mut inputs: Vec<FunctionInput> = (placed.derived.inputs_called_on_rows())
             .map(|slot| FunctionInput {
                 node,
                 slot,
                 takes: TakesAFunction::CalledOnEachRow {
-                    bound: placed.bound_types(),
+                    bound: placed.derived.bound_types(),
                 },
             })
             .collect();
         if let Some(holder) = self.entry_interface(node) {
-            let dimension = placed.bound_types().dimension();
+            let dimension = placed.derived.bound_types().dimension();
             let placing: Vec<FunctionInput> = (holder.positional_inputs())
                 .filter(|slot| places_a_function(slot, dimension))
                 .filter(|slot| !inputs.iter().any(|it| it.id() == &slot.contract.id))
@@ -158,7 +158,7 @@ impl Document {
         while let Some(owner) = owners.pop() {
             for owned in source.owned_by.get(&owner).into_iter().flatten() {
                 let is_nested = (source.node(*owned))
-                    .is_some_and(|it| matches!(it.payload.owner(), Some(Owner::Input { .. })));
+                    .is_some_and(|it| matches!(it.payload.node.owner(), Some(Owner::Input { .. })));
                 if is_nested && nested.insert(*owned) {
                     owners.push(*owned);
                 }
@@ -383,14 +383,14 @@ impl OwnedNodesView for GraphSource {
     fn ui_nodes(&self) -> Vec<UiNodeView<'_, PlacementValues>> {
         (self.graph.nodes())
             .map(|(id, node)| {
-                let owner = node.payload.owner();
+                let owner = node.payload.node.owner();
                 UiNodeView {
                     id: self.producer_of(id),
-                    kind: node.payload.kind(),
+                    kind: node.payload.node.kind(),
                     owner: owner.and_then(Owner::of_a_ui_node),
                     nested_in: (owner.and_then(Owner::fed))
                         .map(|(owner, input)| (self.producer_of(owner), input)),
-                    enabled: node.payload.enabled(),
+                    enabled: node.payload.node.enabled(),
                 }
             })
             .collect()
@@ -405,11 +405,12 @@ impl OwnedNodesView for GraphSource {
     }
 
     fn holds_table(&self, node: Producer, slot: &SlotPath) -> bool {
-        (self.node(node_of(node))).is_some_and(|node| node.payload.tables().contains_key(slot))
+        (self.node(node_of(node))).is_some_and(|node| node.payload.node.tables().contains_key(slot))
     }
 
     fn is_function_argument(&self, node: Producer, input: &SlotId) -> bool {
-        (self.node(node_of(node))).is_some_and(|node| node.payload.is_function_argument(input))
+        (self.node(node_of(node)))
+            .is_some_and(|node| node.payload.derived.is_function_argument(input))
     }
 
     // As the projection plugs them, at their UiNodes' placements.
@@ -417,10 +418,10 @@ impl OwnedNodesView for GraphSource {
         (self.plugs.iter())
             .filter_map(|(to, projected)| {
                 let bridge = projected.plug.bridge()?;
-                let pin = self.node(to.node)?.payload.input_pin(to.input)?;
+                let pin = self.node(to.node)?.payload.derived.input_pin(to.input)?;
                 (pin.path.member.is_root()).then_some(BridgedWire {
                     node: to.node,
-                    input: pin.path.slot,
+                    input: pin.path.slot.clone(),
                     bridge,
                 })
             })

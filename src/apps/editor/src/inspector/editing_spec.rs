@@ -15,7 +15,7 @@ use utils::FloatBits;
 pub(super) fn editing_spec_editor(
     ui: &mut Ui,
     id: NodeId,
-    node: ProjectedNode<'_>,
+    node: &ProjectedNode,
     spec: &EditingSpec,
     commands: &mut CommandQueue,
 ) {
@@ -25,8 +25,8 @@ pub(super) fn editing_spec_editor(
     let Some(components) = value.numeric_components() else {
         return;
     };
-    let domain =
-        (node.scene_input(own_value_input())).and_then(|input| input.domain(node.dimension()));
+    let domain = (node.derived.scene_input(own_value_input()))
+        .and_then(|input| input.domain(node.derived.dimension()));
     let shown = Shown::of(Some(value.value_type()));
     let mut released = false;
     let mut edited = spec.clone();

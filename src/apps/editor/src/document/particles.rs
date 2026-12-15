@@ -91,7 +91,7 @@ impl Document {
             }
             Edit::SetSlotValue { id, input, value } => {
                 let Some(slot) = (self.node(*id))
-                    .and_then(|node| node.payload.scene_input(*input))
+                    .and_then(|node| node.payload.derived.scene_input(*input))
                     .filter(|slot| slot.contract.compile_time)
                 else {
                     return; // A plain value: compiled into nothing.
@@ -162,7 +162,7 @@ impl Document {
     pub(super) fn note_rule_changed(&self, entry: SceneId, changes: &mut ParticleChanges) {
         let rules: Vec<NodeId> = (self.nodes_placing(&[entry]).into_iter())
             .filter(|node| {
-                (self.node(*node)).is_some_and(|node| node.payload.kind().rule().is_some())
+                (self.node(*node)).is_some_and(|node| node.payload.node.kind().rule().is_some())
             })
             .collect();
         if rules.is_empty() {
@@ -206,8 +206,8 @@ impl Document {
                 id,
                 filter: ParticleFilter::default(),
             });
-            let label = node.payload.label(id);
-            cleared.push(match node.payload.particle_role() {
+            let label = node.payload.node.label(id);
+            cleared.push(match node.payload.derived.particle_role() {
                 ParticleRole::Rule { spawns: true, .. } => {
                     format!("'{label}' became a spawner: its filter was removed")
                 }
@@ -335,7 +335,7 @@ impl Document {
     /// Whether the UiNode `id` takes a filter: a rule spawning nothing, a
     /// pack, or a renderer, of a particle scene.
     pub fn takes_a_filter(&self, id: NodeId) -> bool {
-        (self.node(id)).is_some_and(|node| node.payload.particle_role().takes_a_filter())
+        (self.node(id)).is_some_and(|node| node.payload.derived.particle_role().takes_a_filter())
     }
 
     /// The particle scene `scene` as its system is told from; `None` for a
@@ -374,14 +374,8 @@ impl Document {
     pub fn label_of(&self, node: NodeId) -> String {
         self.node(node).map_or_else(
             || node.to_string(),
-            |held| held.payload.label(node).into_owned(),
+            |held| held.payload.node.label(node).into_owned(),
         )
-    }
-
-    /// What the UiNode or the placement `id` is called (`ProjectedNode::name`); `None` once it is
-    /// gone.
-    pub fn name_of(&self, id: NodeId) -> Option<String> {
-        Some(self.node(id)?.payload.name(self.entries()))
     }
 
     /// `turn_off` as the user is told of it.

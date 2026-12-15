@@ -32,7 +32,7 @@ impl Command for SplitPin {
         let is_split = ctx
             .document
             .node(self.node)
-            .is_some_and(|node| node.payload.split_pins().contains(&pin));
+            .is_some_and(|node| node.payload.node.split_pins().contains(&pin));
         if !is_split {
             ctx.apply(Edit::SetSplit {
                 id: self.node,
