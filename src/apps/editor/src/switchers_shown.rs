@@ -4,8 +4,8 @@
 //! them (`controllers.rs`).
 
 use crate::document::{Document, GridCell, NodeId, SceneId};
-use coollab_formats::LayerId;
-use runtime::Simulation;
+use coollab_formats::{GridColumnId, LayerId};
+use runtime::{AuthoredId, Simulation};
 use runtime::operations::prelude::ShownColumns;
 use std::collections::BTreeMap;
 
@@ -42,7 +42,7 @@ impl SwitchersShown {
         let Some(shown) = self.by_layer.get(&layer).and_then(|calls| calls.first()) else {
             return ShownClips::default();
         };
-        let clip_at = |index: Option<usize>| clip_at_column(document, scene, layer, index?);
+        let clip_at = |column: Option<AuthoredId>| clip_at_column(document, scene, layer, column?);
         ShownClips {
             current: clip_at(shown.current),
             outgoing: clip_at(shown.outgoing),
@@ -61,23 +61,24 @@ impl SwitchersShown {
             return false;
         };
         calls.iter().any(|shown| {
-            [shown.current, shown.outgoing].into_iter().any(|index| {
-                index.and_then(|index| clip_at_column(document, scene, cell.layer, index))
+            [shown.current, shown.outgoing].into_iter().any(|column| {
+                column.and_then(|column| clip_at_column(document, scene, cell.layer, column))
                     == Some(clip)
             })
         })
     }
 }
 
-/// The clip `layer` of the Switcher `scene` shows at the column of index `index`: of two in its
-/// cell, after a merge, the one of the smaller id, as the Switcher compiles it.
+/// The clip `layer` of the Switcher `scene` shows at the column `column`, as the runtime names
+/// it: of two in its cell, after a merge, the one of the smaller id, as the Switcher compiles it.
 fn clip_at_column(
     document: &Document,
     scene: SceneId,
     layer: LayerId,
-    index: usize,
+    column: AuthoredId,
 ) -> Option<NodeId> {
-    let switcher = document.switcher(scene)?;
-    let column = switcher.settings().columns.get(index)?.id;
-    switcher.clips_in(GridCell { layer, column }).next()
+    let column = GridColumnId::from_authored(column);
+    (document.switcher(scene)?)
+        .clips_in(GridCell { layer, column })
+        .next()
 }

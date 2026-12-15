@@ -370,10 +370,12 @@ fn switcher_in(graph: &mut HirGraph) -> HirSwitcher {
     switcher
 }
 
-/// Puts `scene` in the switcher's next column, resumed while hidden.
+/// Puts `scene` in a new column of the switcher, resumed while hidden.
 fn add_clip(switcher: &mut HirSwitcher, scene: Box<dyn ErasedHirNode>) {
-    let column = switcher.columns().len();
-    (switcher.add_clip(column, Key::of(&column), WhileHidden::Resume, scene)).unwrap();
+    let place = switcher.columns().len();
+    let column = AuthoredId::new(3, place as u64);
+    switcher.add_column(column).unwrap();
+    (switcher.add_clip(column, Key::of(&place), WhileHidden::Resume, scene)).unwrap();
 }
 
 /// A switcher with a transition, and the duration pin that came with it wired.

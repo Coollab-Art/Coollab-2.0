@@ -6,7 +6,7 @@ use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
     CallRate, Clip, OpAudioVolume, OpCall, OpConvert, OpDecodeImage, OpFlatColorImage, OpImageSize,
     OpLoadFile, OpMatchOption, OpSplitImageSize, OpStateRead, OpStateWrite, OpSwitcher,
-    StateDeclaration, StateId, WhileHidden,
+    StateDeclaration, StateId, SwitcherColumn, WhileHidden,
 };
 use crate::operations::{EncodedField, OpUniformBuffer, Uniform};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
@@ -170,7 +170,12 @@ fn switcher_op(
     OpSwitcher {
         call_site: None,
         selection: InputPin::new(selection),
-        columns: (0..scenes.len()).map(Some).collect(),
+        columns: (0..scenes.len())
+            .map(|clip| SwitcherColumn {
+                id: column_id(clip),
+                clip: Some(clip),
+            })
+            .collect(),
         clips: (scenes.into_iter().enumerate())
             .map(|(clip, scene)| Clip {
                 key: Key::of(&clip),
@@ -183,6 +188,11 @@ fn switcher_op(
         clock,
         roles,
     }
+}
+
+/// The id of the column `switcher_op` puts its clip `clip` in.
+fn column_id(clip: usize) -> AuthoredId {
+    AuthoredId::new(3, clip as u64)
 }
 
 fn color_at_render_size(color: Value) -> DataFunctionCode {

@@ -8,7 +8,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
-use runtime::{Key, UiNodePath};
+use runtime::{AuthoredId, Key, UiNodePath};
 use slots::EditingSpec;
 use slots::prelude::{ColorValue, NumberValue, Value};
 use slots::{AcceptedEncodings, AlphaEncoding, ClockRole, ColorAccepts, InheritedRole, Role};
@@ -25,16 +25,15 @@ pub struct HirSwitcher {
     /// The layer placing it, what its state and its clips' are kept under across recompiles
     /// (`OpSwitcher::call_site`).
     pub call_site: Option<UiNodePath>,
-    /// The column whose clip to show: a negative one shows nothing, one naming an empty cell
-    /// keeps what it shows.
+    /// The place among its columns of the column whose clip to show: a negative one shows
+    /// nothing, one naming an empty cell keeps what it shows.
     pub selection: InputPin<DtyInteger>,
     /// In seconds. Exists only while a transition does - see `set_transition`.
     #[hir_node(no_setter)]
     transition_duration: Option<InputPin<DtyNumber>>,
     #[hir_node(callees)]
     clips: Vec<SwitcherClip>,
-    /// Each column's clip, by its index in `clips`.
-    columns: Vec<Option<usize>>,
+    columns: Vec<SwitcherColumn>,
     #[hir_node(callees)]
     transition: Option<Callee>,
     /// What it shows while it shows no clip: a transparent image of the render size.
@@ -101,30 +100,42 @@ impl HirSwitcher {
         Self::default()
     }
 
-    /// Puts a clip in the cell `column`, a generator: no parameters and one image of a colour
-    /// ValueType out, read as a `Color`, its call kept under `key`. A column holds one clip at
-    /// most, and no two clips share a key.
+    /// Adds an empty column after the others, `id` what its being shown is kept under across
+    /// recompiles (`SwitcherColumn::id`). No two columns share an id.
+    pub fn add_column(&mut self, id: AuthoredId) -> Result<()> {
+        if self.columns.iter().any(|column| column.id == id) {
+            return Err(internal_error!("two columns of a switcher share the id {id}"));
+        }
+        self.columns.push(SwitcherColumn { id, clip: None });
+        Ok(())
+    }
+
+    /// Puts a clip in the cell of the column `column`, a generator: no parameters and one image
+    /// of a colour ValueType out, read as a `Color`, its call kept under `key`. A column holds
+    /// one clip at most, and no two clips share a key.
     pub fn add_clip(
         &mut self,
-        column: usize,
+        column: AuthoredId,
         key: Key,
         while_hidden: WhileHidden,
         scene: Box<dyn ErasedHirNode>,
     ) -> Result<()> {
-        if self.columns.get(column).copied().flatten().is_some() {
-            return Err(internal_error!(
-                "a switcher's column {column} already holds a clip"
-            ));
-        }
         if self.clips.iter().any(|clip| clip.key == key) {
             return Err(internal_error!(
                 "two clips of a switcher share the key {key:?}"
             ));
         }
-        if self.columns.len() <= column {
-            self.columns.resize(column + 1, None);
+        let clip = self.clips.len();
+        let column = (self.columns.iter_mut())
+            .find(|known| known.id == column)
+            .with_internal_context(|| format!("a switcher has no column {column}"))?;
+        if column.clip.is_some() {
+            return Err(internal_error!(
+                "a switcher's column {} already holds a clip",
+                column.id
+            ));
         }
-        self.columns[column] = Some(self.clips.len());
+        column.clip = Some(clip);
         self.clips.push(SwitcherClip {
             key,
             scene: Callee::body(
@@ -196,8 +207,8 @@ impl HirSwitcher {
         &self.clips
     }
 
-    /// Each column's clip, by its index in `clips`; `None` for an empty cell.
-    pub fn columns(&self) -> &[Option<usize>] {
+    /// Its columns, in the order its selection counts them.
+    pub fn columns(&self) -> &[SwitcherColumn] {
         &self.columns
     }
 
@@ -346,13 +357,14 @@ mod tests {
             DataType::IMAGE_SIZE,
         );
         let mut switcher = HirSwitcher::new();
+        switcher.add_column(column(0)).unwrap();
         switcher
             .input_pin("render_size")
             .unwrap()
             .connect(render_size)
             .unwrap();
         (switcher.add_clip(
-            0,
+            column(0),
             Key::of(&0),
             WhileHidden::Resume,
             Box::new(flat_color_initial(ColorValue::TRANSPARENT)),
@@ -366,20 +378,46 @@ mod tests {
         );
     }
 
+    /// The id of the column `counter`.
+    fn column(counter: u64) -> AuthoredId {
+        AuthoredId::new(3, counter)
+    }
+
+    /// A switcher of the columns 0 and 1.
+    fn two_columns() -> HirSwitcher {
+        let mut switcher = HirSwitcher::new();
+        for counter in 0..2 {
+            switcher.add_column(column(counter)).unwrap();
+        }
+        switcher
+    }
+
+    fn clip() -> Box<dyn ErasedHirNode> {
+        Box::new(flat_color_initial(ColorValue::TRANSPARENT))
+    }
+
     #[test]
     fn a_column_holds_one_clip_at_most() {
-        let clip = || Box::new(flat_color_initial(ColorValue::TRANSPARENT));
-        let mut switcher = HirSwitcher::new();
-        (switcher.add_clip(2, Key::of(&2), WhileHidden::Resume, clip())).unwrap();
-        assert_eq!(switcher.columns(), [None, None, Some(0)]);
-        assert!((switcher.add_clip(2, Key::of(&3), WhileHidden::Resume, clip())).is_err());
+        let mut switcher = two_columns();
+        (switcher.add_clip(column(1), Key::of(&2), WhileHidden::Resume, clip())).unwrap();
+        assert!((switcher.add_clip(column(1), Key::of(&3), WhileHidden::Resume, clip())).is_err());
     }
 
     #[test]
     fn no_two_clips_share_a_key() {
-        let clip = || Box::new(flat_color_initial(ColorValue::TRANSPARENT));
-        let mut switcher = HirSwitcher::new();
-        (switcher.add_clip(0, Key::of(&0), WhileHidden::Resume, clip())).unwrap();
-        assert!((switcher.add_clip(1, Key::of(&0), WhileHidden::Resume, clip())).is_err());
+        let mut switcher = two_columns();
+        (switcher.add_clip(column(0), Key::of(&0), WhileHidden::Resume, clip())).unwrap();
+        assert!((switcher.add_clip(column(1), Key::of(&0), WhileHidden::Resume, clip())).is_err());
+    }
+
+    #[test]
+    fn a_clip_goes_in_a_column_it_has() {
+        let mut switcher = two_columns();
+        assert!((switcher.add_clip(column(2), Key::of(&0), WhileHidden::Resume, clip())).is_err());
+    }
+
+    #[test]
+    fn no_two_columns_share_an_id() {
+        assert!(two_columns().add_column(column(1)).is_err());
     }
 }

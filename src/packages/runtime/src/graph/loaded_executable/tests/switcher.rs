@@ -41,7 +41,7 @@ fn switching_clips(
     reads_time: bool,
     while_hidden: WhileHidden,
 ) -> Arc<Executable> {
-    switching_clips_arranged(clip, reads_time, while_hidden, |_| {})
+    switching_clips_arranged(clip, reads_time, while_hidden, |_, _, _| {})
 }
 
 /// As [`switching_clips`], its switcher then changed by `arrange`.
@@ -49,7 +49,7 @@ fn switching_clips_arranged(
     clip: impl FnOnce(&mut ExecutableBuilder) -> DataFunctionCode,
     reads_time: bool,
     while_hidden: WhileHidden,
-    arrange: impl FnOnce(&mut OpSwitcher),
+    arrange: impl FnOnce(&mut OpSwitcher, &mut ExecutableBuilder, &mut Pool),
 ) -> Arc<Executable> {
     let mut functions = ExecutableBuilder::new();
     let clip = clip(&mut functions);
@@ -68,7 +68,7 @@ fn switching_clips_arranged(
         clip.while_hidden = while_hidden;
     }
     switcher.call_site = Some(UiNodePath::of_ui_node(AuthoredId::new(0, 9)));
-    arrange(&mut switcher);
+    arrange(&mut switcher, &mut functions, &mut pool);
     switcher.clock = crate::operations::ReceivedClock {
         current_time: InputPin::new(Operand::Parameter(0)),
         frame_delta: InputPin::new(Operand::Parameter(1)),
@@ -171,9 +171,11 @@ fn a_clips_clock_follows_it_when_another_moves_ahead_of_it() {
         |_| time_of_its_clock(),
         true,
         WhileHidden::Resume,
-        |switcher| {
+        |switcher, _, _| {
             switcher.clips.reverse();
-            switcher.columns = vec![Some(1), Some(0)];
+            for (column, clip) in switcher.columns.iter_mut().zip([1, 0]) {
+                column.clip = Some(clip);
+            }
         },
     );
     let mut simulation = runtime.instantiate(reordered).unwrap();
@@ -224,9 +226,71 @@ fn what_a_placed_switcher_shows_is_published() {
         [(
             UiNodePath::of_ui_node(AuthoredId::new(0, 9)),
             ShownColumns {
-                current: Some(1),
+                current: Some(column_id(1)),
                 outgoing: None
             }
         )]
     );
+}
+
+/// As [`switching_clips`], clips giving their time, crossfading for a second through a
+/// transition giving the incoming clip's, its switcher then changed by `arrange`.
+fn crossfading_clips(arrange: impl FnOnce(&mut OpSwitcher)) -> Arc<Executable> {
+    switching_clips_arranged(
+        |_| time_of_its_clock(),
+        true,
+        WhileHidden::Resume,
+        |switcher, functions, pool| {
+            let image = Parameter {
+                data_type: DataType::NUMBER,
+                role: None,
+                role_part: 0,
+                name: None,
+            };
+            let transition = DataFunctionCode {
+                parameters: (0..3).map(|index| (index, image.clone())).collect(),
+                outputs: vec![DataFunctionOutput::untyped(Operand::Parameter(1))],
+                ..DataFunctionCode::default()
+            };
+            switcher.transition = Some(crate::operations::Transition {
+                function: functions.add(transition).unwrap(),
+                duration: InputPin::new(constant(pool, Value::Number(NumberValue(1.0)))),
+            });
+            // The transition's body sits after the clips'.
+            switcher.roles.per_body.insert(2, Vec::new());
+            arrange(switcher);
+        },
+    )
+}
+
+/// What the one switcher of `simulation` shows.
+fn shown_by(simulation: &Simulation) -> ShownColumns {
+    let [(_, _, shown)] = simulation.switchers_shown().try_into().unwrap();
+    shown
+}
+
+/// The column 1 shown, then a recompile moving it first or removing the column 0 before it: what
+/// the switcher shows follows the column, with no crossfade, both carried over and stepped on,
+/// its selection now naming the column at its new place.
+#[test]
+fn moving_or_removing_a_column_keeps_its_clip_shown_with_no_crossfade() {
+    let moved_first = |switcher: &mut OpSwitcher| switcher.columns.reverse();
+    let removed_before = |switcher: &mut OpSwitcher| {
+        switcher.columns.remove(0);
+    };
+    for arrange in [moved_first, removed_before] {
+        let mut runtime = Runtime::new_headless().unwrap();
+        let mut previous = runtime.instantiate(crossfading_clips(|_| {})).unwrap();
+        let clock_at = |frame| Clock::of_fixed_step(0, frame, Duration::from_millis(500), 2.0);
+        shown_at(&mut runtime, &mut previous, clock_at(0), 1);
+        let mut simulation = runtime.instantiate(crossfading_clips(arrange)).unwrap();
+        simulation.take_state_from(previous).unwrap();
+        let column_1 = ShownColumns {
+            current: Some(column_id(1)),
+            outgoing: None,
+        };
+        assert_eq!(shown_by(&simulation), column_1);
+        shown_at(&mut runtime, &mut simulation, clock_at(1), 0);
+        assert_eq!(shown_by(&simulation), column_1);
+    }
 }

@@ -427,18 +427,22 @@ impl SwitcherScene {
         switcher
             .selection
             .connect(selected_column(graph, columns, selection)?);
+        for column in columns {
+            switcher.add_column(column.id.as_authored())?;
+        }
         for clip in self.switcher.clips_of(layer.id) {
             // A clip of a column removed meanwhile, which a merge of two sessions can leave,
             // shows nowhere, as one of a layer removed does.
-            let Some(column) = self.switcher.settings.column_index(clip.cell.1) else {
+            let column = clip.cell.1;
+            if self.switcher.settings.column_index(column).is_none() {
                 continue;
-            };
+            }
             let (body, clip_warnings) = self.clip_body(&clip.placement)?;
             warnings.extend(clip_warnings);
             let while_hidden = (clip.while_hidden).unwrap_or(self.switcher.settings.while_hidden);
             // Keyed by its placement, its state follows it from cell to cell.
             let key = Key::of(&clip.placement.id);
-            switcher.add_clip(column, key, while_hidden, Box::new(body))?;
+            switcher.add_clip(column.as_authored(), key, while_hidden, Box::new(body))?;
         }
         if let Some(transition) = layer.nested.get(&transition_input()) {
             let (body, transition_warnings) = self.transition_body(transition)?;

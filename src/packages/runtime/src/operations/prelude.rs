@@ -36,7 +36,7 @@ pub use crate::operations::interpolation_filter::*;
 pub use crate::operations::op_call::OpCall;
 pub use crate::operations::op_match_option::OpMatchOption;
 pub use crate::operations::op_switcher::{
-    Clip, OpSwitcher, ReceivedClock, ShownColumns, Transition, WhileHidden,
+    Clip, OpSwitcher, ReceivedClock, ShownColumns, SwitcherColumn, Transition, WhileHidden,
 };
 pub use crate::operations::op_video_player::{DtyVideoEnding, OpVideoPlayer, VideoEnding};
 pub use crate::operations::operation::*;

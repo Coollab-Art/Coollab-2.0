@@ -1,5 +1,6 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
+use crate::AuthoredId;
 use crate::Clock;
 use crate::UiNodePath;
 use crate::graph::PullKind;
@@ -18,11 +19,12 @@ pub struct OpSwitcher {
     /// call's site is not.
     #[not_keyed]
     pub call_site: Option<UiNodePath>,
-    /// The column whose clip to show: a negative one shows nothing, fading the shown clip out;
-    /// one naming an empty cell, or past the last column, keeps what it shows.
+    /// The place among `columns` of the column whose clip to show: a negative one shows
+    /// nothing, fading the shown clip out; one naming an empty cell, or past the last column,
+    /// keeps what it shows.
     pub selection: InputPin<DtyInteger>,
-    /// Each column's clip, by its index in `clips`; `None` for an empty cell.
-    pub columns: Vec<Option<usize>>,
+    /// Its columns, in the order `selection` counts them.
+    pub columns: Vec<SwitcherColumn>,
     #[input_pins]
     pub clips: Vec<Clip>,
     /// `None` cuts.
@@ -51,6 +53,16 @@ pub struct Clip {
     #[callee]
     pub scene: DataFunctionId,
     pub while_hidden: WhileHidden,
+}
+
+/// A column of a switcher.
+#[derive(Debug, Clone, Hash)]
+pub struct SwitcherColumn {
+    /// What the column it shows is kept and published by (`SwitcherState`, `ShownColumns`):
+    /// moving or removing another column, which recompiles it, leaves it showing this one.
+    pub id: AuthoredId,
+    /// Its clip, by its index in `clips`; `None` for an empty cell.
+    pub clip: Option<usize>,
 }
 
 /// A crossfade and how long one lasts, which only mean something together.
@@ -116,17 +128,18 @@ impl WhileHidden {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Crossfade {
     /// The column fading out; `None` fading in from nothing.
-    from: Option<usize>,
+    from: Option<AuthoredId>,
     elapsed: Duration,
 }
 
 /// What a switcher keeps between frames, under its call path and its site
 /// (`SimulationState::switchers`): the column it shows, and the crossfade under way. By column
-/// rather than by clip, so a recompile adding a clip keeps showing the same cell.
+/// rather than by clip, so a recompile adding a clip keeps showing the same cell, and by the
+/// column's id rather than its place, so one moving or removing another column keeps it too.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SwitcherState {
     /// `None` showing nothing.
-    shown: Option<usize>,
+    shown: Option<AuthoredId>,
     crossfade: Option<Crossfade>,
     /// The generation whose step advanced it: a step resumed after a pending job is the same
     /// step, and must not advance it twice.
@@ -134,19 +147,22 @@ pub(crate) struct SwitcherState {
 }
 
 impl SwitcherState {
-    /// What a recompiled switcher at the same place keeps: what it shows, and the crossfade.
-    /// Destructured, so a new field says whether it is carried over.
-    pub(crate) fn carried_over(self, column_count: usize) -> Self {
+    /// What a recompiled switcher at the same place, of `columns`, keeps: what it shows, and
+    /// the crossfade, where their columns still are. Destructured, so a new field says whether
+    /// it is carried over.
+    pub(crate) fn carried_over(self, columns: &[SwitcherColumn]) -> Self {
         let Self {
             shown,
             crossfade,
             advanced_in: _,
         } = self;
-        let in_range = |column: Option<usize>| column.filter(|column| *column < column_count);
+        let kept = |column: Option<AuthoredId>| {
+            column.filter(|column| columns.iter().any(|known| known.id == *column))
+        };
         Self {
-            shown: in_range(shown),
+            shown: kept(shown),
             crossfade: crossfade.map(|crossfade| Crossfade {
-                from: in_range(crossfade.from),
+                from: kept(crossfade.from),
                 ..crossfade
             }),
             advanced_in: None,
@@ -162,13 +178,14 @@ impl SwitcherState {
     }
 }
 
-/// What a switcher shows (`Simulation::switchers_shown`).
+/// What a switcher shows (`Simulation::switchers_shown`), by its columns' ids
+/// (`SwitcherColumn::id`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ShownColumns {
     /// The column it shows; `None` showing nothing.
-    pub current: Option<usize>,
+    pub current: Option<AuthoredId>,
     /// The column fading out while a crossfade runs.
-    pub outgoing: Option<usize>,
+    pub outgoing: Option<AuthoredId>,
 }
 
 /// The clock of one clip, kept with its call (`CallSteps`): where its time is, and whether its
@@ -327,12 +344,19 @@ impl OpSwitcher {
 
     /// The column `requested` makes it show, from `shown`: an empty cell, or a column past the
     /// last, keeps it.
-    fn column_to_show(&self, requested: Requested, shown: Option<usize>) -> Option<usize> {
+    fn column_to_show(
+        &self,
+        requested: Requested,
+        shown: Option<AuthoredId>,
+    ) -> Option<AuthoredId> {
         match requested {
             Requested::Nothing => None,
             Requested::Column(column) => match self.columns.get(column) {
-                Some(Some(_)) => Some(column),
-                Some(None) | None => shown,
+                Some(SwitcherColumn {
+                    id,
+                    clip: Some(_),
+                }) => Some(*id),
+                Some(SwitcherColumn { clip: None, .. }) | None => shown,
             },
         }
     }
@@ -340,7 +364,10 @@ impl OpSwitcher {
     /// The clip `state` shows, and the one fading out while a crossfade runs, by their indices
     /// in `clips`.
     fn shown_clips(&self, state: &SwitcherState) -> (Option<usize>, Option<usize>) {
-        let clip_of = |column: Option<usize>| self.columns.get(column?).copied().flatten();
+        let clip_of = |column: Option<AuthoredId>| {
+            let column = column?;
+            (self.columns.iter()).find(|known| known.id == column)?.clip
+        };
         let ShownColumns { current, outgoing } = state.shown();
         (clip_of(current), clip_of(outgoing))
     }
@@ -582,6 +609,11 @@ mod tests {
         InputPin::new(Operand::Parameter(0))
     }
 
+    /// The id of the column at `place`.
+    fn column(place: u64) -> AuthoredId {
+        AuthoredId::new(3, place)
+    }
+
     /// Two clips in columns 0 and 2, column 1 empty, and a transition: which functions they
     /// are does not matter.
     fn switcher(while_hidden: WhileHidden) -> OpSwitcher {
@@ -591,7 +623,14 @@ mod tests {
         OpSwitcher {
             call_site: None,
             selection: pin(),
-            columns: vec![Some(0), None, Some(1)],
+            columns: [Some(0), None, Some(1)]
+                .into_iter()
+                .zip(0..)
+                .map(|(clip, place)| SwitcherColumn {
+                    id: column(place),
+                    clip,
+                })
+                .collect(),
             clips: (0..2)
                 .map(|clip| Clip {
                     key: Key::of(&clip),
@@ -628,13 +667,17 @@ mod tests {
             .collect()
     }
 
-    fn shown(current: Option<usize>, outgoing: Option<usize>) -> ShownColumns {
-        ShownColumns { current, outgoing }
+    /// What a switcher shows, by its columns' places.
+    fn shown(current: Option<u64>, outgoing: Option<u64>) -> ShownColumns {
+        ShownColumns {
+            current: current.map(column),
+            outgoing: outgoing.map(column),
+        }
     }
 
     fn showing_column_0() -> SwitcherState {
         SwitcherState {
-            shown: Some(0),
+            shown: Some(column(0)),
             ..SwitcherState::default()
         }
     }

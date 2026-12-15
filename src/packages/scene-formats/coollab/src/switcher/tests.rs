@@ -232,6 +232,11 @@ fn compiled(switcher: Switcher) -> Result<Executable> {
     Ok(Arc::unwrap_or_clone(compiled?.executable))
 }
 
+/// Each column's clip in `switcher`, by its index in its clips.
+fn clips_by_column(switcher: &OpSwitcher) -> Vec<Option<usize>> {
+    switcher.columns.iter().map(|column| column.clip).collect()
+}
+
 /// Every switcher `executable` holds, in the order its functions run them.
 fn switchers(executable: &Executable) -> Vec<OpSwitcher> {
     (executable.functions())
@@ -251,19 +256,22 @@ fn a_layers_clips_sit_in_their_columns_an_empty_cell_between() {
     ))
     .unwrap();
     let [switcher] = switchers(&executable).try_into().unwrap();
-    assert_eq!(switcher.columns, [Some(0), None, Some(1)]);
+    assert_eq!(clips_by_column(&switcher), [Some(0), None, Some(1)]);
     assert!(switcher.transition.is_none());
 }
 
 /// A clip sits at its column's place among the columns, wherever that is: a column moved or
-/// inserted before it takes its clip along.
+/// inserted before it takes its clip along. Each column is named by its id, which what a layer
+/// shows is kept under.
 #[test]
 fn a_clip_follows_its_column() {
     let mut reordered = switcher(vec![layer(1, 0.0, false)], vec![clip(1, 0, 1, RED)]);
     reordered.settings.columns = vec![column(2), column(0), column(1)];
     let executable = compiled(reordered).unwrap();
     let [switcher] = switchers(&executable).try_into().unwrap();
-    assert_eq!(switcher.columns, [None, Some(0)]);
+    assert_eq!(clips_by_column(&switcher), [None, Some(0), None]);
+    let ids: Vec<_> = switcher.columns.iter().map(|column| column.id).collect();
+    assert_eq!(ids, [2, 0, 1].map(|counter| column(counter).id.as_authored()));
 }
 
 /// A clip of a column a teammate removed meanwhile shows nowhere.
@@ -275,7 +283,7 @@ fn a_clip_of_a_removed_column_shows_nowhere() {
     ))
     .unwrap();
     let [switcher] = switchers(&executable).try_into().unwrap();
-    assert_eq!(switcher.columns, [None, Some(0)]);
+    assert_eq!(clips_by_column(&switcher), [None, Some(0), None]);
 }
 
 /// A clip's call is kept under its placement, wherever it sits.
@@ -413,7 +421,7 @@ fn shown_column(switcher: Switcher, selected: &EnumOption) -> (i64, Option<usize
     let place = (selection.position_of(&EnumValue::from_option(selected))).unwrap();
     let clip = usize::try_from(place)
         .ok()
-        .and_then(|place| op.columns.get(place).copied().flatten());
+        .and_then(|place| op.columns.get(place)?.clip);
     (place, clip)
 }
 
