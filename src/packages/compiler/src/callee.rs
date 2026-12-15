@@ -13,6 +13,7 @@ use crate::compile::{
 };
 use crate::hir_graph::ErasedHirNode;
 use crate::ir::{IrGraph, ReturnedFunction};
+use crate::pin::PinType;
 use crate::{BakeDecisions, CompileDebugOptions};
 use derivative::Derivative;
 use runtime::operations::Executable;
@@ -152,7 +153,9 @@ impl Unit {
 struct Body {
     signature: BodySignature,
     /// The roles of its parameters after the positional ones its container
-    /// passes: the container forwards them from its own pins of those roles.
+    /// passes, as declared before it compiles: the container forwards them from its own pins of
+    /// those roles, and the roles its compile adds from pins it adds then
+    /// (`pass_roles_callees_read`).
     roles: Vec<InheritedRole>,
 }
 
@@ -224,10 +227,6 @@ impl Callee {
         node: Box<dyn ErasedHirNode>,
         signature: BodySignature,
     ) -> Self {
-        // TODO(Compiler) a role its compile adds (the render size of a bake `insert_bakes` places)
-        // reaches no pin of its container: only the roles its pins play before it compiles do. A
-        // call works around it for its callee by passing the roles it compiled to read
-        // (`pass_roles_callees_read`).
         let roles = node
             .input_pins()
             .iter()
@@ -322,9 +321,15 @@ impl Callee {
         }
     }
 
-    /// The roles of a body's parameters after its positional ones, in order.
+    /// The roles of a body's parameters after its positional ones, in order, as it declares them
+    /// before it compiles: its compile may add more (`pass_roles_callees_read`).
     pub fn body_roles(&self) -> &[InheritedRole] {
         self.0.body.as_ref().map_or(&[], |body| &body.roles)
+    }
+
+    /// The types of a body's positional parameters.
+    pub(crate) fn body_parameters(&self) -> &[PinType] {
+        (self.0.body.as_ref()).map_or(&[], |body| &body.signature.parameters)
     }
 
     /// Starts building it, as a child of `task`, unless it already is or was: the future only

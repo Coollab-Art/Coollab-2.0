@@ -20,8 +20,11 @@ mod tests;
 use super::*;
 use crate::Callee;
 use crate::pin::{self, PinKind, TypedAtConstruction};
+use crate::role_input;
 use runtime::UiNodePath;
-use slots::{Role, SlotType, leaf_ranges};
+use runtime::operations::prelude::Parameter;
+use slots::{InheritedRole, Role, SlotType, add_inherited_role, leaf_ranges};
+use std::collections::BTreeMap;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
 use runtime::operations::input_pin::{InputPin, UntypedInputPin};
@@ -63,26 +66,124 @@ pub async fn codegen(mut root: IrGraph, task: &TaskContext) -> Result<(Executabl
     Ok((builder.finish(entry)?, warnings))
 }
 
-/// Passes each call the inherited roles its compiled callee reads beyond its arguments, from this
-/// unit's own parameter of that role (declared if missing), so this unit's caller in turn passes
-/// it.
+/// Passes each call its callee, and each container its bodies, the inherited roles they compiled
+/// to read beyond what it passes - those their compile adds, the render size of a bake
+/// `insert_bakes` places -, from this unit's own parameter of that role (declared if missing), so
+/// this unit's caller in turn passes it.
 fn pass_roles_callees_read(graph: &mut IrGraph) -> Result<()> {
     for index in 0..graph.nodes.len() {
-        let Some(IrNode::Call(call)) = graph.nodes.get(index) else {
+        let Some(node) = graph.nodes.get(index) else {
             continue;
         };
-        let roles = call
-            .unpassed_roles_read()
-            .map_err(|error| call.at_node(error))?;
-        for role in roles {
+        for role in unpassed_roles_read(node)? {
             let producer = graph.role_parameter(role.clone());
-            let Some(IrNode::Call(call)) = graph.nodes.get_mut(index) else {
-                return Err(internal_error!("the IrNode {index} is no longer a call"));
-            };
-            call.pass_role(&role, producer)?;
+            let node = (graph.nodes.get_mut(index))
+                .with_internal_context(|| format!("the IrNode {index} is gone"))?;
+            pass_role(node, &role, producer)?;
         }
     }
     Ok(())
+}
+
+/// The inherited roles what `node` calls - a call's callee, a container's bodies -, compiled,
+/// reads beyond what `node` passes it.
+fn unpassed_roles_read(node: &IrNode) -> Result<Vec<InheritedRole>> {
+    match node {
+        IrNode::Call(call) => (call.unpassed_roles_read()).map_err(|error| call.at_node(error)),
+        IrNode::ForEachRow(for_each_row) => (for_each_row.call.unpassed_roles_read())
+            .map_err(|error| for_each_row.call.at_node(error)),
+        IrNode::Switcher(switcher) => {
+            unforwarded_roles_read(switcher.role_inputs(), &switcher.bodies())
+        }
+        IrNode::MatchOption(match_option) => unforwarded_roles_read(
+            &match_option.role_inputs,
+            &[match_option.some(), match_option.none()],
+        ),
+        IrNode::StateRead(read) => unforwarded_roles_read(&read.role_inputs, &[&read.state.seed]),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// Makes `node` pass `role`, which `producer` gives, to what it calls: one of the roles
+/// [`unpassed_roles_read`] found.
+fn pass_role(
+    node: &mut IrNode,
+    role: &InheritedRole,
+    producer: pin::OutputPin<TypedAtConstruction>,
+) -> Result<()> {
+    let role_inputs = match node {
+        IrNode::Call(call) => return call.pass_role(role, producer),
+        IrNode::ForEachRow(for_each_row) => return for_each_row.pass_role(role, producer),
+        IrNode::Switcher(switcher) => switcher.role_inputs_mut(),
+        IrNode::MatchOption(match_option) => &mut match_option.role_inputs,
+        IrNode::StateRead(read) => &mut read.role_inputs,
+        node => {
+            return Err(internal_error!(
+                "{} calls nothing it could pass the {role} role",
+                node.display_name()
+            ));
+        }
+    };
+    let mut input = role_input(role);
+    input.connect(producer)?;
+    role_inputs.push(input);
+    Ok(())
+}
+
+/// The inherited roles `bodies`, compiled, read that none of their container's `role_inputs`
+/// plays, each once, as its readers merge it (`InheritedRole::merged_with`).
+fn unforwarded_roles_read(
+    role_inputs: &[pin::InputPin<TypedAtConstruction>],
+    bodies: &[&Callee],
+) -> Result<Vec<InheritedRole>> {
+    let mut roles = Vec::new();
+    for body in bodies {
+        for role in body_roles_read(body)? {
+            if !role_inputs.iter().any(|input| input.plays(&role)) {
+                add_inherited_role(&mut roles, role);
+            }
+        }
+    }
+    Ok(roles)
+}
+
+/// The roles the gated body `callee`, compiled, reads past its positional parameters, in order:
+/// those it declares before it compiles (`Callee::body_roles`), then those its compile adds.
+fn body_roles_read(callee: &Callee) -> Result<Vec<InheritedRole>> {
+    let declared = callee.body_roles();
+    let mut passed = 0;
+    for parameter in callee.body_parameters() {
+        passed += leaf_data_types(parameter.data()?).len();
+    }
+    for role in declared {
+        passed += leaf_data_types(&DataType::Slot(role.slot_type())).len();
+    }
+    let entry = callee.compiled()?.executable.entry_function();
+    let added = roles_read_past(&entry.code.parameters, passed, || {
+        format!("the container of {}", callee.name())
+    })?;
+    Ok([declared.to_vec(), added].concat())
+}
+
+/// The inherited roles `parameters` play from the index `passed` on, in order: a role whose value
+/// is a Bundle is its first part's parameter alone, passing it passing them all. A parameter there
+/// playing no role is our bug, which `caller` names the caller of.
+pub(super) fn roles_read_past(
+    parameters: &BTreeMap<usize, Parameter>,
+    passed: usize,
+    caller: impl Fn() -> String,
+) -> Result<Vec<InheritedRole>> {
+    (parameters.range(passed..))
+        .filter(|(_, parameter)| parameter.role_part == 0)
+        .map(|(index, parameter)| {
+            parameter.inherited_role().cloned().with_internal_context(|| {
+                format!(
+                    "{} passes {passed} arguments, but what it calls reads its parameter {index}, which plays no inherited role",
+                    caller()
+                )
+            })
+        })
+        .collect()
 }
 
 /// The function of one unit of an executable being built, not added yet, and
@@ -668,7 +769,7 @@ impl Codegen<'_> {
     /// (in the order of its op's bodies, `CallIndex::body`) which of them
     /// fill its role parameters. A role a body reads that the container has
     /// no pin of is our bug: the container builds its pins from its bodies'
-    /// (`forwarded_role_inputs`).
+    /// (`forwarded_role_inputs`), and adds those their compile adds (`pass_roles_callees_read`).
     fn forwarded_roles(
         &mut self,
         role_inputs: &[pin::InputPin<TypedAtConstruction>],
@@ -677,8 +778,7 @@ impl Codegen<'_> {
         let per_body = bodies
             .iter()
             .map(|callee| {
-                callee
-                    .body_roles()
+                body_roles_read(callee)?
                     .iter()
                     .map(|role| {
                         role_inputs

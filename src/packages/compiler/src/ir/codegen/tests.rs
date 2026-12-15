@@ -434,6 +434,54 @@ fn a_scene_reading_the_render_size_makes_its_caller_declare_it() {
     );
 }
 
+/// A clip baking a function at the render size reads a role only its compile adds
+/// (`insert_bakes`), which no pin of its switcher plays before it compiles: the switcher passes it
+/// the root's all the same, as a call passes its callee one.
+#[test]
+fn a_clip_whose_compile_reads_the_render_size_is_passed_it() {
+    let clip = {
+        let mut clip = HirGraph::new();
+        let red = clip.add_node(crate::test_utils::image_function(
+            "fn main(position: vec2f) -> vec4f { return vec4f(1.0, 0.0, 0.0, 1.0); }",
+            slots::Encoding::linear_color(AlphaEncoding::Premultiplied),
+        ));
+        let mut baked = HirStored::at_render_size(DataType::COLOR_IMAGE).unwrap();
+        baked.image.connect(red).unwrap();
+        let baked = clip.add_node(baked);
+        clip.set_output(baked);
+        clip
+    };
+    let mut graph = HirGraph::new();
+    let mut switcher = switcher_in(&mut graph);
+    add_clip(&mut switcher, Box::new(clip));
+    let switcher = graph.add_node(switcher);
+    graph.set_output(switcher);
+
+    let executable = compile_blocking(Box::new(graph)).unwrap();
+    let entry = executable.entry_function();
+    let render_size = (entry.code.parameters.iter())
+        .find(|(_, parameter)| {
+            matches!(
+                parameter.inherited_role(),
+                Some(InheritedRole::RenderSize { .. })
+            )
+        })
+        .map(|(index, _)| Operand::Parameter(*index))
+        .expect("the root takes the render size");
+    let switcher = (entry.code.operations.iter())
+        .find_map(|operation| match operation {
+            Operation::Switcher(switcher) => Some(switcher),
+            _ => None,
+        })
+        .expect("the switcher is an operation of the root");
+    let clip_reads = executable.function(switcher.clips[0].scene).unwrap();
+    assert_eq!(clip_reads.code.parameters.len(), 1);
+    let passed: Vec<Operand> = (switcher.roles.per_body[0].iter())
+        .map(|&input| switcher.roles.inputs[input].from)
+        .collect();
+    assert_eq!(passed, [render_size]);
+}
+
 /// An empty switcher's transparent image, what it shows while it shows no
 /// clip, is keyed by the render size, as every op reading it: read ambiently,
 /// a resize kept serving the old size. It reads it through its pin, which its

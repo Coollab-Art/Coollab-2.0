@@ -559,12 +559,7 @@ fn as_image_data(
     };
     // Of its own colour ValueType: a `Radiance` clip is converted as a `Color` reader reads it.
     let image_type = baked_data_type(&function, &DataType::RADIANCE_IMAGE)?;
-    // At the render size read here, not one `insert_bakes` reads: a body's role parameters are
-    // only those it declares before it compiles, so the switcher would pass it none.
-    // TODO(Compiler) a role a clip's own compile adds (a bake inside its scene) is still lost the
-    // same way (`Callee::body`).
-    let render_size = graph.render_size();
-    let mut baked = HirStored::sampled_at_size(image_type, render_size)?;
+    let mut baked = HirStored::at_render_size(image_type)?;
     baked.image.connect(producer)?;
     Ok(graph.add_node(baked).into_output_pin())
 }

@@ -327,10 +327,19 @@ impl HirCall {
         role: &InheritedRole,
         producer: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
-        let mut pin = role_input(role);
-        pin.connect(producer)?;
-        self.arguments.push(pin);
-        Ok(())
+        self.add_role_argument(role).connect(producer)
+    }
+
+    /// Its argument playing `role`, added after the others, unwired: what [`Self::pass_role`]
+    /// wires, and what a call made per row leaves unwired, wiring its own pin instead
+    /// (`HirForEachRow`).
+    pub(crate) fn add_role_argument(
+        &mut self,
+        role: &InheritedRole,
+    ) -> &mut InputPin<TypedAtConstruction> {
+        self.arguments.push(role_input(role));
+        let last = self.arguments.len() - 1;
+        &mut self.arguments[last]
     }
 
     /// The role each of its outputs plays, in order.

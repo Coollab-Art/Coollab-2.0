@@ -146,6 +146,11 @@ impl HirSwitcher {
         &self.role_inputs
     }
 
+    /// Its role pins, for codegen to add those its callees' compile reads.
+    pub(crate) fn role_inputs_mut(&mut self) -> &mut Vec<InputPin<TypedAtConstruction>> {
+        &mut self.role_inputs
+    }
+
     /// The pin of the clock role `role`, which it always has.
     pub(crate) fn clock_input(&self, role: ClockRole) -> Result<&InputPin<TypedAtConstruction>> {
         self.role_inputs

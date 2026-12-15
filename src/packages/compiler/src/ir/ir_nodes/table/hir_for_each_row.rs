@@ -1,8 +1,11 @@
 use crate::hir_graph::{DataOutputNode, GraphBuilder, HirNode, TypedHirNode};
 use crate::ir::{HirBundleMember, HirCall, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
+use crate::role_input;
 use runtime::operations::prelude::*;
-use slots::{Bundle, Held, Member, MemberPath, ProducedEncoding, RowSource, SlotId, Table};
+use slots::{
+    Bundle, Held, InheritedRole, Member, MemberPath, ProducedEncoding, RowSource, SlotId, Table,
+};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -126,6 +129,23 @@ impl HirForEachRow {
 
     pub(crate) fn arguments(&self) -> &[RowArgumentPin] {
         &self.arguments
+    }
+
+    /// Passes `role`, which `producer` gives, to every row's call after its other arguments: a
+    /// role its callee compiled to read, which its interface does not list.
+    pub(crate) fn pass_role(
+        &mut self,
+        role: &InheritedRole,
+        producer: OutputPin<TypedAtConstruction>,
+    ) -> Result<()> {
+        self.call.add_role_argument(role);
+        let mut pin = role_input(role);
+        pin.connect(producer)?;
+        self.arguments.push(RowArgumentPin {
+            pin,
+            row_source: None,
+        });
+        Ok(())
     }
 
     pub(crate) fn columns(&self) -> &[GatheredColumn] {

@@ -680,17 +680,9 @@ impl HirCall {
         let passed = (self.arguments().iter())
             .map(|pin| Ok(leaf_data_types(&pin.pin_type().into_data_type()?).len()))
             .sum::<Result<usize>>()?;
-        (entry.code.parameters.range(passed..))
-            .filter(|(_, parameter)| parameter.role_part == 0)
-            .map(|(index, parameter)| {
-                parameter.inherited_role().cloned().with_internal_context(|| {
-                    format!(
-                        "the call '{}' passes {passed} arguments, but its callee reads its parameter {index}, which plays no inherited role",
-                        self.label
-                    )
-                })
-            })
-            .collect()
+        roles_read_past(&entry.code.parameters, passed, || {
+            format!("the call '{}'", self.label)
+        })
     }
 
     /// Notes its call site, if a UiNode placed it: one site placing two calls

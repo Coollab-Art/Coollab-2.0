@@ -127,7 +127,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## Design friction, from step 7a of the functions plan (bakes worth their cost)
 
-- A callee's real signature is no longer its interface: a call passes every role its callee's compile reads past its arguments (`pass_roles_callees_read`, `HirCall::unpassed_roles_read`), added once the callee compiled, so the positional role parameters the interface predicts (`inherited_roles`, above) are a prefix of what the callee takes. Passing roles by role rather than by position would make the prediction unnecessary (`336-Bakes Worth Their Cost.md`).
+- A callee's real signature is no longer its interface: a call passes every role its callee's compile reads past its arguments (`pass_roles_callees_read`, `HirCall::unpassed_roles_read`), and a gated container every role its bodies' compile reads, added once the callee compiled, so the positional role parameters the interface predicts (`inherited_roles`, above) are a prefix of what the callee takes. Passing roles by role rather than by position would make the prediction unnecessary (`336-Bakes Worth Their Cost.md`).
 - A graph's image Output UiNode stores its image at the (scaled) render size whatever reads it: a reader composing the scene's output as a function would get it procedural from a function Output, but an image Output is always a bake, silently, with no switch of its own.
 
 ## Design friction, from step 6a of the slots plan (scene placements)
