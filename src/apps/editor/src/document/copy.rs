@@ -472,8 +472,7 @@ impl Document {
                     .with_internal_context(|| format!("updating node {id}, which is not there"))?
                     .payload
                     .kind()
-                    .to_stored()
-                    .unplaced();
+                    .to_stored();
                 Ok((id, kind))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -488,7 +487,7 @@ impl Document {
             edits,
         };
         for (_, kind) in &kinds {
-            for entry in kind.entries() {
+            if let Some(entry) = kind.placed_entry() {
                 self.split_toward(entry, &mut split)?;
             }
         }
@@ -496,10 +495,7 @@ impl Document {
         for (id, kind) in kinds {
             let renamed = kind.clone().with_scenes_renamed(|id| split.renamed(id));
             if renamed != kind {
-                edits.push(Edit::SetKind {
-                    id,
-                    kind: renamed.to_stored(),
-                });
+                edits.push(Edit::SetKind { id, kind: renamed });
             }
         }
         split.edits.extend(edits);

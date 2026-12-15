@@ -8,7 +8,7 @@ use crate::coollab_tests::{Project, image_output, shipped_brick, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, StoredKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::SlotType;
@@ -21,7 +21,7 @@ const CHECKERBOARD: SceneId = SceneId::from_raw(2);
 const RADIAL_GRADIENT: SceneId = SceneId::from_raw(3);
 
 pub fn test() -> Result<Project> {
-    let fade = ui_node("fade", StoredKind::Scene(PlacedScene::new(FADE)));
+    let fade = ui_node("fade", StoredKind::placing_scene(FADE));
     let image = ui_node(
         "image",
         StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),

@@ -11,8 +11,7 @@ pub use fitting::{FittingScene, implementations};
 use crate::command::commands::{Placing, SceneToRun};
 use crate::document::{Document, NodeId, Placements, SceneId};
 use coollab_formats::{
-    AuthoredSceneKind, EntryToPlace, PlacementTarget, StoredKind, UiNodeKind,
-    intrinsic_ui_node_entries,
+    AuthoredSceneKind, EntryToPlace, PlacementTarget, StoredKind, intrinsic_ui_node_entries,
 };
 use coollab_scenes::{EntryLocation, EntrySpot, SceneLibrary, intrinsic_ui_node_spot, pack_spot};
 use egui::Pos2;
@@ -32,8 +31,8 @@ pub struct PlaceableEntry<'a> {
     /// Its pins, when they load.
     pub interface: Option<Arc<Interface>>,
     /// The dimension its UiNode's placement binds its pins following the dimension to
-    /// (`EntryToPlace::placed_in_dimension`).
-    pub placed_in_dimension: Option<Dimension>,
+    /// (`EntryToPlace::rule_dimension`).
+    pub rule_dimension: Option<Dimension>,
     pub metadata: &'a EntryMetadata,
     /// Where the menus list it.
     pub spots: Cow<'a, [EntrySpot]>,
@@ -69,7 +68,7 @@ impl PlaceableEntry<'_> {
             .interface
             .as_deref()
             .with_context(|| format!("the pins of {} do not load", self.name))?;
-        fit(document, interface, self.placed_in_dimension, wire)
+        fit(document, interface, self.rule_dimension, wire)
     }
 }
 
@@ -345,9 +344,8 @@ pub fn entries<'a>(
                 interface: (placed.as_ref().ok()).and_then(|(to_place, target)| {
                     to_place.interface_in(*target).ok()?.ready().cloned()
                 }),
-                placed_in_dimension: (placed.as_ref().ok()).and_then(|(to_place, target)| {
-                    to_place.placed_in_dimension(*target).ok().flatten()
-                }),
+                rule_dimension: (placed.as_ref().ok())
+                    .and_then(|(to_place, target)| to_place.rule_dimension(*target).ok().flatten()),
                 metadata: entry.metadata(),
                 spots: Cow::Borrowed(entry.spots()),
                 placeable_here: placed
@@ -363,13 +361,13 @@ pub fn entries<'a>(
             .map(|entry| PlaceableEntry {
                 placing: Placing::Intrinsic(entry.id.clone()),
                 name: &entry.name,
-                interface: (entry.kind.unplaced().own_interface())
+                interface: (entry.kind.own_interface())
                     .and_then(|interface| interface.ok())
                     .map(Arc::new),
-                placed_in_dimension: None,
+                rule_dimension: None,
                 metadata: &entry.metadata,
                 spots: Cow::Owned(intrinsic_ui_node_spot(&entry.kind).into_iter().collect()),
-                placeable_here: document.verify_may_hold(into, &entry.kind.unplaced()),
+                placeable_here: document.verify_may_hold(into, &entry.kind),
                 newer_file_error: None,
             }),
     );
@@ -414,7 +412,7 @@ fn project_scene_placeable(
     placements: &Placements,
 ) -> Result<()> {
     let kind = to_place.ui_node_placing(id, target.kind)?;
-    document.verify_may_place(into, &kind.unplaced(), placements)
+    document.verify_may_place(into, &kind, placements)
 }
 
 /// The project's own entries: the scenes the user made and what they brought
@@ -431,7 +429,7 @@ fn project_entries<'a>(
     let mut entries = Vec::new();
     for (id, scene) in authored.chain(brought_in) {
         let verify_placeable_here =
-            |kind: UiNodeKind<()>| document.verify_may_place(into, &kind, &placements);
+            |kind: StoredKind| document.verify_may_place(into, &kind, &placements);
         let placed =
             (document.entry_to_place(id)).and_then(|to_place| Ok((to_place, target.clone()?)));
         entries.push(PlaceableEntry {
@@ -440,9 +438,8 @@ fn project_entries<'a>(
             interface: (placed.as_ref().ok()).and_then(|(to_place, target)| {
                 to_place.interface_in(*target).ok()?.ready().cloned()
             }),
-            placed_in_dimension: (placed.as_ref().ok()).and_then(|(to_place, target)| {
-                to_place.placed_in_dimension(*target).ok().flatten()
-            }),
+            rule_dimension: (placed.as_ref().ok())
+                .and_then(|(to_place, target)| to_place.rule_dimension(*target).ok().flatten()),
             metadata: scene.metadata(),
             spots: (document.entries().spots.get(&id))
                 .map_or(Cow::Owned(Vec::new()), |spots| Cow::Borrowed(spots)),
@@ -458,10 +455,10 @@ fn project_entries<'a>(
                 placing: Placing::Pack(id),
                 name: scene.name(),
                 interface: document.pack_pins(id).cloned(),
-                placed_in_dimension: None,
+                rule_dimension: None,
                 metadata: scene.metadata(),
                 spots: Cow::Owned(vec![pack_spot()]),
-                placeable_here: verify_placeable_here(StoredKind::pack(id).unplaced()),
+                placeable_here: verify_placeable_here(StoredKind::placing_pack(id)),
                 newer_file_error: None,
             });
         }

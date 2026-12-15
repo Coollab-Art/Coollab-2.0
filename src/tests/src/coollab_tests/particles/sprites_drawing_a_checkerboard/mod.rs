@@ -9,9 +9,9 @@ use crate::Result;
 use crate::coollab_tests::Project;
 use crate::coollab_tests::shipped_brick;
 use compiler::particles::ParticleShape;
+use coollab_formats::StoredKind;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiNode, UiNodeIndex};
-use coollab_formats::{PlacedScene, StoredKind};
 use scene_format::{SceneId, Scenes};
 
 const CHECKERBOARD: SceneId = SceneId::from_raw(10);
@@ -25,12 +25,12 @@ pub fn test() -> Result<Project> {
             UiNode::new(
                 NodeId::new(0, 3),
                 "checkerboard",
-                StoredKind::Scene(PlacedScene::new(CHECKERBOARD)),
+                StoredKind::placing_scene(CHECKERBOARD),
             ),
             UiNode::new(
                 NodeId::new(0, 4),
                 "sprites",
-                StoredKind::Scene(PlacedScene::new(SPRITES)),
+                StoredKind::placing_scene(SPRITES),
             ),
         ],
         connections: vec![UiConnection::new(

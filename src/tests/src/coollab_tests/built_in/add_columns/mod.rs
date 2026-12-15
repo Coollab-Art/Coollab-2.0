@@ -11,7 +11,7 @@ use crate::coollab_tests::{ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BuiltInSource, PlacedScene, StoredKind};
+use coollab_formats::{BuiltInSource, StoredKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use std::path::Path;
@@ -26,9 +26,9 @@ pub fn test() -> Result<Project> {
         graph: UiGraph::new(
             ROOT,
             vec![
-                ui_node("words", StoredKind::Scene(PlacedScene::new(WORDS))),
-                ui_node("weights", StoredKind::Scene(PlacedScene::new(WEIGHTS))),
-                ui_node("merged", StoredKind::Scene(PlacedScene::new(ADD_COLUMNS))),
+                ui_node("words", StoredKind::placing_scene(WORDS)),
+                ui_node("weights", StoredKind::placing_scene(WEIGHTS)),
+                ui_node("merged", StoredKind::placing_scene(ADD_COLUMNS)),
             ],
             vec![wire(0, "table", 2, "table")?, wire(1, "table", 2, "added")?],
         ),

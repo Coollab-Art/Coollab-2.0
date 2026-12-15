@@ -11,9 +11,7 @@ use crate::coollab_tests::{image_output, number_input, number_value, ui_node, wi
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{
-    GRAPH_UI_NODE_PIN, GraphScene, PlacedScene, StoredKind, own_ui_node_value_key,
-};
+use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, StoredKind, own_ui_node_value_key};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::SlotType;
@@ -29,7 +27,7 @@ pub fn test() -> Result<Project> {
         CHILD,
         vec![
             ui_node("radius", StoredKind::Input(number_input("radius")?)),
-            ui_node("disc", StoredKind::Scene(PlacedScene::new(DISC))),
+            ui_node("disc", StoredKind::placing_scene(DISC)),
             ui_node(
                 "child image",
                 StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
@@ -50,7 +48,7 @@ pub fn test() -> Result<Project> {
         ROOT,
         vec![
             size,
-            ui_node("child", StoredKind::Scene(PlacedScene::new(CHILD))),
+            ui_node("child", StoredKind::placing_scene(CHILD)),
             ui_node(
                 "image",
                 StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),

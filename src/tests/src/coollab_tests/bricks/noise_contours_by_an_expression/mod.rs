@@ -18,7 +18,7 @@ pub fn test() -> Result<Project> {
     let expression = UiNode::new(
         NodeId::new(0, utils::stable_hash("expression")),
         "Contours",
-        StoredKind::Expression(ExpressionDeclaration::new(
+        StoredKind::expression(ExpressionDeclaration::new(
             "1.0 - smoothstep(0.45, 0.55, a)",
             ValueType::Number,
         )),

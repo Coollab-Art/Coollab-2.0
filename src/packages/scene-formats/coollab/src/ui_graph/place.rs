@@ -6,8 +6,9 @@ use crate::default_function::{has_no_function_unwired, places_a_function};
 use crate::graph_scene::returned_code_type;
 use crate::ui_node_kind::{function_of_a_position_2d_accepts, graph_ui_node_pin_id};
 use crate::{
-    AuthoredSceneKind, DEFAULT_FUNCTION_INPUT, GRAPH_UI_NODE_PIN, InputDeclaration, Nested,
-    OutputDeclaration, PlacedAs, Placement, UiNodeKind, VALUE_INPUT, own_ui_node_value_key,
+    AuthoredSceneKind, DEFAULT_FUNCTION_INPUT, GRAPH_UI_NODE_PIN, InputDeclaration,
+    NestedUiPlacement, OutputDeclaration, Placement, UiNodeKind, VALUE_INPUT,
+    own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirStored, ValueFunctionType};
@@ -147,7 +148,7 @@ static NOTHING_SPLIT: BTreeSet<SlotPath> = BTreeSet::new();
 
 impl<'a> Site<'a> {
     /// The placement nested as `nested`.
-    fn nested(nested: &'a Nested) -> Self {
+    fn nested(nested: &'a NestedUiPlacement) -> Self {
         Self {
             placement: &nested.placement,
             ui_node: None,
@@ -254,10 +255,10 @@ impl<'a> SceneLowering<'a> {
         let ui_node = self.ui_node(index)?;
         let (placed, warnings) = match &ui_node.kind {
             // A particle scene lowers them itself (`particles/lowering.rs`).
-            UiNodeKind::Placement {
-                placed_as: PlacedAs::Rule,
+            UiNodeKind::Placement(scene_format::ScenePlacement {
+                placed: scene_format::Placed::Rule(_),
                 ..
-            }
+            })
             | UiNodeKind::TableOfParticles(_) => {
                 return Err(user_error!("it belongs in a particle scene only")
                     .fix("delete it, or move it into a particle scene"));
@@ -631,7 +632,7 @@ impl<'a> SceneLowering<'a> {
     fn place_nested(
         &mut self,
         graph: &mut HirGraph,
-        nested: &'a Nested,
+        nested: &'a NestedUiPlacement,
         input: &SlotId,
         particles: Option<&OutputPin<TypedAtConstruction>>,
     ) -> Result<Vec<Error>> {
@@ -818,8 +819,8 @@ impl<'a> SceneLowering<'a> {
     ) -> Result<BoundFunction> {
         let placement = site.placement;
         let label = &placement.label;
-        if let scene_format::Placed::Scene(scene) = &placement.placed
-            && self.scenes.name(*scene).is_none()
+        if let Some(scene) = placement.placed.placed_entry()
+            && self.scenes.name(scene).is_none()
         {
             return Err(user_error!("the scene of '{label}' is gone")
                 .fix("pick another one in its dropdown"));

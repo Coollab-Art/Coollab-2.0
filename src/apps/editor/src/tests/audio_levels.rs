@@ -9,13 +9,13 @@ use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{Connect, Duplicate, SetSlotValue};
 use crate::command::commands::{controllers, virtual_controller};
 use crate::command::{CommandCompletion, CommandOutput};
-use crate::document::{
-    MappingId, NodeId, StoredKind, ValueAddress, input_id, output_id, output_ui_node_pin,
-};
+use crate::document::{MappingId, NodeId, ValueAddress, input_id, output_id, output_ui_node_pin};
 use crate::inspector::{ADD_BAND_LABEL, REMOVE_BAND_LABEL, SPECTRUM_LABEL};
 use crate::test_harness::TestEditor;
 use control::{ControlKind, Takeover, VirtualController};
-use coollab_formats::{AudioBands, BandId, spectrum_frequency_in_hertz, spectrum_position};
+use coollab_formats::{
+    AudioBands, BandId, InlineScene, spectrum_frequency_in_hertz, spectrum_position,
+};
 use egui::{Modifiers, PointerButton, Pos2, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_noodle::{OutPin, Wire, testing};
@@ -417,14 +417,8 @@ fn output_pin(band: BandId) -> String {
 }
 
 fn band_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
-    let StoredKind::AudioLevels(bands) = editor
-        .document()
-        .node(node)
-        .unwrap()
-        .payload
-        .kind()
-        .to_stored()
-    else {
+    let payload = editor.document().node(node).unwrap().payload;
+    let Some(InlineScene::AudioLevels(bands)) = payload.kind().inline() else {
         panic!("node {node} is no Audio Levels node");
     };
     (bands.bands().iter())
@@ -511,14 +505,8 @@ fn number_set(editor: &TestEditor, node: NodeId, slot: &str) -> f64 {
 }
 
 fn bands_of(editor: &TestEditor, node: NodeId) -> Vec<BandId> {
-    let StoredKind::AudioLevels(bands) = editor
-        .document()
-        .node(node)
-        .unwrap()
-        .payload
-        .kind()
-        .to_stored()
-    else {
+    let payload = editor.document().node(node).unwrap().payload;
+    let Some(InlineScene::AudioLevels(bands)) = payload.kind().inline() else {
         panic!("node {node} is no Audio Levels node");
     };
     bands.bands().iter().map(|band| band.id).collect()

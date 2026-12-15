@@ -71,7 +71,8 @@ pub use table_at::{TableAt, TableAtRef};
 use control::{ControlChangeId, Reading};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
-    AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, rule_wired_by_no_graph_error,
+    AuthoredSceneKind, EntryToPlace, HoldsPlaced, PlacementTarget, UiNodeKindOf,
+    rule_wired_by_no_graph_error,
 };
 #[cfg(test)]
 use coollab_scenes::{CopySource, SceneCopySource};
@@ -285,8 +286,10 @@ impl Document {
     /// What the project holds and nothing uses, for a cleanup. What an entry a UiNode places
     /// depends on - a default function, a module - is used, though no UiNode shows it.
     pub fn unused(&self) -> Unused {
-        let used_scenes: BTreeSet<SceneId> =
-            self.with_dependencies(self.nodes().flat_map(|(_, node)| node.payload.entries()));
+        let used_scenes: BTreeSet<SceneId> = self.with_dependencies(
+            self.nodes()
+                .filter_map(|(_, node)| node.payload.placed_entry()),
+        );
         let mut unused = Unused {
             imported: Vec::new(),
             library: Vec::new(),
@@ -489,10 +492,7 @@ impl Document {
     pub fn nodes_placing(&self, scenes: &[SceneId]) -> Vec<NodeId> {
         self.nodes()
             .filter(|(_, node)| {
-                node.payload
-                    .entries()
-                    .iter()
-                    .any(|scene| scenes.contains(scene))
+                (node.payload.placed_entry()).is_some_and(|scene| scenes.contains(&scene))
             })
             .map(|(id, _)| id)
             .collect()
@@ -581,10 +581,10 @@ impl Document {
     /// one of the project's entries, the reason why not otherwise: what
     /// `Edit::AddNode` refuses, a cycle of placements included, found in
     /// `placements` ([`Self::placements`], built once for many entries).
-    pub fn verify_may_place<A>(
+    pub fn verify_may_place<P: HoldsPlaced>(
         &self,
         into: SceneId,
-        kind: &coollab_formats::UiNodeKind<A>,
+        kind: &UiNodeKindOf<P>,
         placements: &Placements,
     ) -> Result<()> {
         self.verify_may_hold(into, kind)?;
@@ -602,10 +602,10 @@ impl Document {
     /// none of whose outputs a graph wires placed as a scene. Errs as ours
     /// when `kind` places a scene's entry as a rule, a module, or packs what
     /// is no particle scene.
-    pub fn verify_may_hold<A>(
+    pub fn verify_may_hold<P: HoldsPlaced>(
         &self,
         scene: SceneId,
-        kind: &coollab_formats::UiNodeKind<A>,
+        kind: &UiNodeKindOf<P>,
     ) -> Result<()> {
         let scene_kind = self.authored_kind_of(scene)?;
         if let Some(entry) = kind.scene()
@@ -623,16 +623,14 @@ impl Document {
                 rule
             ));
         }
-        if let Some((_, PlacedAs::Pack)) = kind.placement()
-            && let Some(packed) = kind.scene()
-        {
+        if let Some(packed) = kind.packed() {
             self.verify_may_pack(scene, scene_kind, packed)?;
         }
         if kind.may_be_placed_in(scene_kind) {
             return Ok(());
         }
         Err(match (scene_kind, kind) {
-            (AuthoredSceneKind::Graph, coollab_formats::UiNodeKind::TableOfParticles(table)) => {
+            (AuthoredSceneKind::Graph, UiNodeKindOf::TableOfParticles(table)) => {
                 user_error!("a node graph holds no '{}'", table.table_use.name())
                     .fix("place it in a particle scene")
             }
@@ -689,11 +687,11 @@ impl Document {
     /// `kind`, the id of an Input or Output minted again when the graph
     /// scene `scene` holds another of that id: a parent's wires name it by
     /// that id, so two in one scene would be one.
-    pub fn with_slot_id_free_in<A>(
+    pub fn with_slot_id_free_in<P: HoldsPlaced>(
         &self,
         scene: SceneId,
-        kind: coollab_formats::UiNodeKind<A>,
-    ) -> coollab_formats::UiNodeKind<A> {
+        kind: UiNodeKindOf<P>,
+    ) -> UiNodeKindOf<P> {
         kind.with_slot_id_not_in(&self.slot_ids_in(scene))
     }
 
@@ -890,7 +888,7 @@ impl Document {
         let scene = self.scene_of(id)?;
         let source = self.graph_source_of(id)?;
         let node = &source.graph().node(id)?.payload;
-        let (placement, _) = node.kind().placement()?;
+        let placement = node.kind().placement()?;
         let at = match node.owner().and_then(Owner::fed) {
             Some((owner, input)) => PlacementAt::Nested {
                 owner,
@@ -913,9 +911,9 @@ impl Document {
     /// when `placed` placed that scene already, nor for a UiNode placing a
     /// scene of another format, whose defaults are its interface's. Every
     /// edit placing a scene writes them, so none forgets to.
-    pub(super) fn defaults_copied_onto<A>(
+    pub(super) fn defaults_copied_onto<P: HoldsPlaced>(
         &self,
-        kind: &coollab_formats::UiNodeKind<A>,
+        kind: &UiNodeKindOf<P>,
         placed: Option<&UiNode>,
     ) -> BTreeMap<InputId, Value> {
         if placed.is_some_and(|placed| placed.scene() == kind.scene()) {
@@ -1322,7 +1320,7 @@ mod tests {
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            kind: StoredKind::Scene(PlacedScene::new(image)),
+            kind: StoredKind::placing_scene(image),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)

@@ -5,7 +5,7 @@
 
 use compiler::particles::{Field, RuleDeclaration};
 use coollab_formats::{StoredKind, UiNodeKind};
-use scene_format::EntryMetadata;
+use scene_format::{EntryMetadata, Placed};
 use slots::{
     Archetype, ArchetypePart, ElementRole, Form, GenericBound, Genericity, InputSlotContract,
     Interface, OutputSlotContract, SimulationRole, SlotType, ValueType,
@@ -504,14 +504,14 @@ pub fn intrinsic_ui_node_spot(kind: &StoredKind) -> Option<EntrySpot> {
                 place: SpotPlace::GroupBox(GroupBox::Particles(ParticleBox::Spawn)),
             });
         }
-        StoredKind::Expression(_) | StoredKind::AudioLevels(_) => {
+        StoredKind::Placement(Placed::Inline(_)) => {
             return Some(EntrySpot {
                 main_tab: MainTab::Math,
                 secondary_tab: None,
                 place: SpotPlace::Flat,
             });
         }
-        StoredKind::Scene(_) | StoredKind::Rule(_) => return None,
+        StoredKind::Placement(Placed::Scene(..) | Placed::Rule(_)) => return None,
     };
     let intrinsic: UiNodeKind = kind.intrinsic()?;
     let interface = intrinsic.own_interface()?.ok()?;

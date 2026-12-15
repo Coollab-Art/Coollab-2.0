@@ -17,8 +17,7 @@ use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
-    RuleCall, StoredKind,
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, StoredKind,
 };
 use glam::DVec2;
 use runtime::AuthoredId;
@@ -37,7 +36,7 @@ pub fn test() -> Result<Project> {
     let soft = SoftDisk::new(PARTICLES, [4, 5], 0.0)?;
     let crisp = SoftDisk::new(PARTICLES, [6, 7], 1.0)?;
     let sprites = |counter, label, condition: &str| {
-        let mut node = ui_node(counter, label, StoredKind::Scene(PlacedScene::new(SPRITES)));
+        let mut node = ui_node(counter, label, StoredKind::placing_scene(SPRITES));
         node.filter = ParticleFilter {
             sources: Vec::new(),
             condition: Some(condition.to_owned()),
@@ -47,7 +46,7 @@ pub fn test() -> Result<Project> {
     let particles = UiGraph::new(
         PARTICLES,
         vec![
-            ui_node(1, "spray", StoredKind::Rule(RuleCall { entry: SPRAY })),
+            ui_node(1, "spray", StoredKind::placing_rule(SPRAY)),
             sprites(2, "soft on the left", "position.x < 0.0"),
             sprites(3, "crisp on the right", "position.x >= 0.0"),
         ]
@@ -85,11 +84,7 @@ fn root() -> Result<UiGraph> {
     Ok(UiGraph::new(
         ROOT,
         vec![
-            ui_node(
-                10,
-                "particles",
-                StoredKind::Scene(PlacedScene::new(PARTICLES)),
-            ),
+            ui_node(10, "particles", StoredKind::placing_scene(PARTICLES)),
             ui_node(
                 11,
                 "image",

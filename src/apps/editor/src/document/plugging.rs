@@ -463,7 +463,7 @@ impl GraphSource {
             // wire refuses it, as the compile's does.
             let refused = consumer.scene_input(to.input).and_then(|slot| {
                 to_interface
-                    .binding(consumer.placed_in_dimension(), |id| {
+                    .binding(consumer.rule_dimension(), |id| {
                         // Whether it refuses the wire depends on no encoding.
                         (*id == slot.contract.id)
                             .then(|| Arriving::encoding_unknown(from.slot_type.clone()))
@@ -488,7 +488,7 @@ impl GraphSource {
             &input.path,
             &input.label,
             from.end(read.as_ref()),
-            consumer.placed_in_dimension(),
+            consumer.rule_dimension(),
             |slot| self.wired_arriving(to.node, slot),
         );
         (plug.into(), read.map(|function| function.arguments))

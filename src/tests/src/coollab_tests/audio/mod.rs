@@ -13,8 +13,8 @@ use compiler::SharedModuleResolver;
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    BuiltInScene, BuiltInSource, DrawnBy, GRAPH_UI_NODE_PIN, PlacedScene, SPECTRUM_OUTPUT,
-    StoredKind, WAVEFORM_OUTPUT, spectrum_built_in, waveform_built_in,
+    BuiltInScene, BuiltInSource, DrawnBy, GRAPH_UI_NODE_PIN, SPECTRUM_OUTPUT, StoredKind,
+    WAVEFORM_OUTPUT, spectrum_built_in, waveform_built_in,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
@@ -80,8 +80,8 @@ fn plotted(heard: Heard) -> Result<Project> {
         graph: UiGraph::new(
             ROOT,
             vec![
-                ui_node("heard", StoredKind::Scene(PlacedScene::new(HEARD))),
-                ui_node("plot", StoredKind::Scene(PlacedScene::new(DRAWING))),
+                ui_node("heard", StoredKind::placing_scene(HEARD)),
+                ui_node("plot", StoredKind::placing_scene(DRAWING)),
             ],
             vec![wire(0, heard.output(), 1, DRAWN_FUNCTION_INPUT)?],
         ),
@@ -96,7 +96,7 @@ fn drawn_straight(heard: Heard) -> Result<Project> {
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(heard.scene());
     let nodes = vec![
-        ui_node("heard", StoredKind::Scene(PlacedScene::new(HEARD))),
+        ui_node("heard", StoredKind::placing_scene(HEARD)),
         image_output_node()?,
     ];
     with_bridge_copies(Project {
@@ -116,12 +116,12 @@ fn drawn_straight(heard: Heard) -> Result<Project> {
 fn drawn_by(heard: Heard, bricks: &[(&str, &str)]) -> Result<Project> {
     let mut scenes = Scenes::new();
     scenes.insert_keeping_compiles(heard.scene());
-    let mut nodes = vec![ui_node("heard", StoredKind::Scene(PlacedScene::new(HEARD)))];
+    let mut nodes = vec![ui_node("heard", StoredKind::placing_scene(HEARD))];
     let mut connections = Vec::new();
     for (index, (brick, input)) in bricks.iter().enumerate() {
         let scene = SceneId::from_raw(DRAWING.raw() + index as u64);
         add_shipped_brick(&mut scenes, scene, brick)?;
-        nodes.push(ui_node(brick, StoredKind::Scene(PlacedScene::new(scene))));
+        nodes.push(ui_node(brick, StoredKind::placing_scene(scene)));
         let output = if index == 0 { heard.output() } else { "main" };
         connections.push(wire(index, output, index + 1, input)?);
     }

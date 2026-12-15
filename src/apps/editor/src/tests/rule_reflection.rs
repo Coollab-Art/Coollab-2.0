@@ -7,8 +7,8 @@ use super::particles::{SPRAY, add_particle_scene, input_names, place_spray};
 use super::reload_rule_file;
 use crate::command::commands::graph::AddNode;
 use crate::command::commands::{Placing, SceneToRun, scene};
+use crate::document::NodeId;
 use crate::document::test_support::{SPRAY_POSITIONED, SPRAY_SIZED, entry_id};
-use crate::document::{NodeId, StoredKind};
 use crate::errors::StatusKey;
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -18,17 +18,10 @@ use utils::ErrorKind;
 
 /// The reflection of the rule the Rule UiNode `node` places.
 pub(super) fn reflection_of(editor: &TestEditor, node: NodeId) -> &RuleReflection {
-    let StoredKind::Rule(call) = editor
-        .document()
-        .node(node)
-        .unwrap()
-        .payload
-        .kind()
-        .to_stored()
-    else {
+    let Some(rule) = editor.document().node(node).unwrap().payload.kind().rule() else {
         panic!("a Rule UiNode");
     };
-    let derived = &editor.document().entries().rules[&call.entry];
+    let derived = &editor.document().entries().rules[&rule];
     &derived.rule.as_ref().unwrap().reflection
 }
 

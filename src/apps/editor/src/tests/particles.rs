@@ -38,6 +38,7 @@ use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
+use scene_format::Placed;
 use slots::Archetype;
 use slots::LibraryEntryId;
 use slots::prelude::{FrequencyValue, Value};
@@ -358,17 +359,9 @@ fn an_edited_rule_file_updates_its_copy() {
     editor.settle();
     assert_eq!(input_names(&editor, spray), ["speed", "drive_velocity"]);
 
-    let StoredKind::Rule(rule) = editor
-        .document()
-        .node(spray)
-        .unwrap()
-        .payload
-        .kind()
-        .to_stored()
-    else {
+    let Some(copy) = editor.document().node(spray).unwrap().payload.kind().rule() else {
         panic!("a rule");
     };
-    let copy = rule.entry;
     editor
         .run_command(scene::UpdateFromOrigin { scene: copy })
         .unwrap();
@@ -715,7 +708,7 @@ fn an_input_is_never_minted_the_id_of_the_minimum_rate() {
         editing_spec: EditingSpec::default(),
         archetype_part: None,
     });
-    let minted = (editor.document()).with_slot_id_free_in(particles, input.unplaced());
+    let minted = (editor.document()).with_slot_id_free_in(particles, input);
     assert_ne!(minted.slot_id().map(SlotId::as_str), Some(MIN_RATE_INPUT));
 }
 
@@ -1365,10 +1358,10 @@ fn a_pack_pasted_in_a_node_graph_runs_on_its_own() {
             node.payload
                 .kind()
                 .placement()
-                .map(|(_, placed_as)| placed_as)
+                .map(|placement| placement.placed.clone())
         })
         .unwrap();
-    assert_eq!(pasted, PlacedAs::Scene);
+    assert!(matches!(pasted, Placed::Scene(_, PlacedAs::Scene)));
 }
 
 /// Gives birth to particles moving by `offset`, a Displacement of the scene's dimension.

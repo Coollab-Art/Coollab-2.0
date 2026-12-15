@@ -457,7 +457,7 @@ mod tests {
             &mut document,
             &mut minter,
             parent,
-            StoredKind::Scene(PlacedScene::new(child)),
+            StoredKind::placing_scene(child),
         );
         add_wire(&mut document, wire(generator, placed, "source"));
 
@@ -489,7 +489,7 @@ mod tests {
             &mut document,
             &mut minter,
             parent,
-            StoredKind::Scene(PlacedScene::new(child)),
+            StoredKind::placing_scene(child),
         );
         add_wire(&mut document, wire(generator, placed, "source"));
 
@@ -524,7 +524,7 @@ mod tests {
         let in_itself = Edit::AddNode {
             id: minter.mint(),
             scene: child,
-            kind: StoredKind::Scene(PlacedScene::new(child)),
+            kind: StoredKind::placing_scene(child),
             pos: Pos2::ZERO,
         }
         .apply(&mut document);
@@ -534,23 +534,20 @@ mod tests {
             &mut document,
             &mut minter,
             parent,
-            StoredKind::Scene(PlacedScene::new(child)),
+            StoredKind::placing_scene(child),
         );
         let through_its_child = Edit::AddNode {
             id: minter.mint(),
             scene: child,
-            kind: StoredKind::Scene(PlacedScene::new(parent)),
+            kind: StoredKind::placing_scene(parent),
             pos: Pos2::ZERO,
         }
         .apply(&mut document);
         let error = through_its_child.unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
         let placements = document.placements();
-        let refused = document.verify_may_place(
-            child,
-            &StoredKind::Scene(PlacedScene::new(parent)).unplaced(),
-            &placements,
-        );
+        let refused =
+            document.verify_may_place(child, &StoredKind::placing_scene(parent), &placements);
         assert!(refused.is_err());
     }
 
@@ -569,13 +566,13 @@ mod tests {
             &mut document,
             &mut minter,
             first,
-            StoredKind::Scene(PlacedScene::new(second)),
+            StoredKind::placing_scene(second),
         );
         add(
             &mut peer,
             &mut minter,
             second,
-            StoredKind::Scene(PlacedScene::new(first)),
+            StoredKind::placing_scene(first),
         );
         document.import(&[peer.export()]).unwrap();
 
@@ -683,7 +680,7 @@ mod tests {
             &mut document,
             &mut minter,
             parent,
-            StoredKind::Scene(PlacedScene::new(child)),
+            StoredKind::placing_scene(child),
         );
         let value_on_placed = |document: &Document| {
             document

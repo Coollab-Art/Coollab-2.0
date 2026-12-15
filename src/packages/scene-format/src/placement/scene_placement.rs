@@ -21,12 +21,92 @@ runtime::authored_id_type!(
     ScenePlacementId
 );
 
-/// What a placement places: a scene its host lists, or one only it holds, made from what the
-/// user typed on it (a Math Expression's code), of its format `I`.
+/// What a placement places, and as what: a scene its host lists, a rule, or a scene only it holds,
+/// made from what the user typed on it (a Math Expression's code), of its format `I`. Each carries
+/// only the modes it may be placed in.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum Placed<I> {
-    Scene(SceneId),
+    /// A scene its host lists, run as `PlacedAs` says.
+    Scene(SceneId, PlacedAs),
+    /// A particle rule, by its host's entry holding it, which a particle scene compiles into its
+    /// system: no scene is called.
+    Rule(SceneId),
     Inline(I),
+}
+
+/// What a placement of a scene its host lists makes of it, which the user picks by the nodes
+/// menu's tab they place it from, and switches in the Inspector: a particle scene runs as a scene
+/// of its own anywhere, or joins a particle scene's system as a pack.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlacedAs {
+    /// Run as a scene, its outputs its own: a particle scene steps a system of its own, its
+    /// image an Image Generator's.
+    Scene,
+    /// A particle scene inlined into the system of the particle scene holding it, which only one
+    /// of the same dimension may.
+    Pack,
+}
+
+impl<I> Placed<I> {
+    /// The scene it runs, as a scene or a pack; `None` for a rule, and a scene only it holds.
+    pub fn scene(&self) -> Option<SceneId> {
+        match self {
+            Placed::Scene(scene, _) => Some(*scene),
+            Placed::Rule(_) | Placed::Inline(_) => None,
+        }
+    }
+
+    /// The rule it places; `None` for a scene.
+    pub fn rule(&self) -> Option<SceneId> {
+        match self {
+            Placed::Rule(entry) => Some(*entry),
+            Placed::Scene(..) | Placed::Inline(_) => None,
+        }
+    }
+
+    /// The entry of its host it places: the scene it runs, or its rule's. `None` for a scene
+    /// only it holds.
+    pub fn placed_entry(&self) -> Option<SceneId> {
+        match self {
+            Placed::Scene(entry, _) | Placed::Rule(entry) => Some(*entry),
+            Placed::Inline(_) => None,
+        }
+    }
+
+    /// The scene only it holds; `None` for one of its host's.
+    pub fn inline(&self) -> Option<&I> {
+        match self {
+            Placed::Inline(inline) => Some(inline),
+            Placed::Scene(..) | Placed::Rule(_) => None,
+        }
+    }
+
+    /// As [`Self::inline`], to edit.
+    pub fn inline_mut(&mut self) -> Option<&mut I> {
+        match self {
+            Placed::Inline(inline) => Some(inline),
+            Placed::Scene(..) | Placed::Rule(_) => None,
+        }
+    }
+
+    /// Whether a scene is called for it: one of its host's, or one only it holds - never for a
+    /// rule, which its particle scene compiles into its system.
+    pub fn calls_a_scene(&self) -> bool {
+        match self {
+            Placed::Scene(..) | Placed::Inline(_) => true,
+            Placed::Rule(_) => false,
+        }
+    }
+
+    /// The same, placing the entries `rename` maps its own to: what moving it to another project
+    /// does, where the entries have other ids.
+    pub fn renamed(&mut self, rename: impl Fn(SceneId) -> SceneId) {
+        match self {
+            Placed::Scene(entry, _) | Placed::Rule(entry) => *entry = rename(*entry),
+            Placed::Inline(_) => {}
+        }
+    }
 }
 
 /// The source of a scene only its placement holds.
@@ -133,14 +213,14 @@ impl<I, A> ScenePlacement<I, A> {
     /// The id of the scene it places: one only it holds is identified by its own id.
     pub fn scene_id(&self) -> SceneId {
         match &self.placed {
-            Placed::Scene(scene) => *scene,
+            Placed::Scene(entry, _) | Placed::Rule(entry) => *entry,
             Placed::Inline(_) => SceneId::from_raw(stable_hash(&format!("inline {}", self.id))),
         }
     }
 
-    /// The same placement, each placement in it setting the values `values` makes of what it
-    /// sets now.
-    pub fn with_values<B>(&self, values: &impl Fn(&Self) -> B) -> ScenePlacement<I, B>
+    /// The same placement setting `values`, and nesting nothing: each placement nested in it sets
+    /// values of its own, which its holder nests with them.
+    pub fn with_values<B>(&self, values: B) -> ScenePlacement<I, B>
     where
         I: Clone,
     {
@@ -148,17 +228,11 @@ impl<I, A> ScenePlacement<I, A> {
             id: self.id,
             label: self.label.clone(),
             placed: self.placed.clone(),
-            values: values(self),
+            values,
             values_set_by_owner: self.values_set_by_owner.clone(),
             quality: self.quality,
             update_rate: self.update_rate.clone(),
-            nested: (self.nested.iter())
-                .map(|(input, nested)| {
-                    let placement = nested.placement.with_values(values);
-                    let output = nested.output.clone();
-                    (input.clone(), NestedPlacement { output, placement })
-                })
-                .collect(),
+            nested: BTreeMap::new(),
         }
     }
 
@@ -287,7 +361,7 @@ impl<I: InlineSource, A> ScenePlacement<I, A> {
     /// The scene it places: `scenes`' own, or the one it holds.
     pub fn scene<'s>(&self, scenes: &'s Scenes) -> Result<Cow<'s, Scene>> {
         match &self.placed {
-            Placed::Scene(scene) => Ok(Cow::Borrowed(scenes.get(*scene)?)),
+            Placed::Scene(entry, _) | Placed::Rule(entry) => Ok(Cow::Borrowed(scenes.get(*entry)?)),
             Placed::Inline(source) => Ok(Cow::Owned(source.scene(self.scene_id())?)),
         }
     }

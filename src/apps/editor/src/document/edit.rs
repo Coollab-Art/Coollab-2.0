@@ -574,11 +574,11 @@ impl Edit {
                         "adding node {id}, which the document already holds"
                     ));
                 }
-                let placing = kind.unplaced();
+                let placing = &kind;
                 document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
-                document.verify_may_hold(scene, &placing)?;
+                document.verify_may_hold(scene, placing)?;
                 store::insert_node(loro, scene, id, &kind, pos)?;
-                for (input, default) in document.defaults_copied_onto(&placing, None) {
+                for (input, default) in document.defaults_copied_onto(placing, None) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
             }
@@ -597,9 +597,9 @@ impl Edit {
                         "adding node {id}, which the document already holds"
                     ));
                 }
-                let placing = kind.unplaced();
+                let placing = &kind;
                 document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
-                document.verify_may_hold(scene, &placing)?;
+                document.verify_may_hold(scene, placing)?;
                 store::insert_owned(
                     loro,
                     scene,
@@ -610,7 +610,7 @@ impl Edit {
                     &kind,
                     &values_set_by_owner,
                 )?;
-                for (input, default) in document.defaults_copied_onto(&placing, None) {
+                for (input, default) in document.defaults_copied_onto(placing, None) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
             }
@@ -701,9 +701,9 @@ impl Edit {
             }
             Edit::SetKind { id, kind } => {
                 let scene = scene_of(id, "editing")?;
-                let placing = kind.unplaced();
+                let placing = &kind;
                 document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
-                document.verify_may_hold(scene, &placing)?;
+                document.verify_may_hold(scene, placing)?;
                 let placed = document.node(id).map(|node| node.payload.node);
                 for (input, default) in document.defaults_copied_onto(&placing, placed) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
@@ -811,7 +811,7 @@ mod tests {
     use crate::document::{AssetFile, AuthoredIdMinter, ValueAddress, input_id};
     use crate::mappable_value::ValueSources;
     use crate::project::PreviewView;
-    use coollab_formats::{AudioBands, BandId, NewBand};
+    use coollab_formats::{AudioBands, BandId, InlineScene, NewBand};
     use slots::prelude::NumberValue;
     use slots::{SlotId, SlotPath};
     use std::collections::{BTreeMap, BTreeSet};
@@ -1433,7 +1433,7 @@ mod tests {
         Edit::AddNode {
             id: levels,
             scene,
-            kind: StoredKind::AudioLevels(AudioBands::default()),
+            kind: StoredKind::audio_levels(AudioBands::default()),
             pos: Pos2::ZERO,
         }
         .apply(&mut first)
@@ -1465,7 +1465,7 @@ mod tests {
             let bands = edit(&bands_of(peer, levels)).unwrap();
             Edit::SetKind {
                 id: levels,
-                kind: StoredKind::AudioLevels(bands),
+                kind: StoredKind::audio_levels(bands),
             }
             .apply(peer)
             .unwrap();
@@ -1493,7 +1493,7 @@ mod tests {
         Edit::AddNode {
             id: levels,
             scene,
-            kind: StoredKind::AudioLevels(AudioBands::default()),
+            kind: StoredKind::audio_levels(AudioBands::default()),
             pos: Pos2::ZERO,
         }
         .apply(&mut document)
@@ -1511,7 +1511,7 @@ mod tests {
             history.begin_entry(&mut document, None, 0.0).unwrap();
             Edit::SetKind {
                 id: levels,
-                kind: StoredKind::AudioLevels(edit(&before).unwrap()),
+                kind: StoredKind::audio_levels(edit(&before).unwrap()),
             }
             .apply(&mut document)
             .unwrap();
@@ -1531,12 +1531,11 @@ mod tests {
     type BandsEdit<'a> = dyn Fn(&AudioBands) -> Result<AudioBands> + 'a;
 
     fn bands_of(document: &Document, node: NodeId) -> AudioBands {
-        let StoredKind::AudioLevels(bands) =
-            document.node(node).unwrap().payload.kind().to_stored()
-        else {
+        let payload = document.node(node).unwrap().payload;
+        let Some(InlineScene::AudioLevels(bands)) = payload.kind().inline() else {
             panic!("node {node} is no Audio Levels node");
         };
-        bands
+        bands.clone()
     }
 
     /// A removed column's cells stay in the rows, ignored, and come back

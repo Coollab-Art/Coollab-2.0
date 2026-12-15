@@ -15,7 +15,8 @@ use super::{
 use crate::default_function::places_a_function;
 use crate::ui_graph::NodeId;
 use crate::{
-    CompileTimeValues, DEFAULT_FUNCTION_INPUT, Nested, PlacedAs, PlacedScene, Placement, UiNodeKind,
+    CompileTimeValues, DEFAULT_FUNCTION_INPUT, NestedUiPlacement, PlacedAs, Placement, StoredKind,
+    UiNodeKind,
 };
 use scene_format::{Placed, Scene, SceneId, Scenes};
 use slots::{
@@ -63,7 +64,7 @@ pub struct UiNodeView<'a, A> {
 impl<A> UiNodeView<'_, A> {
     /// The value its owner's default function sets on its input `input`, if any.
     fn value_set_by_owner(&self, input: &SlotId) -> Option<&serde_json::Value> {
-        (self.kind.placement()).and_then(|(placement, _)| placement.values_set_by_owner.get(input))
+        (self.kind.placement()).and_then(|placement| placement.values_set_by_owner.get(input))
     }
 }
 
@@ -127,15 +128,15 @@ pub struct NestedToPlace {
 
 impl NestedToPlace {
     /// It, as a placement nested in a UiGraph.
-    pub fn to_nested(&self) -> Nested {
+    pub fn to_nested(&self) -> NestedUiPlacement {
         let mut placement = Placement::new(
             self.id.of_its_placement(),
             self.name.clone(),
-            Placed::Scene(self.scene),
+            Placed::Scene(self.scene, PlacedAs::Scene),
             CompileTimeValues::new(),
         );
         placement.values_set_by_owner = self.values_set_by_owner.clone();
-        Nested {
+        NestedUiPlacement {
             output: self.output.clone(),
             placement,
         }
@@ -279,7 +280,7 @@ pub fn plan_owned_nodes(
             }
             continue;
         }
-        let Some(entry) = node.kind.scene_or_rule_entry() else {
+        let Some(entry) = node.kind.placed_entry() else {
             continue;
         };
         let Some(interface) = scenes.interface(entry) else {
@@ -389,12 +390,12 @@ fn is_renderer<G: OwnedNodesView>(
     node: &UiNodeView<G::Values>,
     scenes: &Scenes,
 ) -> bool {
-    let (Some(scene), Some((_, placed_as))) = (node.kind.scene(), node.kind.placement()) else {
+    let Some(Placed::Scene(scene, placed_as)) = node.kind.placed() else {
         return false;
     };
-    let table = (scenes.interface(scene)).and_then(|it| it.rendered_table_input());
+    let table = (scenes.interface(*scene)).and_then(|it| it.rendered_table_input());
     node.enabled
-        && placed_as == PlacedAs::Scene
+        && *placed_as == PlacedAs::Scene
         && table.is_some_and(|table| graph.wired_into(node.id, &table.contract.id).is_none())
 }
 
@@ -624,7 +625,7 @@ pub fn place_owned_defaults(
     }
     remove_nodes(ui_graph, &removed);
     for owned in placed {
-        let mut ui_node = UiNode::new(owned.id, owned.name, PlacedScene::new(owned.scene).into());
+        let mut ui_node = UiNode::new(owned.id, owned.name, StoredKind::placing_scene(owned.scene));
         ui_node.owner = Some(owned.owner);
         ui_graph.nodes.push(ui_node);
     }
@@ -636,7 +637,12 @@ pub fn place_owned_defaults(
 
 /// Nests `nested` in the input `input` of the placement `owner` of `ui_graph`: a UiNode's, one
 /// nested in it, or an Input UiNode's function standing in for its input.
-fn nest(ui_graph: &mut UiGraph, owner: NodeId, input: SlotId, nested: Nested) -> Result<()> {
+fn nest(
+    ui_graph: &mut UiGraph,
+    owner: NodeId,
+    input: SlotId,
+    nested: NestedUiPlacement,
+) -> Result<()> {
     let id = owner.of_its_placement();
     for node in &mut ui_graph.nodes {
         if let UiNodeKind::Input(_) = node.kind
@@ -647,7 +653,7 @@ fn nest(ui_graph: &mut UiGraph, owner: NodeId, input: SlotId, nested: Nested) ->
             return Ok(());
         }
         let placement = match (&mut node.kind, &mut node.input_default) {
-            (UiNodeKind::Placement { placement, .. }, _) => placement.placement_mut(id),
+            (UiNodeKind::Placement(placement), _) => placement.placement_mut(id),
             (_, Some(InputDefault::Function(function))) => function.placement.placement_mut(id),
             _ => None,
         };
@@ -686,7 +692,7 @@ impl OwnedNodesView for UiGraph {
         }
         let ui_node = self.nodes.get(to)?;
         let nested = match (&ui_node.kind, &ui_node.input_default) {
-            (UiNodeKind::Placement { placement, .. }, _) => placement.nested.get(input)?,
+            (UiNodeKind::Placement(placement), _) => placement.nested.get(input)?,
             (UiNodeKind::Input(_), Some(InputDefault::Function(function)))
                 if input.as_str() == DEFAULT_FUNCTION_INPUT =>
             {

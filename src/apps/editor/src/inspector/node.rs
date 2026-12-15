@@ -22,8 +22,7 @@ use crate::widgets::{self, Enabled};
 use compiler::BakeDecisions;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
-    AuthoredSceneKind, ExpressionDeclaration, InlineScene, PlacedAs, PlacedScene, TableUse,
-    places_a_function,
+    AuthoredSceneKind, ExpressionDeclaration, InlineScene, PlacedAs, TableUse, places_a_function,
 };
 use coollab_scenes::{SceneLibrary, group_of};
 use egui::{Label, RichText, Sense, Ui};
@@ -65,23 +64,16 @@ pub(super) fn show_node(
         filter_editor(ui, document, id, node, commands);
     }
     match node.kind() {
-        UiNodeKind::Placement {
-            placement,
-            placed_as,
-        } => match (&placement.placed, placed_as) {
-            (_, PlacedAs::Rule) => {}
-            (Placed::Scene(scene), PlacedAs::Scene | PlacedAs::Pack) => {
-                let call = PlacedScene {
-                    scene: *scene,
-                    placed_as: *placed_as,
-                };
-                implementation_dropdown(ui, context, (id, node), &call, commands);
-                placed_as_editor(ui, document, id, &call, commands);
+        UiNodeKind::Placement(placement) => match &placement.placed {
+            Placed::Rule(_) => {}
+            Placed::Scene(scene, placed_as) => {
+                implementation_dropdown(ui, context, (id, node), *scene, commands);
+                placed_as_editor(ui, document, id, (*scene, *placed_as), commands);
             }
-            (Placed::Inline(InlineScene::Expression(expression)), _) => {
+            Placed::Inline(InlineScene::Expression(expression)) => {
                 expression_editor(ui, id, expression, commands)
             }
-            (Placed::Inline(InlineScene::AudioLevels(bands)), _) => {
+            Placed::Inline(InlineScene::AudioLevels(bands)) => {
                 // Errors only from deriving the bands' slots, the same every frame: shown in
                 // place, where they are looked for. What a gesture failed to do went to `errors`.
                 let hidden = band_editor(
@@ -280,7 +272,7 @@ fn implementation_dropdown(
     ui: &mut Ui,
     context: &InspectorContext,
     (id, node): (NodeId, ProjectedNode<'_>),
-    call: &PlacedScene,
+    scene: SceneId,
     commands: &mut CommandQueue,
 ) {
     let Some(group) = node.interface().and_then(group_of) else {
@@ -290,7 +282,7 @@ fn implementation_dropdown(
     let pick = Pick {
         key: PickKey::Implementation,
         label: group.label(),
-        picked: Some(call.scene),
+        picked: Some(scene),
         enabled: Enabled::Yes,
     };
     let chosen = pick_dropdown(ui, document, library, id, pick, || {
@@ -308,13 +300,13 @@ fn placed_as_editor(
     ui: &mut Ui,
     document: &Document,
     id: NodeId,
-    call: &PlacedScene,
+    (scene, placed): (SceneId, PlacedAs),
     commands: &mut CommandQueue,
 ) {
     let in_particles = (document.scene_of(id))
         .and_then(|scene| document.scene(scene)?.authored_kind())
         == Some(AuthoredSceneKind::Particles);
-    if !in_particles || !document.entries().particle_scenes.contains_key(&call.scene) {
+    if !in_particles || !document.entries().particle_scenes.contains_key(&scene) {
         return;
     }
     ui.horizontal(|ui| {
@@ -328,7 +320,7 @@ fn placed_as_editor(
                 "Joins the particle system of this scene, like a rule: its rules and spawners become this scene's.",
             ),
         ] {
-            let is_selected = placed_as == call.placed_as;
+            let is_selected = placed_as == placed;
             let button = egui::Button::selectable(is_selected, placed_as_label(placed_as)).frame(false);
             // Greyed with why where it may not be placed so.
             let response = if is_selected {
@@ -369,9 +361,11 @@ fn value_grid(
     let mapping_context = context.mapping;
     let (document, controllers) = (context.document(), mapping_context.controllers);
     let mut shown = 0;
-    let rules_min_rate = (document.placement(id).and_then(|placed| placed.scene()))
-        .filter(|scene| (document.scene(*scene)).is_some_and(EntryInProject::is_particle_scene))
-        .map(|scene| document.particle_rules_min_rate(scene));
+    let rules_min_rate = (document
+        .placement(id)
+        .and_then(|placed| placed.placement.placed.scene()))
+    .filter(|scene| (document.scene(*scene)).is_some_and(EntryInProject::is_particle_scene))
+    .map(|scene| document.particle_rules_min_rate(scene));
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)
         .show(ui, |ui| {

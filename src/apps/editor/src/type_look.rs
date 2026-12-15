@@ -191,7 +191,7 @@ mod tests {
     use crate::document::{
         AuthoredSceneSpec, AuthoredUiNode, Document, StoredKind, UiNode, imagined_node,
     };
-    use coollab_formats::PlacedScene;
+
     use egui::ecolor;
     use runtime::SceneId;
     use slots::{Form, LeafType, ValueType};
@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn a_ui_node_whose_scene_is_gone_is_black() {
         let document = Document::new();
-        let kind = StoredKind::Scene(PlacedScene::new(SceneId::from_raw(1)));
+        let kind = StoredKind::placing_scene(SceneId::from_raw(1));
         let (node, derived) = UiNode::new(
             document.entries(),
             AuthoredUiNode::placing(kind),

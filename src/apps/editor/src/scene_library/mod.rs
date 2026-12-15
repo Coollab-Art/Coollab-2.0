@@ -168,9 +168,7 @@ mod tests {
     use coollab_formats::ui_graph::{
         UiGraph, UiNode, UiNodeIndex, build_preview_graph, place_owned_defaults,
     };
-    use coollab_formats::{
-        Audience, PlacedScene, RuleReflection, StoredKind, has_no_function_unwired,
-    };
+    use coollab_formats::{Audience, RuleReflection, StoredKind, has_no_function_unwired};
     use coollab_scenes::{
         Category, CopySource, EntryLocation, GroupBox, LibraryEntry, SceneCopySource, SpotPlace,
     };
@@ -379,7 +377,7 @@ void main() { gl_FragColor = vec4(1.0); }
                         vec![UiNode::new(
                             NodeId::new(0, 0),
                             entry.to_string(),
-                            StoredKind::Scene(PlacedScene::new(scene)),
+                            StoredKind::placing_scene(scene),
                         )],
                         vec![],
                     );

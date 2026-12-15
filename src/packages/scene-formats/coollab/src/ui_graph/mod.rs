@@ -65,7 +65,9 @@ pub(crate) use particles::{
 };
 
 use crate::ui_node_kind::{split_hashes, value_encoding};
-use crate::{AuthoredSceneKind, Nested, OutputDeclaration, Placement, StoredKind, UiNodeKind};
+use crate::{
+    AuthoredSceneKind, NestedUiPlacement, OutputDeclaration, Placement, StoredKind, UiNodeKind,
+};
 use bridges::routed_through_bridges;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
@@ -145,7 +147,7 @@ pub enum InputDefault {
     Value(Value),
     /// The function standing in for its image input ([`crate::DEFAULT_FUNCTION_INPUT`]): its
     /// default function, or one the user picked.
-    Function(Nested),
+    Function(NestedUiPlacement),
 }
 
 impl InputDefault {
@@ -209,7 +211,10 @@ impl UiNode {
     /// The UiNode `id` of `kind`, labelled `label` where it places a scene, as placed: stepped
     /// every frame, enabled, nothing split nor set on it, owned by no UiNode.
     pub fn new(id: NodeId, label: impl Into<String>, kind: StoredKind) -> Self {
-        Self::of_kind(id, kind.into_kind(id, label, BTreeMap::new()))
+        Self::of_kind(
+            id,
+            kind.into_kind(id.of_its_placement(), label, BTreeMap::new()),
+        )
     }
 
     /// Which UiNode it is, across every edit: what its scene's state is kept under, what the
@@ -217,7 +222,7 @@ impl UiNode {
     /// Its placement's id, for one placing a scene.
     pub fn id(&self) -> NodeId {
         match self.kind.placement() {
-            Some((placement, _)) => NodeId::placing(placement.id),
+            Some(placement) => NodeId::placing(placement.id),
             None => self.intrinsic_id,
         }
     }
@@ -237,19 +242,12 @@ impl UiNode {
 
     /// What errors and profiles call it: its placement's label, or its name and its id.
     pub fn label(&self) -> Cow<'_, str> {
-        match self.kind.placement() {
-            Some((placement, _)) => Cow::Borrowed(&placement.label),
-            None => Cow::Owned(format!(
-                "{} #{}",
-                self.kind.name(|entry| entry.to_string()),
-                self.id()
-            )),
-        }
+        self.kind.label(self.id())
     }
 
     /// The scene it places; `None` for a UiNode intrinsic to the scene.
     pub fn placement(&self) -> Option<&Placement> {
-        Some(self.kind.placement()?.0)
+        self.kind.placement()
     }
 
     /// As [`Self::placement`], to edit.
@@ -601,7 +599,7 @@ pub(crate) fn interface_of<'a>(
     scenes: &'a Scenes,
 ) -> Result<Cow<'a, Interface>> {
     // A rule's is the Brick of the entry holding it, as a scene: its inputs read by its code.
-    match kind.scene_or_rule_entry() {
+    match kind.placed_entry() {
         Some(scene) => Ok(Cow::Borrowed(
             scenes.get(scene)?.interface().ready_or_error()?.as_ref(),
         )),

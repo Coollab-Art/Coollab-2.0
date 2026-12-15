@@ -9,7 +9,7 @@ use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, StoredKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{EditingSpec, SlotId, SlotType};
@@ -20,7 +20,7 @@ const OVER_RED: SceneId = SceneId::from_raw(1);
 
 pub fn test() -> Result<Project> {
     let source = ui_node("source", StoredKind::Input(image_input()?));
-    let over_red = ui_node("over red", StoredKind::Scene(PlacedScene::new(OVER_RED)));
+    let over_red = ui_node("over red", StoredKind::placing_scene(OVER_RED));
     let image = ui_node(
         "image",
         StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),

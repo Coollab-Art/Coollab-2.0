@@ -7,10 +7,10 @@ use super::{
 };
 use compiler::particles::drive_toggle_id;
 use coollab_formats::ui_graph::ParticleRole;
-use coollab_formats::{AuthoredSceneKind, PinsFrom, PlacedAs, picker_defaults_arriving};
+use coollab_formats::{AuthoredSceneKind, PinsFrom, picker_defaults_arriving};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
-use scene_format::{InterfaceState, Placed};
+use scene_format::InterfaceState;
 use slots::prelude::{BoolValue, Value};
 use slots::{
     ArchetypePart, Arriving, Binding, BoundTypes, CodeEncoding, Dimension, ElementRole, InputSlot,
@@ -42,7 +42,7 @@ pub struct DerivedPins {
     /// The dimension a Rule UiNode's placement binds its pins following the dimension to: its
     /// particle scene's. `None` for any other, bound to what is wired into it. Set with
     /// `interface`.
-    placed_in_dimension: Option<Dimension>,
+    rule_dimension: Option<Dimension>,
     /// The kind of the scene it is placed in. Set with `interface`.
     placed_in_kind: AuthoredSceneKind,
     /// What its scene's interface is where it is placed, from the types
@@ -78,7 +78,7 @@ impl DerivedPins {
     pub(super) fn pending() -> Self {
         Self {
             interface: InterfaceState::Pending,
-            placed_in_dimension: None,
+            rule_dimension: None,
             placed_in_kind: AuthoredSceneKind::Graph,
             binding: Binding::default(),
             picker_defaults: BTreeMap::new(),
@@ -102,11 +102,11 @@ impl DerivedPins {
             AuthoredSceneKind::Particles => entries.particle_role(kind),
             AuthoredSceneKind::Graph => ParticleRole::Ordinary,
         };
-        let placed_in_dimension = match (kind.placement(), placed_in) {
-            (Some((_, PlacedAs::Rule)), AuthoredSceneSpec::Particles(settings)) => {
+        let rule_dimension = match placed_in {
+            AuthoredSceneSpec::Particles(settings) if kind.rule().is_some() => {
                 Some(settings.dimension)
             }
-            _ => None,
+            AuthoredSceneSpec::Particles(_) | AuthoredSceneSpec::Graph => None,
         };
         self.interface = match (&role, kind.pins_from()) {
             // A pack's pins are a rule's, not its scene's: failing when its scene's Inputs collide
@@ -121,10 +121,10 @@ impl DerivedPins {
                         .fix("delete the node"),
                 ),
             },
-            (_, PinsFrom::Rule(rule)) => rule_interface(entries, rule, placed_in_dimension),
+            (_, PinsFrom::Rule(rule)) => rule_interface(entries, rule, rule_dimension),
             (_, PinsFrom::Own(own)) => own.map(Arc::new).into(),
         };
-        self.placed_in_dimension = placed_in_dimension;
+        self.rule_dimension = rule_dimension;
         self.placed_in_kind = placed_in.kind();
         self.particle_role = role.without_scene();
         // What its pickers place while nothing is wired into them, as `entries` now derives the
@@ -141,7 +141,7 @@ impl DerivedPins {
         let binding = match self.interface.ready() {
             // Unbound but for its dimension until the projection binds it.
             Some(interface) => interface
-                .binding(placed_in_dimension, |_| None)
+                .binding(rule_dimension, |_| None)
                 .unwrap_or_else(|_| interface.unbound_binding()),
             None => Binding::default(),
         };
@@ -231,8 +231,8 @@ impl DerivedPins {
 
     /// The dimension a Rule UiNode's placement binds its pins to: its particle scene's. `None`
     /// for any other UiNode.
-    pub fn placed_in_dimension(&self) -> Option<Dimension> {
-        self.placed_in_dimension
+    pub fn rule_dimension(&self) -> Option<Dimension> {
+        self.rule_dimension
     }
 
     /// The type its input `slot` shows, which a value set on it is given in: the type its
@@ -414,8 +414,8 @@ impl<'a> ProjectedNode<'a> {
         self.derived.bound_types()
     }
 
-    pub fn placed_in_dimension(self) -> Option<Dimension> {
-        self.derived.placed_in_dimension()
+    pub fn rule_dimension(self) -> Option<Dimension> {
+        self.derived.rule_dimension()
     }
 
     pub fn scene_input(self, input: InputId) -> Option<&'a InputSlot> {
@@ -507,12 +507,10 @@ pub struct PlacementView<'a> {
 }
 
 impl<'a> PlacementView<'a> {
-    /// The project's scene it places; `None` for a scene it holds inline.
-    pub fn scene(&self) -> Option<SceneId> {
-        match &self.placement.placed {
-            Placed::Scene(scene) => Some(*scene),
-            Placed::Inline(_) => None,
-        }
+    /// The project's entry it places, as a scene, a pack or a rule; `None` for a scene it holds
+    /// inline.
+    pub fn placed_entry(&self) -> Option<SceneId> {
+        self.placement.placed.placed_entry()
     }
 
     /// What it sets on its inputs, read through its pins.

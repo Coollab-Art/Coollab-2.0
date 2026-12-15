@@ -4,7 +4,7 @@
 use super::scene::GraphSource;
 use super::{Document, NodeId, Owner, ProjectedNode, SceneId, UiNode, UiNodeKind};
 use coollab_formats::ui_graph::{self, InputDefault, UiConnection, UiGraph, UiNodeIndex};
-use coollab_formats::{DEFAULT_FUNCTION_INPUT, Nested};
+use coollab_formats::{DEFAULT_FUNCTION_INPUT, NestedUiPlacement};
 use slots::{Side, SlotId};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result};
@@ -117,7 +117,7 @@ impl Document {
 fn ui_node(source: &GraphSource, id: NodeId, node: ProjectedNode<'_>) -> ui_graph::UiNode {
     // TODO(Time) the UiNode's inspector sets its placement's update rate, saved in the document.
     let compile_time_values = node.input_values().compile_time_values();
-    let kind = (node.kind()).with_values(|_| compile_time_values.clone());
+    let kind = (node.kind()).with_values(compile_time_values);
     let mut nested = nested_in(source, id);
     let mut ui_node = ui_graph::UiNode::of_kind(id, kind);
     ui_node.split_inputs = node
@@ -137,7 +137,7 @@ fn ui_node(source: &GraphSource, id: NodeId, node: ProjectedNode<'_>) -> ui_grap
                     .map(|(default, _)| InputDefault::Value(default.into_owned())),
             }
         }
-        UiNodeKind::Placement { .. }
+        UiNodeKind::Placement(_)
         | UiNodeKind::InheritedInput(_)
         | UiNodeKind::Output(_)
         | UiNodeKind::Value(_)
@@ -155,18 +155,17 @@ fn ui_node(source: &GraphSource, id: NodeId, node: ProjectedNode<'_>) -> ui_grap
 /// What the UiNodes nested in the UiNode `owner` of `source` place, by the input each feeds,
 /// those nested in them nested in turn. One whose pins are not known yet is left out, as a wire
 /// from it would be.
-fn nested_in(source: &GraphSource, owner: NodeId) -> BTreeMap<SlotId, Nested> {
+fn nested_in(source: &GraphSource, owner: NodeId) -> BTreeMap<SlotId, NestedUiPlacement> {
     let owned = source.owned_by.get(&owner).into_iter().flatten();
     let nested = owned.filter_map(|id| {
         let node = source.node(*id)?.payload;
         let (_, input) = node.node.owner()?.fed()?;
         let wire = source.owned_wires.get(id)?;
         let output = node.output_pin(wire.from.output)?.path.slot;
-        let (placement, _) = node.node.kind().placement()?;
-        let compile_time_values = node.input_values().compile_time_values();
-        let mut placement = placement.with_values(&|_| compile_time_values.clone());
+        let placement = node.node.kind().placement()?;
+        let mut placement = placement.with_values(node.input_values().compile_time_values());
         placement.nested = nested_in(source, *id);
-        Some((input.clone(), Nested { output, placement }))
+        Some((input.clone(), NestedUiPlacement { output, placement }))
     });
     nested.collect()
 }

@@ -13,7 +13,7 @@ use crate::test_definition::Authored;
 use compiler::BakeSetting;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, StoredKind};
 use glam::DVec2;
 use runtime::ValueKey;
 use scene_format::{SceneId, Scenes};
@@ -259,7 +259,7 @@ fn placing(label: &str, scene: SceneId) -> UiNode {
     UiNode::new(
         NodeId::new(0, utils::stable_hash(label)),
         label,
-        StoredKind::Scene(PlacedScene::new(scene)),
+        StoredKind::placing_scene(scene),
     )
 }
 

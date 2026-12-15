@@ -10,7 +10,7 @@ use crate::coollab_tests::{
 };
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, StoredKind};
 use scene_format::{SceneId, Scenes};
 
 const ROOT: SceneId = SceneId::from_raw(0);
@@ -21,11 +21,8 @@ pub fn test() -> Result<Project> {
     let graph = UiGraph::new(
         ROOT,
         vec![
-            ui_node(
-                "checkerboard",
-                StoredKind::Scene(PlacedScene::new(CHECKERBOARD)),
-            ),
-            ui_node("banded", StoredKind::Scene(PlacedScene::new(BANDED))),
+            ui_node("checkerboard", StoredKind::placing_scene(CHECKERBOARD)),
+            ui_node("banded", StoredKind::placing_scene(BANDED)),
             image_output_node()?,
         ],
         vec![

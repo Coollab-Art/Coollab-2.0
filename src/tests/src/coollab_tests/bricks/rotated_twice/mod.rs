@@ -19,7 +19,7 @@ use compiler::SharedModuleResolver;
 use coollab_formats::GRAPH_UI_NODE_PIN;
 use coollab_formats::ui_graph::UiNode;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BrickText, PlacedScene, StoredKind};
+use coollab_formats::{BrickText, StoredKind};
 use scene_format::SceneId;
 use scene_format::{FileFormat, Scene, SceneHashes, Scenes};
 use std::path::Path;
@@ -84,5 +84,5 @@ fn scenes(bricks: &[(SceneId, &str, PathBuf)]) -> Result<Scenes> {
 
 /// A UiNode placing the scene `scene`, labelled `label`.
 fn placing(label: &str, scene: SceneId) -> UiNode {
-    ui_node(label, StoredKind::Scene(PlacedScene::new(scene)))
+    ui_node(label, StoredKind::placing_scene(scene))
 }

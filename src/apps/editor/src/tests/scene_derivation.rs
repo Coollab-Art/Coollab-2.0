@@ -5,8 +5,8 @@
 
 use super::particles::input_names;
 use super::{nodes, place, redo, reload_library_file, undo};
+use crate::document::NodeId;
 use crate::document::test_support::POST_PROCESS_REORDERED;
-use crate::document::{NodeId, StoredKind};
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 
@@ -14,17 +14,10 @@ const FLOAT_THEN_IMAGE: &str = "float_then_image.fs";
 
 /// Whether the interface of the scene the UiNode `node` places is pending.
 fn is_pending(editor: &TestEditor, node: NodeId) -> bool {
-    let StoredKind::Scene(call) = editor
-        .document()
-        .node(node)
-        .unwrap()
-        .payload
-        .kind()
-        .to_stored()
-    else {
+    let Some(scene) = editor.document().node(node).unwrap().payload.kind().scene() else {
         panic!("a UiNode placing a scene");
     };
-    let scene = editor.document().compilable_scenes().get(call.scene);
+    let scene = editor.document().compilable_scenes().get(scene);
     scene.unwrap().interface().is_pending()
 }
 

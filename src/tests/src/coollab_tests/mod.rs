@@ -20,12 +20,12 @@ use coollab_formats::ui_graph::{
     UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, owned_id, place_owned_defaults,
 };
 use coollab_formats::{
-    BrickText, BuiltInSource, CompileTimeValues, GRAPH_UI_NODE_PIN, InputDeclaration, Nested,
-    OutputDeclaration, PlacedScene, Placement, StoredKind, ValueDeclaration, shipped_modules,
+    BrickText, BuiltInSource, CompileTimeValues, GRAPH_UI_NODE_PIN, InputDeclaration,
+    NestedUiPlacement, OutputDeclaration, Placement, StoredKind, ValueDeclaration, shipped_modules,
 };
 use coollab_scenes::SceneCopySource;
 use runtime::{AuthoredTables, TableId};
-use scene_format::{FileFormat, Placed, Scene, SceneHashes, SceneId, Scenes};
+use scene_format::{FileFormat, Placed, PlacedAs, Scene, SceneHashes, SceneId, Scenes};
 use slots::{BridgeStep, EditingSpec, LeafType, LibraryEntryId, SlotId, SlotType, ValueType};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -164,10 +164,10 @@ fn nest(
     let placement = Placement::new(
         id.of_its_placement(),
         label,
-        Placed::Scene(scene),
+        Placed::Scene(scene, PlacedAs::Scene),
         CompileTimeValues::new(),
     );
-    let nested = Nested {
+    let nested = NestedUiPlacement {
         output: SlotId::new(output)?,
         placement,
     };
@@ -231,11 +231,8 @@ fn into_isf(source: Scene, output: &str, isf: &str) -> Result<Project> {
     let graph = UiGraph::new(
         SceneId::from_raw(0),
         vec![
-            ui_node(
-                "source",
-                StoredKind::Scene(PlacedScene::new(INTO_ISF_SOURCE)),
-            ),
-            ui_node("isf", StoredKind::Scene(PlacedScene::new(isf_id))),
+            ui_node("source", StoredKind::placing_scene(INTO_ISF_SOURCE)),
+            ui_node("isf", StoredKind::placing_scene(isf_id)),
             image_output_node()?,
         ],
         vec![

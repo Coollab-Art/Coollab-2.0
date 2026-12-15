@@ -11,7 +11,6 @@ use super::{
     own_value_input, store,
 };
 use crate::document::Owner;
-use coollab_formats::PlacedAs;
 use egui_noodle::{InPin, OutPin, OutputId, UnknownNode, Wire};
 #[cfg(test)]
 use scene_format::EntryMetadata;
@@ -748,8 +747,14 @@ impl NodeChange {
 /// What the pins of a UiNode of `kind` come from. For one placing a scene: that scene, and what
 /// it places it as (a pack's pins are a rule's). Else its own interface
 /// (`UiNodeKind::own_interface`), `None` for a kind whose pins cannot be drawn.
-fn pins_of(kind: &UiNodeKind) -> (Option<(SceneId, PlacedAs)>, Option<Interface>) {
-    let placed = (kind.placement()).map(|(placement, placed_as)| (placement.scene_id(), placed_as));
+fn pins_of(
+    kind: &UiNodeKind,
+) -> (
+    Option<(SceneId, coollab_formats::Placing)>,
+    Option<Interface>,
+) {
+    let placed =
+        (kind.placement()).map(|placement| (placement.scene_id(), placement.placed.clone()));
     (placed, kind.own_interface().and_then(Result::ok))
 }
 
@@ -806,7 +811,7 @@ impl GraphSource {
                     owner,
                 } = authored.into_ui_node(id, label);
                 let slot_values = match kind.placement() {
-                    Some((placement, _)) => &placement.values.slot_values,
+                    Some(placement) => &placement.values.slot_values,
                     None => &own_values,
                 };
                 let pins_changed = pins_of(&existing.payload.kind) != pins_of(&kind);
@@ -903,7 +908,7 @@ impl GraphSource {
             };
             let binding = match derived.interface() {
                 Some(interface) => interface
-                    .binding(derived.placed_in_dimension(), |slot| {
+                    .binding(derived.rule_dimension(), |slot| {
                         match self.source_of(id, slot) {
                             Some(_) => self.wired_arriving(id, slot),
                             None => derived.picker_defaults.get(slot).cloned(),

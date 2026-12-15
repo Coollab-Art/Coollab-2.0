@@ -10,7 +10,7 @@ use crate::test_definition::Authored;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, ValueDeclaration, own_ui_node_value_key,
+    BrickText, GRAPH_UI_NODE_PIN, StoredKind, ValueDeclaration, own_ui_node_value_key,
     shipped_modules,
 };
 use runtime::ValueKey;
@@ -107,5 +107,5 @@ fn scenes() -> Result<Scenes> {
 
 /// A UiNode placing the scene `scene`, labelled `label`.
 fn placing(label: &str, scene: SceneId) -> UiNode {
-    ui_node(label, StoredKind::Scene(PlacedScene::new(scene)))
+    ui_node(label, StoredKind::placing_scene(scene))
 }

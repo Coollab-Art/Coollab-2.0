@@ -3,7 +3,7 @@ use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
 use crate::ui_graph::NodeId;
 use crate::ui_graph::place::is_wired;
 use crate::ui_graph::{UiGraph, UiNodeIndex};
-use crate::{PlacedAs, TableUse, UiNodeKind};
+use crate::{HoldsPlaced, PlacedAs, TableUse, UiNodeKindOf};
 use scene_format::Placed;
 use scene_format::SceneId;
 use scene_format::{InterfaceState, Scenes};
@@ -136,67 +136,67 @@ impl ParticleRole<&ParticleScene> {
 /// What a UiNode of `kind` is to the system of a particle scene placing the scenes of `scenes`,
 /// the rules of `rules` and the particle scenes of `packs`: the one place telling a pack, a
 /// renderer and a spawner from the other UiNodes.
-pub fn particle_role<'a, A>(
-    kind: &UiNodeKind<A>,
+pub fn particle_role<'a, P: HoldsPlaced>(
+    kind: &UiNodeKindOf<P>,
     scenes: &Scenes,
     rules: &ParticleRules,
     packs: &'a ParticleScenes,
 ) -> ParticleRole<&'a ParticleScene> {
     match kind {
-        UiNodeKind::Placement {
-            placed_as: PlacedAs::Rule,
-            ..
-        } => match kind.rule() {
-            Some(entry) => ParticleRole::Rule {
-                entry,
-                spawns: (rules.get(&entry))
-                    .and_then(|rule| rule.as_ref().ok())
-                    .is_some_and(|rule| rule.declaration.is_spawner()),
-            },
-            None => ParticleRole::Ordinary,
-        },
-        UiNodeKind::TableOfParticles(declaration) => match declaration.table_use {
+        UiNodeKindOf::TableOfParticles(declaration) => match declaration.table_use {
             TableUse::Population => ParticleRole::Population,
             TableUse::Spawner => ParticleRole::TableSpawner,
         },
-        // A pack as the user placed it, never because of its host
-        // (`301-Particle Scene Placements.md`).
-        UiNodeKind::Placement {
-            placement,
-            placed_as,
-        } => {
-            let Placed::Scene(placed) = placement.placed else {
-                return ParticleRole::Ordinary;
-            };
-            let scene = scenes.get(placed);
-            let interface = match &scene {
-                Ok(scene) => scene.interface().as_ref(),
-                Err(error) => InterfaceState::Failed(error),
-            };
-            match (placed_as, packs.get(&placed), interface) {
-                (PlacedAs::Pack, Some(scene), _) => ParticleRole::Pack(scene),
-                // Its scene gone or not loading says so.
-                (_, _, InterfaceState::Failed(error)) => ParticleRole::Unloaded(error.clone()),
-                // Its host is pending too, and told apart once its scene lands.
-                (_, _, InterfaceState::Pending) => ParticleRole::Ordinary,
-                (PlacedAs::Pack, None, InterfaceState::Ready(_)) => ParticleRole::Unloaded(
-                    user_error!("the scene {placed} packed here is no particle scene")
-                        .fix("place it as a scene, from the nodes menu's Images tab"),
-                ),
-                (PlacedAs::Scene | PlacedAs::Rule, _, InterfaceState::Ready(interface)) => {
-                    match interface.rendered_table_input() {
-                        Some(input) => ParticleRole::Renderer {
-                            particles: input.contract.id.clone(),
-                        },
-                        None => ParticleRole::Ordinary,
-                    }
-                }
+        UiNodeKindOf::Placement(placement) => match placement.placed() {
+            Placed::Rule(entry) => ParticleRole::Rule {
+                entry: *entry,
+                spawns: (rules.get(entry))
+                    .and_then(|rule| rule.as_ref().ok())
+                    .is_some_and(|rule| rule.declaration.is_spawner()),
+            },
+            Placed::Inline(_) => ParticleRole::Ordinary,
+            // A pack as the user placed it, never because of its host
+            // (`301-Particle Scene Placements.md`).
+            Placed::Scene(placed, placed_as) => scene_role(*placed, *placed_as, scenes, packs),
+        },
+        UiNodeKindOf::Input(_)
+        | UiNodeKindOf::InheritedInput(_)
+        | UiNodeKindOf::Output(_)
+        | UiNodeKindOf::Value(_) => ParticleRole::Ordinary,
+    }
+}
+
+/// What a UiNode placing the scene `placed` as `placed_as` is to the system of a particle scene
+/// ([`particle_role`]).
+fn scene_role<'a>(
+    placed: SceneId,
+    placed_as: PlacedAs,
+    scenes: &Scenes,
+    packs: &'a ParticleScenes,
+) -> ParticleRole<&'a ParticleScene> {
+    let scene = scenes.get(placed);
+    let interface = match &scene {
+        Ok(scene) => scene.interface().as_ref(),
+        Err(error) => InterfaceState::Failed(error),
+    };
+    match (placed_as, packs.get(&placed), interface) {
+        (PlacedAs::Pack, Some(scene), _) => ParticleRole::Pack(scene),
+        // Its scene gone or not loading says so.
+        (_, _, InterfaceState::Failed(error)) => ParticleRole::Unloaded(error.clone()),
+        // Its host is pending too, and told apart once its scene lands.
+        (_, _, InterfaceState::Pending) => ParticleRole::Ordinary,
+        (PlacedAs::Pack, None, InterfaceState::Ready(_)) => ParticleRole::Unloaded(
+            user_error!("the scene {placed} packed here is no particle scene")
+                .fix("place it as a scene, from the nodes menu's Images tab"),
+        ),
+        (PlacedAs::Scene, _, InterfaceState::Ready(interface)) => {
+            match interface.rendered_table_input() {
+                Some(input) => ParticleRole::Renderer {
+                    particles: input.contract.id.clone(),
+                },
+                None => ParticleRole::Ordinary,
             }
         }
-        UiNodeKind::Input(_)
-        | UiNodeKind::InheritedInput(_)
-        | UiNodeKind::Output(_)
-        | UiNodeKind::Value(_) => ParticleRole::Ordinary,
     }
 }
 

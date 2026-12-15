@@ -33,7 +33,7 @@ impl Command for PickImplementation {
         let edits = {
             let placement = (ctx.document.placement(self.node))
                 .with_internal_context(|| format!("node {} places no scene", self.node))?;
-            if placement.scene() == kind.unplaced().scene() {
+            if placement.placed_entry() == kind.placed_entry() {
                 return Ok(CommandOutput::Nothing.into());
             }
             let placed = (ctx.document.entry_interface(self.node))

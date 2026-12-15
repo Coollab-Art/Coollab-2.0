@@ -16,7 +16,7 @@ use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, PlacedScene, StoredKind,
+    BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, OutputDeclaration, StoredKind,
     own_ui_node_value_key,
 };
 use coollab_scenes::SceneCopySource;
@@ -44,7 +44,7 @@ pub fn test() -> Result<Project> {
             half,
             ui_node(
                 "x greater than y",
-                StoredKind::Scene(PlacedScene::new(X_GREATER_THAN_Y)),
+                StoredKind::placing_scene(X_GREATER_THAN_Y),
             ),
             ui_node("keep", StoredKind::Output(bool_output("keep")?)),
         ],
@@ -55,7 +55,7 @@ pub fn test() -> Result<Project> {
         ],
     );
 
-    let mut filtered = ui_node("filtered", StoredKind::Scene(PlacedScene::new(FILTER)));
+    let mut filtered = ui_node("filtered", StoredKind::placing_scene(FILTER));
     // Picked for its predicate: nested in it.
     nest(
         &mut filtered,
@@ -66,10 +66,7 @@ pub fn test() -> Result<Project> {
     Ok(Project {
         graph: UiGraph::new(
             ROOT,
-            vec![
-                ui_node("rows", StoredKind::Scene(PlacedScene::new(ROWS))),
-                filtered,
-            ],
+            vec![ui_node("rows", StoredKind::placing_scene(ROWS)), filtered],
             vec![wire(0, "table", 1, "table")?],
         ),
         shown: UiNodeIndex(1),

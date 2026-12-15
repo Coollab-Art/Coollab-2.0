@@ -38,7 +38,7 @@ impl Command for PickScene {
         }
         let owner = (ctx.document.node(self.node))
             .with_internal_context(|| format!("picking a scene for node {}", self.node))?;
-        if owner.payload.kind().scene_or_rule_entry().is_none() {
+        if owner.payload.kind().placed_entry().is_none() {
             return Err(internal_error!(
                 "picking a scene for node {}, which places neither a scene nor a rule",
                 self.node

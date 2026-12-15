@@ -16,7 +16,7 @@ fn audio_levels_compiles_hearing_the_audio_inherited() {
     let previewed = Previewed {
         graph: UiGraph::of_kinds(
             GRAPH_ID,
-            vec![StoredKind::AudioLevels(AudioBands::default())],
+            vec![StoredKind::audio_levels(AudioBands::default())],
         ),
         shown: UiNodeIndex(0),
     };
@@ -38,7 +38,7 @@ fn audio_levels_compiles_once_its_bands_are_edited() {
         .and_then(|bands| bands.with_band_removed(BandId::from_raw(3)))
         .unwrap();
     let previewed = Previewed {
-        graph: UiGraph::of_kinds(GRAPH_ID, vec![StoredKind::AudioLevels(bands)]),
+        graph: UiGraph::of_kinds(GRAPH_ID, vec![StoredKind::audio_levels(bands)]),
         shown: UiNodeIndex(0),
     };
     compile(&previewed).unwrap();

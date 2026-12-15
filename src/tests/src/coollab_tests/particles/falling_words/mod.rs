@@ -23,8 +23,8 @@ use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
-    RuleCall, StoredKind, TableUse,
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, StoredKind,
+    TableUse,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -41,20 +41,16 @@ pub fn test() -> Result<Project> {
     let particles = UiGraph::new(
         PARTICLES,
         vec![
-            ui_node(1, "words", StoredKind::Scene(PlacedScene::new(WORDS))),
+            ui_node(1, "words", StoredKind::placing_scene(WORDS)),
             ui_node(2, "particles from table", TableUse::Population.kind()),
-            ui_node(3, "gravity", StoredKind::Rule(RuleCall { entry: GRAVITY })),
+            ui_node(3, "gravity", StoredKind::placing_rule(GRAVITY)),
         ],
         vec![wire(0, "table", 1, GRAPH_UI_NODE_PIN)?],
     );
     let root = UiGraph::new(
         ROOT,
         vec![
-            ui_node(
-                5,
-                "particles",
-                StoredKind::Scene(PlacedScene::new(PARTICLES)),
-            ),
+            ui_node(5, "particles", StoredKind::placing_scene(PARTICLES)),
             ui_node(
                 6,
                 "image",

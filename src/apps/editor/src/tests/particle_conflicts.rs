@@ -26,7 +26,7 @@ use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
 use compiler::particles::Dimension;
-use coollab_formats::PlacedScene;
+
 use coollab_formats::ui_graph::ParticleHint;
 use egui::Pos2;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -396,12 +396,11 @@ fn a_particle_scene_of_another_dimension_is_no_pack() {
     });
     assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
     let placements = editor.document().placements();
-    let may_place = |kind: StoredKind| {
-        (editor.document()).verify_may_place(host, &kind.unplaced(), &placements)
-    };
-    let packed = may_place(StoredKind::pack(three));
+    let may_place =
+        |kind: StoredKind| (editor.document()).verify_may_place(host, &kind, &placements);
+    let packed = may_place(StoredKind::placing_pack(three));
     assert_eq!(packed.unwrap_err().kind(), utils::ErrorKind::User);
-    may_place(StoredKind::Scene(PlacedScene::new(three))).unwrap();
+    may_place(StoredKind::placing_scene(three)).unwrap();
 }
 
 /// A rule file changed on disk while the project is open is the most recent
@@ -440,17 +439,9 @@ fn an_undo_after_a_user_file_rule_update_restores_the_toggles_it_changed() {
     reload_entry(&mut editor, (entry, warnings));
     editor.settle();
     assert!(drives_position(&editor, sphere));
-    let StoredKind::Rule(rule) = editor
-        .document()
-        .node(spray)
-        .unwrap()
-        .payload
-        .kind()
-        .to_stored()
-    else {
+    let Some(copy) = editor.document().node(spray).unwrap().payload.kind().rule() else {
         panic!("a rule");
     };
-    let copy = rule.entry;
 
     editor
         .run_command(scene::UpdateFromOrigin { scene: copy })
@@ -516,17 +507,16 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     forget_library_files(&mut editor, [entry.location().clone()]);
     reload_entry(&mut editor, (entry, warnings));
     editor.settle();
-    let StoredKind::Rule(rule) = editor
+    let Some(copy) = editor
         .document()
         .node(sphere)
         .unwrap()
         .payload
         .kind()
-        .to_stored()
+        .rule()
     else {
         panic!("a rule");
     };
-    let copy = rule.entry;
     editor
         .run_command(scene::UpdateFromOrigin { scene: copy })
         .unwrap();

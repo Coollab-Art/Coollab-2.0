@@ -5,9 +5,7 @@
 //! history ([`Document::converge_owned_nodes_and_tables`]).
 
 use super::scene::GraphSource;
-use super::{
-    Document, Edit, NodeId, Owner, PlacedScene, PlacementValues, StoredKind, input_id, output_id,
-};
+use super::{Document, Edit, NodeId, Owner, PlacementValues, StoredKind, input_id, output_id};
 use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{
@@ -84,12 +82,12 @@ impl Document {
         steps.into_iter().map(|(_, step)| step).collect()
     }
 
-    /// The interface of the entry `node` places, as a scene ([`coollab_formats::UiNodeKind::scene_or_rule_entry`]):
+    /// The interface of the entry `node` places, as a scene ([`coollab_formats::UiNodeKind::placed_entry`]):
     /// what says which of its inputs place a function. A rule's own pins, reflected for its
     /// kernels, keep none of its Brick's carriers. `None` for an intrinsic UiNode, or one not
     /// ready.
     pub fn entry_interface(&self, node: NodeId) -> Option<&Arc<Interface>> {
-        let entry = self.node(node)?.payload.kind().scene_or_rule_entry()?;
+        let entry = self.node(node)?.payload.kind().placed_entry()?;
         self.compilable_scenes().interface(entry)
     }
 
@@ -313,7 +311,7 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
         .collect();
     let mut positions = BTreeMap::new();
     for owned in plan.placed {
-        let kind = StoredKind::Scene(PlacedScene::new(owned.scene));
+        let kind = StoredKind::placing_scene(owned.scene);
         let pos = match owned.owner.node() {
             Some(owner) => (positions.get(&owner).copied())
                 .or_else(|| Some(source.node(owner)?.pos))
@@ -339,7 +337,7 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
             owner,
             input,
             output: output_id(nested.output.as_str()),
-            kind: StoredKind::Scene(PlacedScene::new(nested.scene)),
+            kind: StoredKind::placing_scene(nested.scene),
             values_set_by_owner: nested.values_set_by_owner,
         });
     }

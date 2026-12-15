@@ -13,7 +13,7 @@ use crate::test_definition::Authored;
 use compiler::gpu_helpers::DRAWN_FUNCTION_INPUT;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{DrawnBy, PlacedScene, StoredKind};
+use coollab_formats::{DrawnBy, StoredKind};
 use runtime::{AuthoredTables, TableId, ValueKey};
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{EnumOption, EnumValue, Value};
@@ -93,7 +93,7 @@ fn shipped_drawn(
     let node = UiNode::new(
         NodeId::new(0, utils::stable_hash(name)),
         name,
-        StoredKind::Scene(PlacedScene::new(SHOWN)),
+        StoredKind::placing_scene(SHOWN),
     );
     let at = |input: &str| -> Result<SlotPath> { Ok(SlotPath::of_slot(SlotId::new(input)?)) };
     let mut tables = AuthoredTables::new();
@@ -117,7 +117,7 @@ fn shipped_drawn(
     let drawing = UiNode::new(
         NodeId::new(0, utils::stable_hash(drawn_by.built_in().id)),
         drawn_by.built_in().id,
-        StoredKind::Scene(PlacedScene::new(DRAWING)),
+        StoredKind::placing_scene(DRAWING),
     );
     let mut scenes = Scenes::new();
     add_shipped_brick(&mut scenes, SHOWN, name)?;

@@ -8,7 +8,7 @@ use crate::Result;
 use crate::coollab_tests::{Project, copied_scene, image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, StoredKind};
 use scene_format::{SceneId, Scenes};
 use slots::ResolutionScale;
 use utils::OptionExt;
@@ -27,7 +27,7 @@ pub fn test_scene_at_half() -> Result<Project> {
 
 /// The stripes placed by a UiNode at `node_scale`, in a scene at `scene_scale`.
 fn stripes(node_scale: f64, scene_scale: f64) -> Result<Project> {
-    let mut stripes = ui_node("stripes", StoredKind::Scene(PlacedScene::new(STRIPES)));
+    let mut stripes = ui_node("stripes", StoredKind::placing_scene(STRIPES));
     (stripes
         .placement_mut()
         .internal_context("Stripes places no scene")?

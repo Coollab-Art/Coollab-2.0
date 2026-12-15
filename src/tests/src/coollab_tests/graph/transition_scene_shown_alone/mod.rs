@@ -9,7 +9,7 @@ use crate::coollab_tests::{Project, shipped_brick, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, GraphTemplate, PlacedScene, StoredKind, UiNodeKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, GraphTemplate, StoredKind, UiNodeKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::ArchetypePart;
@@ -37,7 +37,7 @@ pub fn test() -> Result<Project> {
     let to = at(ArchetypePart::TransitionTo);
     let output = at(ArchetypePart::TransitionOutput);
     let fade = nodes.len();
-    nodes.push(ui_node("fade", StoredKind::Scene(PlacedScene::new(FADE))));
+    nodes.push(ui_node("fade", StoredKind::placing_scene(FADE)));
     let wires = vec![
         wire(from, GRAPH_UI_NODE_PIN, fade, "start_image")?,
         wire(to, GRAPH_UI_NODE_PIN, fade, "end_image")?,

@@ -4,7 +4,9 @@ use crate::command::{
 };
 use crate::document::{Document, NodeId, ProjectedNode, StoredKind};
 use crate::node_graph::NodeGraphState;
+use coollab_formats::InlineScene;
 use egui_noodle::Node;
+use scene_format::Placed;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -83,8 +85,8 @@ fn node_json(id: NodeId, node: &Node<ProjectedNode<'_>>) -> serde_json::Value {
             .map(|(value, _)| value.into_owned())
     };
     let payload = match node.payload.kind().to_stored() {
-        StoredKind::Scene(node) => json!({ "scene": node.scene }),
-        StoredKind::Rule(rule) => json!({ "rule": rule.entry }),
+        StoredKind::Placement(Placed::Scene(scene, _)) => json!({ "scene": scene }),
+        StoredKind::Placement(Placed::Rule(entry)) => json!({ "rule": entry }),
         StoredKind::TableOfParticles(table) => json!({ "table_of_particles": table.table_use }),
         StoredKind::Input(input) => json!({
             "input": input.id,
@@ -99,11 +101,13 @@ fn node_json(id: NodeId, node: &Node<ProjectedNode<'_>>) -> serde_json::Value {
             "label": value.label,
             "editing_spec": value.editing_spec,
         }),
-        StoredKind::Expression(expression) => json!({
+        StoredKind::Placement(Placed::Inline(InlineScene::Expression(expression))) => json!({
             "code": expression.code(),
             "returns": expression.returns(),
         }),
-        StoredKind::AudioLevels(bands) => json!({ "bands": bands.bands() }),
+        StoredKind::Placement(Placed::Inline(InlineScene::AudioLevels(bands))) => {
+            json!({ "bands": bands.bands() })
+        }
     };
     // By slot name; a value whose input is gone shows its input id.
     let slot_values: serde_json::Map<String, serde_json::Value> = node

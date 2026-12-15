@@ -11,7 +11,7 @@ use crate::coollab_tests::nest;
 use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, StoredKind};
 use runtime::ValueKey;
 use scene_format::{Scene, SceneHashes};
 use slots::prelude::{NumberValue, Value};
@@ -23,7 +23,7 @@ pub fn test() -> Result<Project> {
         DISK_GRAPH,
         vec![
             ui_node("radius", StoredKind::Input(radius_input()?)),
-            ui_node("disk", StoredKind::Scene(PlacedScene::new(DISK))),
+            ui_node("disk", StoredKind::placing_scene(DISK)),
             ui_node("shape", StoredKind::Output(shape_output()?)),
         ],
         vec![
@@ -37,7 +37,7 @@ pub fn test() -> Result<Project> {
         SceneHashes::of_whole_source(0),
         GraphScene::new(disk_of_a_radius, scenes.clone()),
     ));
-    let mut outline = ui_node("outline", StoredKind::Scene(PlacedScene::new(OUTLINE)));
+    let mut outline = ui_node("outline", StoredKind::placing_scene(OUTLINE));
     let picked = nest(&mut outline, "shape", (DISK_GRAPH, "disk graph"), "shape")?;
     let radius = (
         ValueKey::AuthoredValue {

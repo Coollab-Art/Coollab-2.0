@@ -12,7 +12,7 @@ use crate::coollab_tests::{image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::UiNode;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BrickText, PlacedScene, shipped_modules};
+use coollab_formats::{BrickText, shipped_modules};
 use coollab_formats::{GRAPH_UI_NODE_PIN, InheritedInputDeclaration, StoredKind};
 use scene_format::SceneId;
 use scene_format::{FileFormat, Scene, SceneHashes, Scenes};
@@ -70,5 +70,5 @@ fn scenes(bricks: &[(SceneId, &str, PathBuf)]) -> Result<Scenes> {
 
 /// A UiNode placing the scene `scene`, labelled `label`.
 fn placing(label: &str, scene: SceneId) -> UiNode {
-    ui_node(label, StoredKind::Scene(PlacedScene::new(scene)))
+    ui_node(label, StoredKind::placing_scene(scene))
 }

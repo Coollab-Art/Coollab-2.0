@@ -10,7 +10,7 @@ use compiler::SharedModuleResolver;
 use compiler::particles::ParticleShape;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiNode, UiNodeIndex};
-use coollab_formats::{BrickText, PlacedScene, StoredKind};
+use coollab_formats::{BrickText, StoredKind};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use std::path::Path;
 
@@ -31,15 +31,11 @@ pub fn test() -> Result<Project> {
     TableParticles {
         shape: ParticleShape::Disk,
         nodes: vec![
-            UiNode::new(
-                NodeId::new(0, 3),
-                "star",
-                StoredKind::Scene(PlacedScene::new(STAR)),
-            ),
+            UiNode::new(NodeId::new(0, 3), "star", StoredKind::placing_scene(STAR)),
             UiNode::new(
                 NodeId::new(0, 4),
                 "sprites",
-                StoredKind::Scene(PlacedScene::new(SPRITES)),
+                StoredKind::placing_scene(SPRITES),
             ),
         ],
         connections: vec![UiConnection::new(

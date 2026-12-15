@@ -505,9 +505,9 @@ impl DerivedEntries {
     }
 
     /// What a UiNode of `kind` placed in a particle scene is to its system.
-    pub fn particle_role<A>(
+    pub fn particle_role<P: coollab_formats::HoldsPlaced>(
         &self,
-        kind: &coollab_formats::UiNodeKind<A>,
+        kind: &coollab_formats::UiNodeKindOf<P>,
     ) -> ParticleRole<&ParticleScene> {
         let rules = self.particle_rules(kind.rule());
         particle_role(kind, &self.scenes, &rules, &self.particle_scenes)

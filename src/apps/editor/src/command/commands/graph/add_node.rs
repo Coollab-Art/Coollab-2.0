@@ -269,7 +269,7 @@ fn wired_pins(
     }
     let interface =
         (placing.interface(ctx, into)).with_context(|| format!("{} is gone", placing.name()))?;
-    let placed_in = placing.placed_in_dimension(ctx, into);
+    let placed_in = placing.rule_dimension(ctx, into);
     let fits = fit(ctx.document, &interface, placed_in, wire).with_context(|| match wire {
         WireToFit::Dangling(_) => format!("{} cannot complete the wire", placing.name()),
         WireToFit::Between(_) => format!("{} cannot sit on the wire", placing.name()),

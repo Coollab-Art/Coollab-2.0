@@ -15,7 +15,7 @@ use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
+use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, StoredKind};
 use coollab_scenes::{EntryLocation, LibraryEntry, LibraryModules, MODULES_FOLDER};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::Package;
@@ -27,8 +27,8 @@ const DIAMOND: SceneId = SceneId::from_raw(1);
 const RING: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let diamond = ui_node("diamond", StoredKind::Scene(PlacedScene::new(DIAMOND)));
-    let ring = ui_node("ring", StoredKind::Scene(PlacedScene::new(RING)));
+    let diamond = ui_node("diamond", StoredKind::placing_scene(DIAMOND));
+    let ring = ui_node("ring", StoredKind::placing_scene(RING));
     let image = ui_node(
         "image",
         StoredKind::Output(image_output(SlotType::Leaf(LeafType::IMAGE))?),

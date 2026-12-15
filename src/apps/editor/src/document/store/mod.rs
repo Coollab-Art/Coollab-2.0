@@ -695,7 +695,7 @@ pub(super) fn from_loro<T: DeserializeOwned>(value: LoroValue) -> Result<T> {
 mod tests {
     use super::nodes::node;
     use super::*;
-    use crate::document::{PlacedScene, QualityTrade, StoredKind};
+    use crate::document::{QualityTrade, StoredKind};
     use egui::Pos2;
 
     /// Never left out: the files it reads would then look unused, and a
@@ -739,7 +739,7 @@ mod tests {
         )
         .unwrap();
         let node_id = "1:1".parse::<NodeId>().unwrap();
-        let kind = StoredKind::Scene(PlacedScene::new(SceneId::from_raw(2)));
+        let kind = StoredKind::placing_scene(SceneId::from_raw(2));
         insert_node(&doc, id, node_id, &kind, Pos2::ZERO).unwrap();
         scene(&doc, id).unwrap().delete(RESOLUTION_SCALE).unwrap();
         let stored_node = node(&doc, id, node_id).unwrap();

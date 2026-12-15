@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     BrickText, BuiltInSource, ParticleRules, ParticleScene, ParticleSceneSettings, ParticleScenes,
 };
-use crate::{CompileTimeValues, PlacedScene, own_ui_node_value_key, shipped_modules};
+use crate::{CompileTimeValues, PlacedAs, own_ui_node_value_key, shipped_modules};
 use compiler::hir_graph::HirNode;
 use compiler::ir::UpdateRate;
 use compiler::ir::{HirBundle, HirBundleMember};
@@ -234,7 +234,7 @@ fn build_preview(previewed: &Previewed, scenes: &Scenes) -> Result<(HirGraph, Ve
 }
 
 fn ui_node(scene: SceneId, label: &str) -> UiNode {
-    ui_node_of(StoredKind::Scene(PlacedScene::new(scene)), label)
+    ui_node_of(StoredKind::placing_scene(scene), label)
 }
 
 fn ui_node_of(kind: StoredKind, label: &str) -> UiNode {
@@ -248,10 +248,10 @@ fn nesting(mut owner: UiNode, input: &str, scene: SceneId, label: &str, output: 
     let placement = Placement::new(
         id.of_its_placement(),
         label,
-        Placed::Scene(scene),
+        Placed::Scene(scene, PlacedAs::Scene),
         CompileTimeValues::new(),
     );
-    let nested = Nested {
+    let nested = NestedUiPlacement {
         output: SlotId::new(output).unwrap(),
         placement,
     };
@@ -383,7 +383,7 @@ fn unwired_inputs_read(executable: &Executable) -> Vec<(NodeId, String)> {
 #[test]
 fn two_placements_sharing_a_label_keep_separate_unwired_values() {
     let first = ui_node(GENERATOR_ID, "same");
-    let generator = StoredKind::Scene(PlacedScene::new(GENERATOR_ID));
+    let generator = StoredKind::placing_scene(GENERATOR_ID);
     let second = UiNode::new(NodeId::new(1, 1), "same", generator);
     let previewed = Previewed {
         graph: UiGraph::new(

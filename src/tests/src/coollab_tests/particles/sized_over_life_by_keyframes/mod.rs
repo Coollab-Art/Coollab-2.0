@@ -16,7 +16,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings,
-    ParticleScenes, PlacedScene, RuleCall, StoredKind,
+    ParticleScenes, StoredKind,
 };
 use runtime::{AuthoredTables, TableId, ValueKey};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -51,11 +51,7 @@ pub fn test() -> Result<Project> {
             ui_node(1, "spray", rule(SPRAY)),
             ui_node(2, "lifetime", rule(LIFETIME)),
             ui_node(3, "shrink", rule(SIZE_OVER_LIFE)),
-            UiNode::new(
-                keyframes,
-                "keyframes",
-                StoredKind::Scene(PlacedScene::new(KEYFRAMES)),
-            ),
+            UiNode::new(keyframes, "keyframes", StoredKind::placing_scene(KEYFRAMES)),
             born_large,
         ],
         vec![UiConnection::new(
@@ -99,11 +95,7 @@ fn root() -> Result<UiGraph> {
     Ok(UiGraph::new(
         ROOT,
         vec![
-            ui_node(
-                10,
-                "particles",
-                StoredKind::Scene(PlacedScene::new(PARTICLES)),
-            ),
+            ui_node(10, "particles", StoredKind::placing_scene(PARTICLES)),
             ui_node(
                 11,
                 "image",
@@ -184,7 +176,7 @@ fn beside_the_test(file: &str) -> PathBuf {
 }
 
 fn rule(entry: SceneId) -> StoredKind {
-    StoredKind::Rule(RuleCall { entry })
+    StoredKind::placing_rule(entry)
 }
 
 fn ui_node(counter: u64, label: &str, kind: StoredKind) -> UiNode {

@@ -262,7 +262,7 @@ mod tests {
     use super::*;
     use crate::ParticleSceneSettings;
     use crate::ui_graph::tests::{PACK, particle_rule, with_pack};
-    use crate::{ParticleRules, ParticleScenes, RuleCall, StoredKind, TableUse};
+    use crate::{ParticleRules, ParticleScenes, StoredKind, TableUse};
     use compiler::particles::Dimension;
     use compiler::particles::ParticleShape;
     use scene_format::SceneId;
@@ -353,7 +353,7 @@ fn init() -> f32 { return 3.4028235e38; }
     }
 
     fn rule(entry: SceneId) -> StoredKind {
-        StoredKind::Rule(RuleCall { entry })
+        StoredKind::placing_rule(entry)
     }
 
     fn population() -> StoredKind {
@@ -493,7 +493,7 @@ fn init() -> f32 { return 3.4028235e38; }
         let (scenes, packs) = with_pack(Scenes::new(), &rules(), vec![rule(SPRAY), rule(CLICK)]);
         let resolve =
             |ui_graph: &UiGraph, winners: &[u64]| resolve_in(ui_graph, &scenes, &packs, winners);
-        let packed = || StoredKind::pack(PACK);
+        let packed = || StoredKind::placing_pack(PACK);
         assert_eq!(resolve(&graph(vec![packed()]), &[1]), []);
         assert_eq!(
             resolve(&graph(vec![packed(), rule(SPHERE)]), &[2]),

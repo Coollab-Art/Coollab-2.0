@@ -162,7 +162,7 @@ impl Document {
     /// they depend on - what its pickers place while nothing is wired into them, which types
     /// them, among them.
     pub(super) fn entries_shaping_pins_of(&self, node: &UiNode) -> BTreeSet<SceneId> {
-        self.with_dependencies(node.entries())
+        self.with_dependencies(node.placed_entry())
     }
 
     /// `ids`, and every copy they depend on, theirs included.
@@ -210,13 +210,10 @@ impl Document {
                     .flat_map(DefaultFunction::entries)
                     .collect()
             };
-        let placed = placed.entries();
-        // Not the placed entries' every dependency: a default behind a wired input runs nothing.
+        let placed = placed.placed_entry();
+        // Not the placed entry's every dependency: a default behind a wired input runs nothing.
         let mut runs = Vec::new();
-        for entry in &placed {
-            let Some(dependencies) = self.dependencies(*entry) else {
-                continue;
-            };
+        if let Some(dependencies) = placed.and_then(|entry| self.dependencies(entry)) {
             runs.extend(dependencies.modules.values().flatten());
             runs.extend(
                 (unwired_defaults.iter())
@@ -239,12 +236,11 @@ impl Document {
         if updates.is_empty() {
             return Vec::new();
         }
-        let placed = self.node(node).map(|node| node.payload.entries());
-        let placed = placed.unwrap_or_default();
+        let placed = self.node(node).and_then(|node| node.payload.placed_entry());
         let mut outdated: Vec<SceneId> = (self.entries_used_by(node).into_iter())
             .filter(|entry| updates.contains_key(entry))
             .collect();
-        outdated.sort_by_key(|entry| !placed.contains(entry));
+        outdated.sort_by_key(|entry| placed != Some(*entry));
         outdated
     }
 
@@ -282,7 +278,7 @@ mod tests {
     };
     use super::super::{AuthoredIdMinter, Edit, NewVersion, Origin, StoredKind, output_id};
     use super::*;
-    use coollab_formats::PlacedScene;
+
     use coollab_scenes::{LibraryEntry, SceneLibrary};
     use egui::Pos2;
     use egui_noodle::{InPin, OutPin, Wire};
@@ -364,7 +360,7 @@ fn main(p: vec2f) -> f32 {{
         Edit::AddNode {
             id,
             scene: scene(document),
-            kind: StoredKind::Scene(PlacedScene::new(entry)),
+            kind: StoredKind::placing_scene(entry),
             pos: Pos2::ZERO,
         }
         .apply(document)

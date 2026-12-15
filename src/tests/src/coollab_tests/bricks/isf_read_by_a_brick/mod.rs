@@ -11,7 +11,7 @@ use crate::coollab_tests::ui_node;
 use crate::coollab_tests::{Project, copied_scene};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, StoredKind};
 use scene_format::{SceneId, Scenes};
 use slots::{LeafType, SlotId, SlotType};
 
@@ -37,11 +37,8 @@ pub fn test() -> Result<Project> {
     let graph = UiGraph::new(
         SceneId::from_raw(0),
         vec![
-            ui_node("tiles", StoredKind::Scene(PlacedScene::new(TILES))),
-            ui_node(
-                "zoomed out",
-                StoredKind::Scene(PlacedScene::new(ZOOMED_OUT)),
-            ),
+            ui_node("tiles", StoredKind::placing_scene(TILES)),
+            ui_node("zoomed out", StoredKind::placing_scene(ZOOMED_OUT)),
             ui_node("image", StoredKind::Output(image)),
         ],
         vec![

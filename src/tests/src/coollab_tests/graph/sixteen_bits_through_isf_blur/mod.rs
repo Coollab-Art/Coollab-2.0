@@ -14,7 +14,7 @@ use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, StoredKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::SlotType;
@@ -26,9 +26,9 @@ const BLUR: SceneId = SceneId::from_raw(2);
 const STRETCH: SceneId = SceneId::from_raw(3);
 
 pub fn test() -> Result<Project> {
-    let gradient = ui_node("gradient", StoredKind::Scene(PlacedScene::new(GRADIENT)));
-    let blur = ui_node("blur", StoredKind::Scene(PlacedScene::new(BLUR)));
-    let stretch = ui_node("stretch", StoredKind::Scene(PlacedScene::new(STRETCH)));
+    let gradient = ui_node("gradient", StoredKind::placing_scene(GRADIENT));
+    let blur = ui_node("blur", StoredKind::placing_scene(BLUR));
+    let stretch = ui_node("stretch", StoredKind::placing_scene(STRETCH));
     let image = ui_node(
         "image",
         StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),

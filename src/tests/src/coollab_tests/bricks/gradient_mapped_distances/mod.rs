@@ -11,7 +11,7 @@ use crate::coollab_tests::{Project, shipped_brick_path};
 use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, shipped_modules};
+use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, StoredKind, shipped_modules};
 use runtime::{AuthoredTables, TableId};
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{LeafType, NamedTable, SlotId, SlotPath, SlotType, TableRows, ValueType};
@@ -23,7 +23,7 @@ const DISTANCE: SceneId = SceneId::from_raw(1);
 const GRADIENT: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let gradient = ui_node("gradient", StoredKind::Scene(PlacedScene::new(GRADIENT)));
+    let gradient = ui_node("gradient", StoredKind::placing_scene(GRADIENT));
     let keys = TableId::of_unwired_input(
         ROOT,
         gradient.id().as_authored(),
@@ -32,7 +32,7 @@ pub fn test() -> Result<Project> {
     let graph = UiGraph::new(
         ROOT,
         vec![
-            ui_node("distance", StoredKind::Scene(PlacedScene::new(DISTANCE))),
+            ui_node("distance", StoredKind::placing_scene(DISTANCE)),
             gradient,
             ui_node(
                 "image",

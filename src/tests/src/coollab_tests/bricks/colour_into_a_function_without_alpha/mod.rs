@@ -8,9 +8,7 @@ use crate::Result;
 use crate::coollab_tests::{Project, copied_scene, image_output_node, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{
-    GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, ValueDeclaration, own_ui_node_value_key,
-};
+use coollab_formats::{GRAPH_UI_NODE_PIN, StoredKind, ValueDeclaration, own_ui_node_value_key};
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{ColorValue, Value};
 use slots::{EditingSpec, LeafType, SlotType, ValueType};
@@ -33,7 +31,7 @@ pub fn test() -> Result<Project> {
         ROOT,
         vec![
             orange,
-            ui_node("glow", StoredKind::Scene(PlacedScene::new(GLOW))),
+            ui_node("glow", StoredKind::placing_scene(GLOW)),
             image_output_node()?,
         ],
         vec![

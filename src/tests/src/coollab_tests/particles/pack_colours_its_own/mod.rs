@@ -16,8 +16,7 @@ use coollab_formats::shipped_modules;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
-    RuleCall, StoredKind,
+    BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, StoredKind,
 };
 use glam::DVec2;
 use runtime::AuthoredId;
@@ -41,7 +40,7 @@ pub fn test() -> Result<Project> {
         vec![
             ui_node(1, "left spray", rule(SPRAY)),
             ui_node(2, "gravity", rule(GRAVITY)),
-            ui_node(3, "red fountain", StoredKind::pack(FOUNTAIN)),
+            ui_node(3, "red fountain", StoredKind::placing_pack(FOUNTAIN)),
         ],
         Vec::new(),
     );
@@ -78,7 +77,7 @@ fn root() -> Result<UiGraph> {
     Ok(UiGraph::new(
         ROOT,
         vec![
-            ui_node(10, "host", StoredKind::Scene(PlacedScene::new(HOST))),
+            ui_node(10, "host", StoredKind::placing_scene(HOST)),
             ui_node(
                 11,
                 "image",
@@ -174,7 +173,7 @@ fn vector(x: f64, y: f64) -> Value {
 }
 
 fn rule(entry: SceneId) -> StoredKind {
-    StoredKind::Rule(RuleCall { entry })
+    StoredKind::placing_rule(entry)
 }
 
 fn ui_node(counter: u64, label: &str, kind: StoredKind) -> UiNode {

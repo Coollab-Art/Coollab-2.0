@@ -12,7 +12,7 @@ use coollab_formats::ui_graph::{
     overridden_columns, resolve_particle_conflicts,
 };
 use coollab_formats::{
-    HeldRule, ParticleRules, ParticleSceneSettings, RuleCall, RuleReflection, StoredKind,
+    HeldRule, ParticleRules, ParticleSceneSettings, RuleReflection, StoredKind,
     default_particle_renderer,
 };
 use slots::Dimension;
@@ -79,12 +79,7 @@ impl Document {
             } => {
                 let in_particle_scene =
                     (self.scene(*scene)).is_some_and(EntryInProject::is_particle_scene);
-                if in_particle_scene
-                    && self
-                        .entries()
-                        .particle_role(&kind.unplaced())
-                        .is_system_part()
-                {
+                if in_particle_scene && self.entries().particle_role(kind).is_system_part() {
                     changes.winners.insert(*id);
                 }
                 changes.scenes.insert(*scene);
@@ -276,9 +271,7 @@ impl Document {
         parts.ui_graph.nodes.push(ui_graph::UiNode::new(
             imagined_node(),
             "",
-            StoredKind::Rule(RuleCall {
-                entry: IMAGINED_RULE,
-            }),
+            StoredKind::placing_rule(IMAGINED_RULE),
         ));
         let imagined = HeldRule {
             declaration: rule.clone(),

@@ -10,9 +10,9 @@ use crate::coollab_tests::Project;
 use crate::coollab_tests::{image_output_node, shipped_brick, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::GRAPH_UI_NODE_PIN;
+use coollab_formats::StoredKind;
 use coollab_formats::ui_graph::UiNode;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{PlacedScene, StoredKind};
 use scene_format::SceneId;
 use scene_format::Scenes;
 
@@ -54,5 +54,5 @@ pub fn test() -> Result<Project> {
 
 /// A UiNode placing the scene `scene`, labelled `label`.
 fn placing(label: &str, scene: SceneId) -> UiNode {
-    ui_node(label, StoredKind::Scene(PlacedScene::new(scene)))
+    ui_node(label, StoredKind::placing_scene(scene))
 }

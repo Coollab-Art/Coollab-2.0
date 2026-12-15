@@ -22,7 +22,7 @@ use coollab_formats::ui_graph::{
 };
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, ParticleRules,
-    ParticleScenes, PlacedScene, RuleCall, StoredKind,
+    ParticleScenes, StoredKind,
 };
 use glam::DVec2;
 use runtime::ValueKey;
@@ -49,7 +49,7 @@ pub fn test() -> Result<Project> {
 pub fn project(bring_renderers: bool) -> Result<Project> {
     let (left, right) = (NodeId::new(0, 1), NodeId::new(0, 2));
     let fountain = |counter, label| -> Result<UiNode> {
-        let mut node = ui_node(counter, label, StoredKind::pack(FOUNTAIN));
+        let mut node = ui_node(counter, label, StoredKind::placing_pack(FOUNTAIN));
         let placement = node
             .placement_mut()
             .internal_context("a pack placing no scene")?;
@@ -112,10 +112,10 @@ fn fountain_graph() -> Result<UiGraph> {
                 origin.input_default = Some(InputDefault::Value(vector(0.0, -0.8)));
                 origin
             },
-            ui_node(2, "spray", StoredKind::Rule(RuleCall { entry: SPRAY })),
-            ui_node(3, "gravity", StoredKind::Rule(RuleCall { entry: GRAVITY })),
-            ui_node(4, "soft", StoredKind::Scene(PlacedScene::new(SPRITES))),
-            ui_node(5, "big", StoredKind::Rule(RuleCall { entry: INIT_SIZE })),
+            ui_node(2, "spray", StoredKind::placing_rule(SPRAY)),
+            ui_node(3, "gravity", StoredKind::placing_rule(GRAVITY)),
+            ui_node(4, "soft", StoredKind::placing_scene(SPRITES)),
+            ui_node(5, "big", StoredKind::placing_rule(INIT_SIZE)),
         ]
         .into_iter()
         .chain(soft_disk()?.nodes)
@@ -138,7 +138,7 @@ fn root() -> Result<UiGraph> {
     Ok(UiGraph::new(
         ROOT,
         vec![
-            ui_node(10, "host", StoredKind::Scene(PlacedScene::new(HOST))),
+            ui_node(10, "host", StoredKind::placing_scene(HOST)),
             ui_node(
                 11,
                 "image",

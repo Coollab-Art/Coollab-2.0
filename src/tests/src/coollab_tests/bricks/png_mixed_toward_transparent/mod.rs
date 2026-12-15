@@ -9,9 +9,7 @@ use crate::coollab_tests::Project;
 use crate::coollab_tests::{copied_scene, image_output_node, shipped_brick, ui_node, wire};
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{
-    GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, ValueDeclaration, own_ui_node_value_key,
-};
+use coollab_formats::{GRAPH_UI_NODE_PIN, StoredKind, ValueDeclaration, own_ui_node_value_key};
 use runtime::ValueKey;
 use scene_format::{SceneId, Scenes};
 use slots::prelude::{ColorValue, PercentageValue, Value};
@@ -30,8 +28,8 @@ pub fn test() -> Result<Project> {
             editing_spec: EditingSpec::default(),
         }),
     );
-    let mix = ui_node("mix", StoredKind::Scene(PlacedScene::new(MIX)));
-    let pattern = ui_node("pattern", StoredKind::Scene(PlacedScene::new(PATTERN)));
+    let mix = ui_node("mix", StoredKind::placing_scene(MIX));
+    let pattern = ui_node("pattern", StoredKind::placing_scene(PATTERN));
     let values = vec![
         (
             own_ui_node_value_key(ROOT, transparent.id()),

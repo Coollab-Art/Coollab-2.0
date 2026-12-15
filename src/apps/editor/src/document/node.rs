@@ -8,13 +8,12 @@
 
 use super::{AuthoredSceneSpec, DerivedEntries, DerivedPins, NodeId, SceneId};
 use compiler::particles::ParticleFilter;
+pub use coollab_formats::StoredKind;
 use coollab_formats::ui_graph;
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedAs, sort_in_interface_order};
-pub use coollab_formats::{PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, sort_in_interface_order};
 use coollab_scenes::{group_of, grouped_name};
 use egui_noodle::{Graph, InPin, InputId, OutputId};
 use runtime::operations::prelude::DataType;
-use scene_format::Placed;
 pub use scene_format::QualityTrade;
 use slots::prelude::Value;
 use slots::{ArchetypePart, InputSlot, Interface, Side, SlotId, SlotPath, SlotType};
@@ -299,7 +298,7 @@ impl AuthoredUiNode {
         } else {
             (PlacementValues::default(), slot_values)
         };
-        let mut kind = kind.into_kind(id, label, values);
+        let mut kind = kind.into_kind(id.of_its_placement(), label, values);
         if let Some(placement) = kind.placement_mut() {
             placement.quality = quality;
             placement.values_set_by_owner = values_set_by_owner;
@@ -355,9 +354,7 @@ impl UiNode {
     /// code, or "Audio Levels".
     pub fn name_with(&self, interface: Option<&Interface>, entries: &DerivedEntries) -> String {
         let name = (self.kind).name(|entry| entries.name(entry).unwrap_or("(missing)").to_owned());
-        let placed_scene = self.kind.placement().is_some_and(|(placement, placed_as)| {
-            matches!(placement.placed, Placed::Scene(_)) && placed_as != PlacedAs::Rule
-        });
+        let placed_scene = self.kind.scene().is_some();
         match interface.and_then(group_of) {
             Some(group) if placed_scene => grouped_name(group, &name),
             Some(_) | None => name,
@@ -367,13 +364,7 @@ impl UiNode {
     /// What errors and profiles call it, the UiNode `id`: its placement's label, or its name and
     /// its id.
     pub fn label(&self, id: NodeId) -> Cow<'_, str> {
-        match self.kind.placement() {
-            Some((placement, _)) => Cow::Borrowed(&placement.label),
-            None => Cow::Owned(format!(
-                "{} #{id}",
-                self.kind.name(|entry| entry.to_string())
-            )),
-        }
+        self.kind.label(id)
     }
 
     pub fn kind(&self) -> &UiNodeKind {
@@ -382,7 +373,7 @@ impl UiNode {
 
     /// The scene it places, with what is set on it; `None` for a UiNode intrinsic to its scene.
     pub fn placement(&self) -> Option<&Placement> {
-        Some(self.kind.placement()?.0)
+        self.kind.placement()
     }
 
     /// The value set on `input`; `None` when it is at its default.
@@ -424,9 +415,9 @@ impl UiNode {
             .map_or_else(QualityTrade::default, |placement| placement.quality)
     }
 
-    /// The project's entries it places: see [`UiNodeKind::entries`].
-    pub fn entries(&self) -> Vec<SceneId> {
-        self.kind.entries()
+    /// The project's entry it places: see [`UiNodeKind::placed_entry`].
+    pub fn placed_entry(&self) -> Option<SceneId> {
+        self.kind.placed_entry()
     }
 
     /// The scene it places; `None` for a UiNode intrinsic to the scene.

@@ -175,11 +175,8 @@ impl PortableNodes {
         // project lacks.
         // What their entries depend on travels with them - the default functions their inputs
         // place, the modules their code imports - hidden copies too.
-        let scenes: BTreeSet<SceneId> = document.with_dependencies(
-            portable
-                .iter()
-                .flat_map(|node| node.kind.unplaced().entries()),
-        );
+        let scenes: BTreeSet<SceneId> =
+            document.with_dependencies(portable.iter().filter_map(|node| node.kind.placed_entry()));
         let copies = scenes
             .iter()
             .filter_map(|id| {

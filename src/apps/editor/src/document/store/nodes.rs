@@ -9,9 +9,11 @@ use crate::document::Owner;
 use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, StoredKind};
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
+use coollab_formats::InlineScene;
 use egui::Pos2;
 use egui_noodle::{InputId, OutputId};
 use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};
+use scene_format::Placed;
 use serde::{Deserialize, Deserializer};
 use slots::SlotPath;
 use slots::prelude::Value;
@@ -334,7 +336,8 @@ fn write_kind(node: &LoroMap, kind: &StoredKind) -> Result<()> {
             .insert_container(NODE_KIND, LoroMap::new())
             .internal_context("could not write a node")?,
     };
-    let bands = if let StoredKind::AudioLevels(bands) = kind {
+    let bands = if let StoredKind::Placement(Placed::Inline(InlineScene::AudioLevels(bands))) = kind
+    {
         fields.remove(BANDS);
         Some(bands.bands())
     } else {

@@ -13,7 +13,7 @@ use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, StoredKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::{EditingSpec, SlotId, SlotType};
@@ -38,8 +38,8 @@ pub fn test() -> Result<Project> {
     let root = UiGraph::new(
         ROOT,
         vec![
-            ui_node("photo", StoredKind::Scene(PlacedScene::new(PHOTO))),
-            ui_node("child", StoredKind::Scene(PlacedScene::new(CHILD))),
+            ui_node("photo", StoredKind::placing_scene(PHOTO)),
+            ui_node("child", StoredKind::placing_scene(CHILD)),
             ui_node(
                 "image",
                 StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),

@@ -19,7 +19,7 @@ use crate::run_tests::CheckRun;
 use crate::test_definition::Authored;
 use compiler::BakeSetting;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, shipped_modules};
+use coollab_formats::{BrickText, GRAPH_UI_NODE_PIN, StoredKind, shipped_modules};
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 use utils::OptionExt;
 
@@ -93,7 +93,7 @@ fn project(iterations: u32, side: u32, bake: BakeSetting) -> Result<Project> {
 
 /// [`project`] of the Brick `function`.
 fn project_of(function: String, side: u32, bake: BakeSetting) -> Result<Project> {
-    let mut heavy = ui_node("heavy", StoredKind::Scene(PlacedScene::new(HEAVY)));
+    let mut heavy = ui_node("heavy", StoredKind::placing_scene(HEAVY));
     (heavy
         .placement_mut()
         .internal_context("the heavy function places no scene")?
@@ -103,7 +103,7 @@ fn project_of(function: String, side: u32, bake: BakeSetting) -> Result<Project>
         SceneId::from_raw(0),
         vec![
             heavy,
-            ui_node("averaged", StoredKind::Scene(PlacedScene::new(AVERAGED))),
+            ui_node("averaged", StoredKind::placing_scene(AVERAGED)),
             image_output_node()?,
         ],
         vec![

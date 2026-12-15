@@ -10,7 +10,7 @@ use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, StoredKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::SlotType;
@@ -21,8 +21,8 @@ const PATTERN: SceneId = SceneId::from_raw(1);
 const BLUR: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let pattern = ui_node("pattern", StoredKind::Scene(PlacedScene::new(PATTERN)));
-    let blur = ui_node("blur", StoredKind::Scene(PlacedScene::new(BLUR)));
+    let pattern = ui_node("pattern", StoredKind::placing_scene(PATTERN));
+    let blur = ui_node("blur", StoredKind::placing_scene(BLUR));
     let image = ui_node(
         "image",
         StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),

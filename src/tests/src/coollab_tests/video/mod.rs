@@ -7,7 +7,7 @@ use crate::Result;
 use crate::coollab_tests;
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, StoredKind};
 use runtime::ValueKey;
 use runtime::operations::prelude::VideoEnding;
 use scene_format::{SceneId, Scenes};
@@ -27,7 +27,7 @@ const VIDEO: SceneId = SceneId::from_raw(1);
 
 /// The clip `file` of `test-videos/`, its ending `ending`, shown through an image Output.
 fn video_project(file: &str, ending: VideoEnding) -> Result<Project> {
-    let video = ui_node("video", StoredKind::Scene(PlacedScene::new(VIDEO)));
+    let video = ui_node("video", StoredKind::placing_scene(VIDEO));
     let ending_key = ValueKey::AuthoredValue {
         scene: ROOT,
         of: video.id().as_authored(),

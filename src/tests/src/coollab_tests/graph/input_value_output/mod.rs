@@ -12,9 +12,7 @@ use crate::coollab_tests::{image_output, number_input, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{
-    GRAPH_UI_NODE_PIN, PlacedScene, StoredKind, ValueDeclaration, own_ui_node_value_key,
-};
+use coollab_formats::{GRAPH_UI_NODE_PIN, StoredKind, ValueDeclaration, own_ui_node_value_key};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{ColorValue, NumberValue, Value};
@@ -27,7 +25,7 @@ const DISC: SceneId = SceneId::from_raw(1);
 pub fn test() -> Result<Project> {
     let radius = ui_node("radius", StoredKind::Input(number_input("radius")?));
     let color = ui_node("color", StoredKind::Value(color_value()));
-    let disc = ui_node("disc", StoredKind::Scene(PlacedScene::new(DISC)));
+    let disc = ui_node("disc", StoredKind::placing_scene(DISC));
     let image = ui_node(
         "image",
         StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),

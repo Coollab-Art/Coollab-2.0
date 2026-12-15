@@ -11,7 +11,7 @@ use crate::coollab_tests::{image_output, ui_node, wire};
 use crate::test_definition::Authored;
 use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
-use coollab_formats::{GRAPH_UI_NODE_PIN, PlacedScene, StoredKind};
+use coollab_formats::{GRAPH_UI_NODE_PIN, StoredKind};
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::SlotType;
@@ -22,11 +22,8 @@ const BRIGHT_RAMP: SceneId = SceneId::from_raw(1);
 const QUARTER: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let ramp = ui_node(
-        "bright ramp",
-        StoredKind::Scene(PlacedScene::new(BRIGHT_RAMP)),
-    );
-    let quarter = ui_node("quarter", StoredKind::Scene(PlacedScene::new(QUARTER)));
+    let ramp = ui_node("bright ramp", StoredKind::placing_scene(BRIGHT_RAMP));
+    let quarter = ui_node("quarter", StoredKind::placing_scene(QUARTER));
     let image = ui_node(
         "image",
         StoredKind::Output(image_output(SlotType::RADIANCE_IMAGE)?),
