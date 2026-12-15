@@ -142,6 +142,18 @@ impl Document {
             | Edit::SetControlReading { .. }
             | Edit::SetPlaybackSpeed(_)
             | Edit::SetAudioSource(_)
+            // A Switcher holds no particle system: its clips place particle scenes whole.
+            | Edit::AddClip { .. }
+            | Edit::MoveClip { .. }
+            | Edit::RemoveClip(_)
+            | Edit::SetClipWhileHidden { .. }
+            | Edit::AddLayer { .. }
+            | Edit::RemoveLayer(_)
+            | Edit::SetLayerOrder { .. }
+            | Edit::RenameLayer { .. }
+            | Edit::SetColumnCount { .. }
+            | Edit::RenameColumn { .. }
+            | Edit::SetWhileHidden { .. }
             | Edit::AddRow { .. }
             | Edit::RemoveRow { .. }
             | Edit::SetCell { .. }

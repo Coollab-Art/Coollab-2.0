@@ -536,7 +536,8 @@ pub(super) fn refresh_derived_entries(
             // No scene: the code importing it compiles it.
             EntrySource::Copy(CopySource::Module(_))
             | EntrySource::Graph(_)
-            | EntrySource::Particles { .. } => continue,
+            | EntrySource::Particles { .. }
+            | EntrySource::Switcher(_) => continue,
         };
         let dependencies = &entry.dependencies;
         // The modules it reads are part of what it is derived from.

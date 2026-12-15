@@ -3,7 +3,9 @@
 //! (`207-Project Document and Sync.md`). Shown while any is unsettled.
 
 use crate::command::{CommandQueue, commands};
-use crate::document::{Conflict, Document, Field};
+use crate::document::{
+    CellConflict, CellSettlement, Conflict, Document, Field, FieldConflict, NodeId,
+};
 use crate::project::Session;
 use crate::widgets::{Enabled, add_enabled};
 
@@ -11,9 +13,9 @@ use crate::widgets::{Enabled, add_enabled};
 /// node blur.fs".
 pub fn describe(document: &Document, field: &Field) -> String {
     let node_name = |node| {
-        document.node(node).map_or_else(
+        document.name_of(node).map_or_else(
             || "a deleted node".to_owned(),
-            |node| format!("node {}", node.payload.name(document.entries())),
+            |name| format!("node {name}"),
         )
     };
     match field {
@@ -27,8 +29,8 @@ pub fn describe(document: &Document, field: &Field) -> String {
         Field::NodeKind(node, key) => format!("the {key} of {}", node_name(*node)),
         Field::SlotValue(node, input) => {
             let slot = document
-                .node(*node)
-                .and_then(|placed| placed.payload.derived().scene_input(*input))
+                .derived(*node)
+                .and_then(|derived| derived.scene_input(*input))
                 .map_or_else(
                     || "an input".to_owned(),
                     |slot| slot.contract.id.to_string(),
@@ -50,8 +52,31 @@ pub fn describe(document: &Document, field: &Field) -> String {
                 .scene(*scene)
                 .map_or("(deleted)", |scene| scene.name())
         ),
+        Field::ClipCell(clip) => format!("the cell of {}", node_name(*clip)),
         Field::Other(path) => format!("another change ({path})"),
     }
+}
+
+/// What two clips filling one cell is, as the user knows it: "column 2 of layer Layer 1 of
+/// Switcher 'Live', filled by both 'disk.fs' and 'blur.fs'".
+pub fn describe_cell(document: &Document, conflict: &CellConflict) -> String {
+    let clip_name = |clip: NodeId| {
+        (document.name_of(clip))
+            .map_or_else(|| "a deleted clip".to_owned(), |name| format!("'{name}'"))
+    };
+    let switcher = document.switcher(conflict.scene);
+    let layer = (switcher.and_then(|switcher| switcher.layers().get(&conflict.cell.layer)))
+        .map_or_else(
+            || "a deleted layer".to_owned(),
+            |layer| format!("layer {}", layer.name),
+        );
+    let scene = (document.scene(conflict.scene)).map_or("(deleted)", |scene| scene.name());
+    format!(
+        "column {} of {layer} of Switcher '{scene}', filled by both {} and {}",
+        conflict.cell.column + 1,
+        clip_name(conflict.shown),
+        clip_name(conflict.hidden),
+    )
 }
 
 pub fn show_conflicts_window(
@@ -84,6 +109,50 @@ fn show_conflict(
     document: &Document,
     id: u64,
     conflict: &Conflict,
+    commands: &mut CommandQueue,
+) {
+    match conflict {
+        Conflict::Field(conflict) => show_field_conflict(ui, document, id, conflict, commands),
+        Conflict::Cell(conflict) => show_cell_conflict(ui, document, id, conflict, commands),
+    }
+}
+
+fn show_cell_conflict(
+    ui: &mut egui::Ui,
+    document: &Document,
+    id: u64,
+    conflict: &CellConflict,
+    commands: &mut CommandQueue,
+) {
+    ui.strong(describe_cell(document, conflict));
+    ui.label(format!(
+        "{} filled it too. The cell shows one clip.",
+        conflict.other
+    ));
+    let name = |clip| document.name_of(clip).unwrap_or_default();
+    ui.horizontal(|ui| {
+        let settle = |settlement| commands::conflicts::SettleCell { id, settlement };
+        let move_away = format!("Move {} to a free cell", name(conflict.hidden));
+        if ui.button(move_away).clicked() {
+            commands.push(settle(CellSettlement::Move));
+        }
+        if ui.button("Keep both").clicked() {
+            commands.push(commands::conflicts::Keep { id });
+        }
+        if ui.button(format!("Remove {}", name(conflict.shown))).clicked() {
+            commands.push(settle(CellSettlement::RemoveShown));
+        }
+        if ui.button(format!("Remove {}", name(conflict.hidden))).clicked() {
+            commands.push(settle(CellSettlement::RemoveHidden));
+        }
+    });
+}
+
+fn show_field_conflict(
+    ui: &mut egui::Ui,
+    document: &Document,
+    id: u64,
+    conflict: &FieldConflict,
     commands: &mut CommandQueue,
 ) {
     ui.strong(describe(document, &conflict.field));

@@ -5,9 +5,11 @@
 
 use super::{
     Asset, AssetId, AudioSource, AuthoredSceneSpec, ControllerMapping, Dependencies, Document,
-    MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId, StoredKind, TableAt,
-    store,
+    GridCell, MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId, StoredKind,
+    TableAt, layer_node_id, store,
 };
+use coollab_formats::LayerId;
+use runtime::operations::prelude::WhileHidden;
 use crate::document::Owner;
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
@@ -281,6 +283,64 @@ pub enum Edit {
         pin: PinAddress,
         split: bool,
     },
+    /// A clip of the Switcher `scene`, placing `kind`, in `cell`. The cell may hold one already,
+    /// as a merge of two sessions makes it: the commands keep it from. Its scene's defaults copied
+    /// as `AddNode` copies them. A user error when it places, directly or through others, the
+    /// Switcher itself.
+    AddClip {
+        id: NodeId,
+        scene: SceneId,
+        cell: GridCell,
+        kind: StoredKind,
+    },
+    /// The clip `id` moved to `to`, a cell of its Switcher.
+    MoveClip {
+        id: NodeId,
+        to: GridCell,
+    },
+    /// With what is nested in it, and the mappings onto them.
+    RemoveClip(NodeId),
+    /// What the clip `id` does while its layer shows another: `None` for its Switcher's default.
+    SetClipWhileHidden {
+        id: NodeId,
+        while_hidden: Option<WhileHidden>,
+    },
+    /// An empty layer of the Switcher `scene`, stacked at `order`: nothing nested in it, so it
+    /// shows nothing until its blend is nested.
+    AddLayer {
+        scene: SceneId,
+        id: LayerId,
+        name: String,
+        order: f64,
+    },
+    /// With its clips, what is nested in it and in them, and the mappings onto them.
+    RemoveLayer(LayerId),
+    /// Where the layer `id` stacks: the lowest at the bottom.
+    SetLayerOrder {
+        id: LayerId,
+        order: f64,
+    },
+    RenameLayer {
+        id: LayerId,
+        name: String,
+    },
+    /// How many columns the Switcher `scene` has: new ones on the right, or the rightmost
+    /// removed, which must hold no clip.
+    SetColumnCount {
+        scene: SceneId,
+        count: usize,
+    },
+    /// The name of the column `column` of the Switcher `scene`; `None` shows its number.
+    RenameColumn {
+        scene: SceneId,
+        column: usize,
+        name: Option<String>,
+    },
+    /// What a clip of the Switcher `scene` setting none does while its layer shows another.
+    SetWhileHidden {
+        scene: SceneId,
+        while_hidden: WhileHidden,
+    },
     /// A control mapped onto a value. Recompiles nothing.
     AddControllerMapping {
         id: MappingId,
@@ -325,6 +385,27 @@ impl Edit {
             verify_scene(id, doing)?
                 .graph_source()
                 .with_internal_context(|| format!("{doing} scene {id}, which is not a graph"))
+        };
+        let verify_switcher = |id: SceneId, doing: &str| {
+            verify_scene(id, doing)?
+                .switcher_source()
+                .with_internal_context(|| format!("{doing} scene {id}, which is not a Switcher"))
+        };
+        let verify_cell = |scene: SceneId, cell: GridCell, doing: &str| {
+            let switcher = verify_switcher(scene, doing)?;
+            if !switcher.layers.contains_key(&cell.layer) || cell.column >= switcher.column_count() {
+                return Err(internal_error!(
+                    "{doing} the cell of layer {} and column {} of scene {scene}, which it does not have",
+                    cell.layer,
+                    cell.column
+                ));
+            }
+            Ok(())
+        };
+        let layer_scene = |id: LayerId, doing: &str| {
+            let scene = scene_of(layer_node_id(id), doing)?;
+            verify_switcher(scene, doing)?;
+            Ok::<_, utils::Error>(scene)
         };
         let verify_table = |id: SceneId, doing: &str| {
             verify_scene(id, doing)?
@@ -393,7 +474,7 @@ impl Edit {
                 source,
                 dependencies,
             } => {
-                if verify_scene(id, "updating")?.graph_source().is_some() {
+                if verify_scene(id, "updating")?.authored_spec().is_some() {
                     return Err(internal_error!("updating scene {id}, which is no copy"));
                 }
                 verify_assets(&source, "updating")?;
@@ -591,7 +672,9 @@ impl Edit {
                 values_set_by_owner,
             } => {
                 let scene = scene_of(owner, "placing a function for")?;
-                verify_graph(scene, "adding a node to")?;
+                verify_scene(scene, "adding a node to")?
+                    .authored_spec()
+                    .with_internal_context(|| format!("adding a node to scene {scene}, which is not authored"))?;
                 if document.contains(id) {
                     return Err(internal_error!(
                         "adding node {id}, which the document already holds"
@@ -613,6 +696,11 @@ impl Edit {
                 for (input, default) in document.defaults_copied_onto(placing, None) {
                     store::set_slot_value(loro, scene, id, input, Some(&default))?;
                 }
+            }
+            Edit::RemoveNode(id) if document.switcher_source_of(id).is_some() => {
+                let scene = scene_of(id, "removing")?;
+                document.remove_mappings_onto(&document.nested_in(id))?;
+                store::remove_node(loro, scene, id)?;
             }
             Edit::RemoveNode(id) => {
                 let scene = scene_of(id, "removing")?;
@@ -751,6 +839,110 @@ impl Edit {
             }
             Edit::SetSplit { id, pin, split } => {
                 store::set_split(loro, scene_of(id, "splitting a pin of")?, id, &pin, split)?;
+            }
+            Edit::AddClip {
+                id,
+                scene,
+                cell,
+                kind,
+            } => {
+                verify_cell(scene, cell, "adding a clip to")?;
+                if document.contains(id) {
+                    return Err(internal_error!(
+                        "adding clip {id}, which the document already holds"
+                    ));
+                }
+                if !matches!(kind, StoredKind::Placement(_)) {
+                    return Err(internal_error!("adding clip {id}, which places no scene"));
+                }
+                document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
+                document.verify_may_hold(scene, &kind)?;
+                store::insert_clip(loro, scene, id, cell, &kind)?;
+                for (input, default) in document.defaults_copied_onto(&kind, None) {
+                    store::set_slot_value(loro, scene, id, input, Some(&default))?;
+                }
+            }
+            Edit::MoveClip { id, to } => {
+                let scene = scene_of(id, "moving")?;
+                verify_cell(scene, to, "moving a clip to")?;
+                store::set_clip_cell(loro, scene, id, to)?;
+            }
+            Edit::RemoveClip(id) => {
+                let scene = scene_of(id, "removing")?;
+                verify_switcher(scene, "removing a clip from")?;
+                document.remove_mappings_onto(&document.nested_in(id))?;
+                store::remove_clip(loro, scene, id)?;
+            }
+            Edit::SetClipWhileHidden { id, while_hidden } => {
+                let scene = scene_of(id, "setting what a clip does while hidden of")?;
+                store::set_clip_while_hidden(loro, scene, id, while_hidden)?;
+            }
+            Edit::AddLayer {
+                scene,
+                id,
+                name,
+                order,
+            } => {
+                verify_switcher(scene, "adding a layer to")?;
+                if document.contains(layer_node_id(id)) {
+                    return Err(internal_error!(
+                        "adding layer {id}, which the document already holds"
+                    ));
+                }
+                store::insert_layer(loro, scene, id, &name, order)?;
+            }
+            Edit::RemoveLayer(id) => {
+                let scene = layer_scene(id, "removing")?;
+                let switcher = verify_switcher(scene, "removing a layer from")?;
+                let mut removed = document.nested_in(layer_node_id(id));
+                let clips: Vec<NodeId> = (switcher.clips.iter())
+                    .filter(|(_, clip)| clip.cell.layer == id)
+                    .map(|(clip, _)| *clip)
+                    .collect();
+                for clip in &clips {
+                    removed.extend(document.nested_in(*clip));
+                }
+                document.remove_mappings_onto(&removed)?;
+                for clip in clips {
+                    store::remove_clip(loro, scene, clip)?;
+                }
+                store::remove_layer(loro, scene, id)?;
+            }
+            Edit::SetLayerOrder { id, order } => {
+                store::set_layer_order(loro, layer_scene(id, "moving")?, id, order)?;
+            }
+            Edit::RenameLayer { id, name } => {
+                store::set_layer_name(loro, layer_scene(id, "renaming")?, id, &name)?;
+            }
+            Edit::SetColumnCount { scene, count } => {
+                let switcher = verify_switcher(scene, "setting the columns of")?;
+                if let Some((clip, _)) =
+                    (switcher.clips.iter()).find(|(_, clip)| clip.cell.column >= count)
+                {
+                    return Err(internal_error!(
+                        "making scene {scene} {count} columns wide, which removes the column of clip {clip}"
+                    ));
+                }
+                store::set_column_count(loro, scene, count)?;
+            }
+            Edit::RenameColumn {
+                scene,
+                column,
+                name,
+            } => {
+                if column >= verify_switcher(scene, "renaming a column of")?.column_count() {
+                    return Err(internal_error!(
+                        "renaming column {column} of scene {scene}, which it does not have"
+                    ));
+                }
+                store::set_column_name(loro, scene, column, name.as_deref())?;
+            }
+            Edit::SetWhileHidden {
+                scene,
+                while_hidden,
+            } => {
+                verify_switcher(scene, "setting what the clips do while hidden of")?;
+                store::set_while_hidden(loro, scene, while_hidden)?;
             }
             Edit::AddControllerMapping { id, mapping } => {
                 if document.controller_mapping(id).is_some() {

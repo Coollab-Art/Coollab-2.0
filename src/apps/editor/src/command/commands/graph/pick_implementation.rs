@@ -62,7 +62,7 @@ impl Command for PickImplementation {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if ctx.document.node(self.node).is_none() {
+        if ctx.document.placement(self.node).is_none() {
             return require_nodes(ctx, [&self.node]);
         }
         if self.scene.is_pending(ctx) {

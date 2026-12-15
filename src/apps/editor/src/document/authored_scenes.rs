@@ -2,7 +2,7 @@
 //! after the scenes it places: a scene placing itself, directly or through others, does not load.
 
 use super::{AuthoredSceneSpec, Document, EntrySource, NodeId, SceneId};
-use coollab_formats::{GraphScene, ParticleScene};
+use coollab_formats::{GraphScene, ParticleScene, SwitcherScene};
 use scene_format::{InterfaceState, Scene, SceneHashes};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
@@ -84,6 +84,9 @@ impl Document {
         if placing.is_empty() {
             return Ok(false);
         }
+        if self.switcher(graph).is_some() {
+            return Ok(self.refresh_switcher_placements(graph, placing));
+        }
         let shaped: BTreeSet<NodeId> = match self
             .scenes
             .get(&graph)
@@ -105,7 +108,8 @@ impl Document {
                 graph: source,
                 settings,
             }) => (AuthoredSceneSpec::Particles(*settings), source),
-            Some(EntrySource::Copy(_) | EntrySource::AuthoredTable(_)) | None => {
+            Some(EntrySource::Switcher(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_))
+            | None => {
                 return Err(internal_error!("scene {graph} is not a graph"));
             }
         };
@@ -127,19 +131,16 @@ impl Document {
     /// The authored scenes the UiNodes of each authored scene run, read once for
     /// a walk across them.
     pub(crate) fn placements(&self) -> Placements {
-        self.authored_scenes()
-            .map(|(id, _, source)| {
-                let placed: BTreeSet<SceneId> = source
-                    .graph()
-                    .nodes()
-                    .flat_map(|(_, node)| {
-                        let node = &node.payload.node;
-                        (node.placement().into_iter().chain(node.nested_placements()))
-                            .filter_map(|placement| placement.placed.scene())
+        (self.scenes.iter())
+            .filter(|(_, scene)| scene.authored_spec().is_some())
+            .map(|(id, _)| {
+                let placed: BTreeSet<SceneId> = (self.placements_in(*id))
+                    .filter_map(|(_, placement)| placement.placed.scene())
+                    .filter(|scene| {
+                        (self.scene(*scene)).is_some_and(|scene| scene.authored_spec().is_some())
                     })
-                    .filter(|scene| self.scene_graph(*scene).is_some())
                     .collect();
-                (id, placed.into_iter().collect())
+                (*id, placed.into_iter().collect())
             })
             .collect()
     }
@@ -173,6 +174,9 @@ impl Document {
             let error = self.cycle_error(id, cycle);
             let unloadable = Scene::unloadable(id, name, source_hash, error);
             return Ok(Some((unloadable, None)));
+        }
+        if entry.switcher_source().is_some() {
+            return self.derive_switcher_again(id, is_known).map(|scene| scene.map(|scene| (scene, None)));
         }
         let ui_graph = self.to_ui_graph(id)?;
         // What they depend on too - the default functions their unwired inputs may place: a copy
@@ -249,13 +253,65 @@ impl Document {
                 };
                 (scene, Some(source))
             }
-            EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => {
+            EntrySource::Switcher(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => {
                 return Err(internal_error!(
-                    "deriving scene {id} as an authored scene, which it is not"
+                    "deriving scene {id} as a graph, which it is not"
                 ));
             }
         };
         Ok(Some((scene.with_owned_entry_copies(copies), particles)))
+    }
+
+    /// [`Self::derive_authored_scene_again`] for the Switcher scene `id`, `is_known` telling
+    /// whether the `Scene` held is derived from what a source hash covers.
+    fn derive_switcher_again(
+        &self,
+        id: SceneId,
+        is_known: impl Fn(u64) -> bool,
+    ) -> Result<Option<Scene>> {
+        let entry = self
+            .scene(id)
+            .with_internal_context(|| format!("deriving scene {id}, which is not there"))?;
+        let name = entry.name().to_owned();
+        let switcher = self.to_switcher(id)?;
+        let runs: BTreeSet<SceneId> = self.with_dependencies(
+            (self.placements_in(id)).filter_map(|(_, placement)| placement.placed.scene()),
+        );
+        let hash_of_runs = |hash_of: fn(&Scene) -> u64| {
+            session_hash_with(|hasher| {
+                for scene in &runs {
+                    let derived = (self.entries.scenes.get(*scene).ok())
+                        .map(|derived| (hash_of(derived), derived.interface().is_pending()));
+                    (scene, derived).hash(hasher);
+                }
+            })
+        };
+        let compile_hash = session_hash_with(|hasher| {
+            (&name, entry.authored_spec()).hash(hasher);
+            switcher.compile_hash().hash(hasher);
+            hash_of_runs(Scene::compile_hash).hash(hasher);
+        });
+        // Its columns' names show in its layers' selections, which only its interface reads.
+        let source_hash = session_hash_with(|hasher| {
+            (compile_hash, &switcher.settings).hash(hasher);
+            hash_of_runs(Scene::source_hash).hash(hasher);
+        });
+        if is_known(source_hash) {
+            return Ok(None);
+        }
+        let hashes = SceneHashes {
+            source: source_hash,
+            compile: compile_hash,
+        };
+        let scenes = self.entries.scenes.subset(runs.iter().copied());
+        let scene = if scenes.any_pending() {
+            let last = self.entries.scenes.latest_interface(id).cloned();
+            Scene::pending(id, name, hashes, last)
+        } else {
+            Scene::from_source(id, name, hashes, SwitcherScene::new(switcher, scenes))
+        };
+        let copies = entry.dependencies().owned_entry_copies.clone();
+        Ok(Some(scene.with_owned_entry_copies(copies)))
     }
 
     /// Why the authored scene `id`, in `cycle` ([`placement_path`] from `id`

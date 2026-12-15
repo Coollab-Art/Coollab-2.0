@@ -9,6 +9,7 @@ use control::{ControlChangeId, MappableKind, Mapping, Reading};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use slots::{InputSlot, SlotId, ValueType};
+use std::collections::BTreeSet;
 use utils::{Result, ResultExt, user_error};
 
 utils::hex_id!(
@@ -102,6 +103,14 @@ impl Document {
             })
             .map(|(id, _)| id)
             .collect()
+    }
+
+    /// Removes the mappings onto an input of one of `nodes`: what goes with them.
+    pub(super) fn remove_mappings_onto(&self, nodes: &BTreeSet<NodeId>) -> Result<()> {
+        for mapping in self.controller_mappings_targeting(|node| nodes.contains(&node)) {
+            super::store::remove_controller_mapping(&self.loro, mapping)?;
+        }
+        Ok(())
     }
 }
 

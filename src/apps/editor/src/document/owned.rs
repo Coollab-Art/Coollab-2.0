@@ -151,6 +151,9 @@ impl Document {
         if let Some(source) = self.graph_source_of(node) {
             nested.extend(source.nested_under(node));
         }
+        if let Some(source) = self.switcher_source_of(node) {
+            nested.extend(source.nested_under(node));
+        }
         nested
     }
 

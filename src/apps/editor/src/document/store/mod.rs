@@ -39,6 +39,7 @@ mod control_readings;
 mod controller_mappings;
 mod nodes;
 mod playback;
+mod switcher;
 mod tables;
 mod undo;
 mod wires;
@@ -56,6 +57,11 @@ pub(super) use nodes::{
     set_resolution_scale, set_slot_value, set_split,
 };
 pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
+pub(super) use switcher::{
+    CLIPS, GRID_COLUMNS, LAYERS, StoredClipFields, StoredLayer, StoredSwitcher,
+    insert_clip, insert_layer, remove_clip, remove_layer, set_clip_cell, set_clip_while_hidden,
+    set_column_count, set_column_name, set_layer_name, set_layer_order, set_while_hidden,
+};
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,
     read_table, remove_column, remove_row, set_cell, set_column, table_map,
@@ -169,10 +175,9 @@ const WIRE_NODE: &str = "node";
 const WIRE_OUTPUT: &str = "output";
 const CONVERSION: &str = "conversion";
 
-/// A scene as the document holds it, a graph's UiNodes unparsed: comparing one
-/// with what was projected last tells whether it changed, without parsing
-/// it.
-pub(super) type StoredScene = EntryInProject<StoredGraph>;
+/// A scene as the document holds it, a graph's UiNodes and a Switcher's placements unparsed:
+/// comparing one with what was projected last tells whether it changed, without parsing it.
+pub(super) type StoredScene = EntryInProject<StoredGraph, StoredSwitcher>;
 
 pub(super) struct StoredGraph {
     /// Where it sits among the graphs: they are listed by increasing order.
@@ -225,6 +230,7 @@ enum SourceFields {
         dimension: Dimension,
         shape: ParticleShape,
     },
+    Switcher(switcher::SwitcherFields),
     File {
         source: CopySource<AssetId>,
     },
@@ -245,6 +251,12 @@ pub(super) fn insert_scene(
     kind: AuthoredSceneSpec,
 ) -> Result<()> {
     let scene = new_scene(doc, id, name, metadata)?;
+    if kind == AuthoredSceneSpec::Switcher {
+        switcher::write_switcher(&scene)?;
+        return scene
+            .insert(ORDER, order)
+            .internal_context("could not write a scene");
+    }
     match kind {
         AuthoredSceneSpec::Graph => scene.insert(KIND, GRAPH),
         AuthoredSceneSpec::Particles(ParticleSceneSettings { dimension, shape }) => {
@@ -255,6 +267,7 @@ pub(super) fn insert_scene(
                 .and_then(|()| scene.insert(DIMENSION, dimension))
                 .and_then(|()| scene.insert(SHAPE, shape))
         }
+        AuthoredSceneSpec::Switcher => Ok(()),
     }
     .and_then(|()| scene.insert(ORDER, order))
     .and_then(|()| scene.insert(RESOLUTION_SCALE, ResolutionScale::ONE.get()))
@@ -478,7 +491,8 @@ pub(super) fn field_at(doc: &LoroDoc, path: &[Index]) -> Field {
         })
         .collect();
     // A UiNode nested in its owner ([`OWNED`]) is named by the id its map holds, not by its path.
-    if keys.len() > 3 && keys[0] == SCENES && keys[2] == NODES {
+    // A Switcher's clips and layers hold a UiNode's fields too.
+    if keys.len() > 3 && keys[0] == SCENES && [NODES, CLIPS, LAYERS].contains(&keys[2].as_str()) {
         // `path[..end]` is the map of the UiNode `node`.
         let (mut end, mut node) = (4, keys[3].clone());
         while keys.get(end).map(String::as_str) == Some(OWNED) && end + 1 < keys.len() {
@@ -491,8 +505,14 @@ pub(super) fn field_at(doc: &LoroDoc, path: &[Index]) -> Field {
         }
         keys.splice(3..end, [node]);
     }
-    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let mut keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let path_text = keys.join("/");
+    let clip_cell = keys.len() == 5 && keys[2] == CLIPS && keys[4] == switcher::CELL;
+    if keys.len() > 3 && (keys[2] == CLIPS || keys[2] == LAYERS) {
+        keys[2] = NODES;
+    }
     let parsed = match keys.as_slice() {
+        [SCENES, _, NODES, clip, _] if clip_cell => clip.parse().ok().map(Field::ClipCell),
         [SCENES, scene, NAME] => scene.parse().ok().map(Field::SceneName),
         [SCENES, scene, RESOLUTION_SCALE] => scene.parse().ok().map(Field::SceneResolutionScale),
         [SCENES, _, NODES, node, POS] => node.parse().ok().map(Field::NodePosition),
@@ -518,7 +538,7 @@ pub(super) fn field_at(doc: &LoroDoc, path: &[Index]) -> Field {
             .map(|(node, pin)| Field::SplitPin(node, pin)),
         _ => None,
     };
-    parsed.unwrap_or_else(|| Field::Other(keys.join("/")))
+    parsed.unwrap_or_else(|| Field::Other(path_text))
 }
 
 pub(super) fn remove_scene(doc: &LoroDoc, id: SceneId) -> Result<()> {
@@ -587,6 +607,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 graph: stored_graph(order, resolution_scale, nodes, wires)?,
                 settings: ParticleSceneSettings { dimension, shape },
             },
+            SourceFields::Switcher(switcher) => EntrySource::Switcher(switcher.read()?),
             SourceFields::File { source } => EntrySource::Copy(source),
             SourceFields::Table(table) => EntrySource::AuthoredTable(table.read()?),
             SourceFields::Unread => {
@@ -607,7 +628,10 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 .fix("remove it, and place it again from where it came from"));
             }
             // Authored: the copies its Inputs' default functions resolve to, once written.
-            (EntrySource::Graph(_) | EntrySource::Particles { .. }, dependencies) => {
+            (
+                EntrySource::Graph(_) | EntrySource::Particles { .. } | EntrySource::Switcher(_),
+                dependencies,
+            ) => {
                 dependencies.unwrap_or_default()
             }
             (EntrySource::AuthoredTable(_), _) => Dependencies::default(),

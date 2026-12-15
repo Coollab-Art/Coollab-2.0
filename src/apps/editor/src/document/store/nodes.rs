@@ -1,4 +1,5 @@
 use super::bands::{read_bands, write_bands};
+use super::switcher::{CLIPS, LAYERS};
 use super::{
     BAKE_SETTING, BAND_ORDER, BANDS, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNED,
     OWNED_ID, OWNED_OUTPUT, OWNER, POS, RESOLUTION_SCALE, SLOT_VALUES, SPLIT_PINS, TABLES,
@@ -217,7 +218,7 @@ pub(in crate::document) fn insert_owned(
 
 /// The fields of a UiNode of `kind` as it is placed, into its new map `node`: nothing set on it,
 /// enabled, running on every particle, at the default quality.
-fn write_fresh_node_fields(node: &LoroMap, kind: &StoredKind) -> Result<()> {
+pub(super) fn write_fresh_node_fields(node: &LoroMap, kind: &StoredKind) -> Result<()> {
     write_kind(node, kind)?;
     node.insert_container(SLOT_VALUES, LoroMap::new())
         .internal_context("could not write a node's slot values")?;
@@ -278,15 +279,18 @@ pub(in crate::document) fn set_filter(
     write_filter(&node(doc, scene, id)?, filter)
 }
 
-/// Removes the UiNode `id`, on the canvas or nested in its owner, with those it owns.
+/// Removes the UiNode `id`, on the canvas or nested in its owner, with those it owns: or a
+/// Switcher's clip or layer, or a placement nested in one.
 pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<()> {
-    let nodes = scene_child(doc, scene, NODES)?;
-    if child_map(&nodes, &id.to_string()).is_some() {
-        return nodes
+    let holders = holders(doc, scene)?;
+    if let Some(holder) = (holders.iter()).find(|holder| child_map(holder, &id.to_string()).is_some())
+    {
+        return holder
             .delete(&id.to_string())
             .internal_context("could not remove a node from the document");
     }
-    let (owned, input, _) = (find_owned(&nodes, id))
+    let (owned, input, _) = (holders.iter())
+        .find_map(|holder| find_owned(holder, id))
         .with_internal_context(|| format!("node {id} is not in scene {scene}"))?;
     owned
         .delete(&input)
@@ -363,12 +367,25 @@ pub(in crate::document) fn parse_node(node: serde_json::Value) -> Result<StoredN
     serde_json::from_value(node).internal_context("a node in the document is malformed")
 }
 
-/// The map of the UiNode `id`: on the canvas, or nested in its owner ([`OWNED`]).
+/// The map of the UiNode `id`: on the canvas, or nested in its owner ([`OWNED`]); or of a
+/// Switcher's clip or layer, or a placement nested in one, which hold a UiNode's fields.
 pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
-    let nodes = scene_child(doc, scene, NODES)?;
-    (child_map(&nodes, &id.to_string()))
-        .or_else(|| find_owned(&nodes, id).map(|(_, _, node)| node))
+    let holders = holders(doc, scene)?;
+    (holders.iter())
+        .find_map(|holder| child_map(holder, &id.to_string()))
+        .or_else(|| {
+            (holders.iter()).find_map(|holder| find_owned(holder, id).map(|(_, _, node)| node))
+        })
         .with_internal_context(|| format!("node {id} is not in scene {scene}"))
+}
+
+/// The maps of the scene `scene` holding maps of a UiNode's fields by id: a graph's UiNodes, a
+/// Switcher's clips and layers.
+fn holders(doc: &LoroDoc, scene: SceneId) -> Result<Vec<LoroMap>> {
+    let scene = super::scene(doc, scene)?;
+    Ok(([NODES, CLIPS, LAYERS].into_iter())
+        .filter_map(|key| child_map(&scene, key))
+        .collect())
 }
 
 /// The placement `id` nested in a UiNode of `nodes`, at any depth: the map of the placements
@@ -524,7 +541,7 @@ fn write_bake(node: &LoroMap, bake: BakeSetting) -> Result<()> {
 
 /// Written whole, with the values it declares: set together, when the UiNode is placed for its
 /// owner, or taken from it.
-fn write_owner(
+pub(super) fn write_owner(
     node: &LoroMap,
     owner: Option<&Owner>,
     values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,

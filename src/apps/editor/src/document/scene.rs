@@ -8,7 +8,7 @@
 
 use super::{
     AssetId, AuthoredIdMinter, Dependencies, Edit, NestedPath, NestedPlacement, NodeId, Placement,
-    ProjectedNode, ProjectedPlug, SceneId,
+    ProjectedNode, ProjectedPlug, SceneId, SwitcherSource,
 };
 use compiler::ModulePath;
 use coollab_formats::{AuthoredSceneKind, GraphTemplate, ParticleSceneSettings, UiNodeKind};
@@ -28,7 +28,7 @@ use utils::{Result, internal_error};
 
 /// An entry as the project holds it; an authored scene's graph as the
 /// canvas shows it by default.
-pub struct EntryInProject<G = GraphSource> {
+pub struct EntryInProject<G = GraphSource, S = SwitcherSource> {
     pub(super) name: String,
     /// What it is filed under: what folders are for the user - `"Clips/Day 1"`.
     pub(super) folder: Option<String>,
@@ -42,31 +42,33 @@ pub struct EntryInProject<G = GraphSource> {
     /// graph or particle scene, those its Inputs' default functions resolve to
     /// (`Document::owned_entry_copy_edits`). Empty for an authored table.
     pub(super) dependencies: Dependencies,
-    pub(super) source: EntrySource<G>,
+    pub(super) source: EntrySource<G, S>,
 }
 
 /// What an entry is made of: a graph - a node graph's, a particle scene's -
 /// and a table are the editor's own, mergeable structures; a copy's source is
 /// what its format holds, replaced whole, its files located at the project's
 /// assets - a built-in scene's, its id, reading no file. Generic over the form
-/// of its graph:
-/// parsed as the canvas shows it (`GraphSource`), or as the Loro document
-/// holds it, its UiNodes unparsed (`store::StoredGraph`). Not generic over
+/// of its graph and of its Switcher: parsed as the editor shows them (`GraphSource`,
+/// `SwitcherSource`), or as the Loro document holds them, their placements unparsed
+/// (`store::StoredGraph`, `store::StoredSwitcher`). Not generic over
 /// where files are, as a library's sources are: only the project holds
 /// graphs today. See `214-Scene Formats.md`.
-pub enum EntrySource<G = GraphSource> {
+pub enum EntrySource<G = GraphSource, S = SwitcherSource> {
     Graph(G),
     /// A particle scene: a graph of the node graph's form, and its settings.
     Particles {
         graph: G,
         settings: ParticleSceneSettings,
     },
+    /// A grid of clips, each layer showing one at a time (`coollab_formats::Switcher`).
+    Switcher(S),
     Copy(CopySource<AssetId>),
     AuthoredTable(AuthoredTable),
 }
 
-/// What sets an authored scene apart, besides its graph: a node graph, or a
-/// particle scene of its settings. What a scene is made of, and what a
+/// What sets an authored scene apart, besides what it holds: a node graph, a
+/// particle scene of its settings, or a Switcher. What a scene is made of, and what a
 /// `.coollab-scene` file says it holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -75,12 +77,15 @@ pub enum AuthoredSceneSpec {
     Particles(
         #[schemars(with = "crate::command::schema::ParticleSceneSettings")] ParticleSceneSettings,
     ),
+    Switcher,
 }
 
 impl AuthoredSceneSpec {
+    /// The kind of scene its placements are placed in: a Switcher's clips, transitions and
+    /// blends are placed as a node graph's UiNodes are.
     pub fn kind(self) -> AuthoredSceneKind {
         match self {
-            AuthoredSceneSpec::Graph => AuthoredSceneKind::Graph,
+            AuthoredSceneSpec::Graph | AuthoredSceneSpec::Switcher => AuthoredSceneKind::Graph,
             AuthoredSceneSpec::Particles(_) => AuthoredSceneKind::Particles,
         }
     }
@@ -220,7 +225,7 @@ pub struct NewVersion {
     pub imports: Vec<ModulePath>,
 }
 
-impl<G> EntryInProject<G> {
+impl<G, S> EntryInProject<G, S> {
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -253,6 +258,17 @@ impl<G> EntryInProject<G> {
         self.source.graph_source()
     }
 
+    /// Its Switcher, for a Switcher scene.
+    pub fn switcher_source(&self) -> Option<&S> {
+        match &self.source {
+            EntrySource::Switcher(switcher) => Some(switcher),
+            EntrySource::Graph(_)
+            | EntrySource::Particles { .. }
+            | EntrySource::Copy(_)
+            | EntrySource::AuthoredTable(_) => None,
+        }
+    }
+
     /// Its kind, for an authored scene.
     pub fn authored_kind(&self) -> Option<AuthoredSceneKind> {
         self.authored_spec().map(AuthoredSceneSpec::kind)
@@ -265,6 +281,7 @@ impl<G> EntryInProject<G> {
             EntrySource::Particles { settings, .. } => {
                 Some(AuthoredSceneSpec::Particles(*settings))
             }
+            EntrySource::Switcher(_) => Some(AuthoredSceneSpec::Switcher),
             EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
         }
     }
@@ -278,7 +295,10 @@ impl<G> EntryInProject<G> {
     pub fn particle_settings(&self) -> Option<ParticleSceneSettings> {
         match &self.source {
             EntrySource::Particles { settings, .. } => Some(*settings),
-            EntrySource::Graph(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
+            EntrySource::Graph(_)
+            | EntrySource::Switcher(_)
+            | EntrySource::Copy(_)
+            | EntrySource::AuthoredTable(_) => None,
         }
     }
 
@@ -290,7 +310,10 @@ impl<G> EntryInProject<G> {
     pub fn table(&self) -> Option<&AuthoredTable> {
         match &self.source {
             EntrySource::AuthoredTable(table) => Some(table),
-            EntrySource::Graph(_) | EntrySource::Particles { .. } | EntrySource::Copy(_) => None,
+            EntrySource::Graph(_)
+            | EntrySource::Particles { .. }
+            | EntrySource::Switcher(_)
+            | EntrySource::Copy(_) => None,
         }
     }
 
@@ -304,16 +327,17 @@ impl<G> EntryInProject<G> {
     /// Whether the Project lists it: a scene UiNodes place - a copy
     /// or an authored table - not placed from a library.
     pub fn is_listed_in_project(&self) -> bool {
-        self.graph_source().is_none() && !matches!(self.origin, Some(Origin::Library { .. }))
+        self.authored_spec().is_none() && !matches!(self.origin, Some(Origin::Library { .. }))
     }
 }
 
-impl<G> EntrySource<G> {
+impl<G, S> EntrySource<G, S> {
     /// Its source, for a copy.
     pub fn copy_source(&self) -> Option<&CopySource<AssetId>> {
         match self {
             EntrySource::Graph(_)
             | EntrySource::Particles { .. }
+            | EntrySource::Switcher(_)
             | EntrySource::AuthoredTable(_) => None,
             EntrySource::Copy(source) => Some(source),
         }
@@ -323,7 +347,7 @@ impl<G> EntrySource<G> {
     pub fn graph_source(&self) -> Option<&G> {
         match self {
             EntrySource::Graph(graph) | EntrySource::Particles { graph, .. } => Some(graph),
-            EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
+            EntrySource::Switcher(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
         }
     }
 
@@ -331,7 +355,18 @@ impl<G> EntrySource<G> {
     pub(super) fn graph_source_mut(&mut self) -> Option<&mut G> {
         match self {
             EntrySource::Graph(graph) | EntrySource::Particles { graph, .. } => Some(graph),
-            EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
+            EntrySource::Switcher(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
+        }
+    }
+
+    /// Its Switcher, for a Switcher scene, to project into.
+    pub(super) fn switcher_source_mut(&mut self) -> Option<&mut S> {
+        match self {
+            EntrySource::Switcher(switcher) => Some(switcher),
+            EntrySource::Graph(_)
+            | EntrySource::Particles { .. }
+            | EntrySource::Copy(_)
+            | EntrySource::AuthoredTable(_) => None,
         }
     }
 
@@ -340,6 +375,7 @@ impl<G> EntrySource<G> {
         match self {
             EntrySource::Graph(_)
             | EntrySource::Particles { .. }
+            | EntrySource::Switcher(_)
             | EntrySource::AuthoredTable(_) => false,
             EntrySource::Copy(source) => source.is_module(),
         }

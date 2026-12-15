@@ -7,8 +7,9 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
-/// Settle a conflict with the value the document kept: it is no longer
-/// offered. Changes nothing in the project.
+/// Settle a conflict with the value the document kept - for a cell of a
+/// Switcher, with both its clips in it: it is no longer offered. Changes
+/// nothing in the project.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Keep {

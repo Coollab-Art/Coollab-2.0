@@ -3,7 +3,8 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::conflicts_window::describe;
+use crate::conflicts_window::{describe, describe_cell};
+use crate::document::Conflict;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -11,7 +12,8 @@ use utils::Result;
 
 /// What this session and others changed at once, not settled yet: each with
 /// its id, what it is, who else changed it, both values and which one the
-/// project kept.
+/// project kept; for a cell of a Switcher both filled, the clip it shows and
+/// the one it hides.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct List;
@@ -21,15 +23,22 @@ impl Command for List {
         let conflicts: Vec<serde_json::Value> = unsettled(ctx)
             .into_iter()
             .flatten()
-            .map(|(id, conflict)| {
-                json!({
+            .map(|(id, conflict)| match conflict {
+                Conflict::Field(conflict) => json!({
                     "id": id,
                     "what": describe(ctx.document, &conflict.field),
                     "other": conflict.other,
                     "mine": conflict.mine,
                     "theirs": conflict.theirs,
                     "kept": if conflict.kept_mine { "mine" } else { "theirs" },
-                })
+                }),
+                Conflict::Cell(conflict) => json!({
+                    "id": id,
+                    "what": describe_cell(ctx.document, conflict),
+                    "other": conflict.other,
+                    "shown": conflict.shown,
+                    "hidden": conflict.hidden,
+                }),
             })
             .collect();
         Ok(CommandOutput::Json(json!(conflicts)).into())

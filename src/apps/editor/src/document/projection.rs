@@ -257,7 +257,7 @@ impl Document {
     }
 
     /// Notes that the tables the UiNode `node` holds for the inputs `slots` changed.
-    fn note_node_tables(&mut self, node: NodeId, slots: BTreeSet<SlotPath>) {
+    pub(super) fn note_node_tables(&mut self, node: NodeId, slots: BTreeSet<SlotPath>) {
         for slot in slots {
             let table = TableAt::NodeInput { node, slot };
             self.table_changed_at.insert(table, self.revision);
@@ -367,8 +367,11 @@ impl Document {
                         settings,
                     }
                 }
+                EntrySource::Switcher(switcher) => {
+                    EntrySource::Switcher(self.project_switcher(id, switcher, &mut changes)?)
+                }
             };
-            if renamed && source.graph_source().is_some() {
+            if renamed && source.copy_source().is_none() && !matches!(source, EntrySource::AuthoredTable(_)) {
                 changes.scenes.insert(id);
             }
             self.scenes.insert(
@@ -465,10 +468,16 @@ impl Document {
         Ok(scene)
     }
 
-    /// Forgets the UiNodes of `scene`, gone, if it was a graph.
+    /// Forgets the UiNodes of `scene`, gone, if it was a graph; its clips, its layers and the
+    /// placements nested in them, if it was a Switcher.
     fn forget_graph(&mut self, id: SceneId, scene: &EntryInProject) {
         if let Some(graph) = scene.graph_source() {
             for (node, _) in graph.graph.nodes() {
+                self.forget_node(node, id);
+            }
+        }
+        if let Some(switcher) = scene.switcher_source() {
+            for node in switcher.ids() {
                 self.forget_node(node, id);
             }
         }
@@ -491,7 +500,7 @@ impl Document {
         }
     }
 
-    fn forget_node(&mut self, node: NodeId, scene: SceneId) {
+    pub(super) fn forget_node(&mut self, node: NodeId, scene: SceneId) {
         self.table_changed_at.retain(|table, _| {
             !matches!(table, TableAt::NodeInput { node: held_by, .. } if *held_by == node)
         });
@@ -631,6 +640,13 @@ impl Document {
                 .collect()
         };
         assert_eq!(scenes(self), scenes(&fresh), "scenes differ");
+        let switchers = |document: &Document| -> Vec<(SceneId, coollab_formats::Switcher)> {
+            (document.scenes.iter())
+                .filter(|(_, scene)| scene.switcher_source().is_some())
+                .map(|(id, _)| (*id, document.to_switcher(*id).unwrap()))
+                .collect()
+        };
+        assert_eq!(switchers(self), switchers(&fresh), "switchers differ");
         let tables = |document: &Document| -> Vec<(TableAt, AuthoredTable)> {
             document
                 .tables()
@@ -658,7 +674,7 @@ impl Document {
 }
 
 /// A placement nested in an input as the document stores it, with those nested in it in turn.
-struct StoredNested {
+pub(super) struct StoredNested {
     input: SlotId,
     id: NodeId,
     output: OutputId,
@@ -668,8 +684,13 @@ struct StoredNested {
 }
 
 /// The placements nested in the inputs of `node`, taken out of it, each with those nested in it.
-fn take_nested(node: &mut StoredNode) -> Result<Vec<StoredNested>> {
-    (std::mem::take(&mut node.owned).into_iter())
+pub(super) fn take_nested(node: &mut StoredNode) -> Result<Vec<StoredNested>> {
+    nested_of(std::mem::take(&mut node.owned))
+}
+
+/// The placements `owned` nests in the inputs of their holder, each with those nested in it.
+pub(super) fn nested_of(owned: BTreeMap<SlotId, StoredOwned>) -> Result<Vec<StoredNested>> {
+    (owned.into_iter())
         .map(|(input, owned)| {
             let StoredOwned {
                 id,
@@ -693,7 +714,7 @@ fn take_nested(node: &mut StoredNode) -> Result<Vec<StoredNested>> {
 }
 
 /// What the document authors on `node`, and where it sits.
-fn authored(mut node: StoredNode) -> Result<(AuthoredUiNode, Pos2)> {
+pub(super) fn authored(mut node: StoredNode) -> Result<(AuthoredUiNode, Pos2)> {
     let split_pins = node.split_pins()?;
     let tables = node.take_tables()?;
     let authored = AuthoredUiNode {
@@ -714,7 +735,7 @@ fn authored(mut node: StoredNode) -> Result<(AuthoredUiNode, Pos2)> {
 /// `stored`, nested in the inputs of the placement `holder`, at `path`: each a placement, nothing
 /// derived of it yet, its output not resolved ([`resolve_outputs`]). Where each is goes onto
 /// `at`.
-fn nested_tree(
+pub(super) fn nested_tree(
     stored: Vec<StoredNested>,
     holder: NodeId,
     path: &NestedPath,
@@ -1194,15 +1215,21 @@ fn binding_of(derived: &Derived, arriving: impl Fn(&SlotId) -> Option<Arriving>)
 fn bind_nested(nested: &mut BTreeMap<SlotId, NestedPlacement>) -> bool {
     let mut rebound = false;
     for nested in nested.values_mut() {
-        let placement = &mut nested.placement;
-        rebound |= bind_nested(&mut placement.nested);
-        let derived = &placement.values.derived;
-        let binding = binding_of(derived, |slot| match placement.nested.get(slot) {
-            Some(nested) => nested_arriving(nested),
-            None => derived.picker_defaults.get(slot).cloned(),
-        });
-        rebound |= (placement.values.derived).set_binding(binding, &BTreeSet::new());
+        rebound |= bind_placement(&mut nested.placement);
     }
+    rebound
+}
+
+/// Binds `placement`, nothing wired into it, as [`bind_nested`] binds each placement. Returns
+/// whether a binding changed.
+pub(super) fn bind_placement(placement: &mut Placement) -> bool {
+    let mut rebound = bind_nested(&mut placement.nested);
+    let derived = &placement.values.derived;
+    let binding = binding_of(derived, |slot| match placement.nested.get(slot) {
+        Some(nested) => nested_arriving(nested),
+        None => derived.picker_defaults.get(slot).cloned(),
+    });
+    rebound |= (placement.values.derived).set_binding(binding, &BTreeSet::new());
     rebound
 }
 

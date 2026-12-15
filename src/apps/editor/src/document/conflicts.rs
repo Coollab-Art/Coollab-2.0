@@ -2,10 +2,12 @@
 //! value since the version they both had. Loro merges them by itself and keeps
 //! one value, chosen by the sessions' random ids, which nobody can predict -
 //! so each is offered to the user to settle, with both values, never as a
-//! winner (`207-Project Document and Sync.md`). Found here, kept by the
+//! winner (`207-Project Document and Sync.md`). And the cells of a Switcher
+//! each filled with a clip of its own: the document keeps both, the Switcher
+//! shows one, and the user settles which goes where. Found here, kept by the
 //! session that saw both sides (`project::Session`).
 
-use super::{Document, Edit, NodeId, PinAddress, SceneId, session_name, store};
+use super::{Document, Edit, GridCell, NodeId, PinAddress, SceneId, session_name, store};
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::event::{Diff, DiffBatch};
@@ -17,9 +19,16 @@ use slots::prelude::Value;
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt};
 
+/// What this session and another changed at once.
+#[derive(Clone, Debug)]
+pub enum Conflict {
+    Field(FieldConflict),
+    Cell(CellConflict),
+}
+
 /// A field both this session and another set, each to its own value.
 #[derive(Clone, Debug)]
-pub struct Conflict {
+pub struct FieldConflict {
     pub field: Field,
     /// Who else changed it: "Bob (laptop)".
     pub other: String,
@@ -35,6 +44,33 @@ pub struct Conflict {
     /// `mine` and `theirs` as one short line each, for the merge review.
     pub mine_short: String,
     pub theirs_short: String,
+}
+
+/// A cell of a Switcher each session filled with a clip of its own: the document keeps both, and
+/// the Switcher shows the clip of the smaller id.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellConflict {
+    pub scene: SceneId,
+    pub cell: GridCell,
+    /// Who else filled it: "Bob (laptop)".
+    pub other: String,
+    /// The clip the Switcher shows.
+    pub shown: NodeId,
+    /// The clip it hides, which settling it by default moves away ([`CellSettlement::Move`]).
+    pub hidden: NodeId,
+}
+
+/// How a [`CellConflict`] is settled, besides keeping both clips in the cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CellSettlement {
+    /// The default: the hidden clip moved to the nearest free cell of its layer, or to a new
+    /// column when the row is full.
+    Move,
+    /// The clip shown removed: the hidden one shows.
+    RemoveShown,
+    /// The clip hidden removed.
+    RemoveHidden,
 }
 
 /// What a conflicting field is, as far as it can be told apart.
@@ -56,11 +92,23 @@ pub enum Field {
     SplitPin(NodeId, PinAddress),
     SceneName(SceneId),
     SceneResolutionScale(SceneId),
+    /// The cell of a Switcher's clip.
+    ClipCell(NodeId),
     /// Anything else, by its path in the document.
     Other(String),
 }
 
 impl Conflict {
+    /// Who else changed it: "Bob (laptop)".
+    pub fn other(&self) -> &str {
+        match self {
+            Conflict::Field(field) => &field.other,
+            Conflict::Cell(cell) => &cell.other,
+        }
+    }
+}
+
+impl FieldConflict {
     /// Whose value the document kept and that value as one short line -
     /// `("yours", "[1.0,2.0]")` - then the same of the other one.
     pub fn kept_and_other(&self) -> ((String, &str), (String, &str)) {
@@ -137,6 +185,10 @@ fn edit_setting(
             scene: *scene,
             scale: store::from_loro(value)?,
         },
+        Field::ClipCell(id) => Edit::MoveClip {
+            id: *id,
+            to: store::from_loro(value)?,
+        },
         Field::Other(_) => return Ok(None),
     }))
 }
@@ -150,8 +202,107 @@ impl Document {
     ) -> Result<Vec<Conflict>> {
         let before = self.loro.oplog_vv();
         let before_frontiers = self.loro.oplog_frontiers();
+        let shared_before = self.shared_cells();
         self.import(updates)?;
-        self.conflicts_since(&before, &before_frontiers)
+        let mut conflicts = self.conflicts_since(&before, &before_frontiers)?;
+        let shared_now = self.shared_cells();
+        let new_ones = (shared_now.into_iter()).filter(|shared| !shared_before.contains(shared));
+        for (scene, cell, clips) in new_ones {
+            // Of more than two, each is moved in turn, the smallest staying.
+            for hidden in clips.iter().skip(1) {
+                conflicts.push(Conflict::Cell(CellConflict {
+                    scene,
+                    cell,
+                    other: self.other_name(&before),
+                    shown: clips[0],
+                    hidden: *hidden,
+                }));
+            }
+        }
+        Ok(conflicts)
+    }
+
+    /// Each cell of a Switcher holding more than one clip, with its clips by id.
+    fn shared_cells(&self) -> Vec<(SceneId, GridCell, Vec<NodeId>)> {
+        let mut shared = Vec::new();
+        for (scene, entry) in &self.scenes {
+            let Some(switcher) = entry.switcher_source() else {
+                continue;
+            };
+            let cells: std::collections::BTreeSet<GridCell> =
+                switcher.clips().values().map(|clip| clip.cell).collect();
+            for cell in cells {
+                let clips: Vec<NodeId> = switcher.clips_in(cell).collect();
+                if clips.len() > 1 {
+                    shared.push((*scene, cell, clips));
+                }
+            }
+        }
+        shared
+    }
+
+    /// Who brought the changes merged in since `mine`, by the first that recorded it.
+    fn other_name(&self, mine: &VersionVector) -> String {
+        (self.loro.oplog_vv().iter())
+            .filter(|(peer, end)| mine.get(peer).is_none_or(|known| known < *end))
+            .find_map(|(peer, _)| self.person(&session_name(*peer)))
+            .map_or_else(|| "Someone".to_owned(), |person| person.name.clone())
+    }
+
+    /// The edits settling `conflict` as `settlement` says, the document as it is now.
+    pub fn cell_settlement_edits(
+        &self,
+        conflict: &CellConflict,
+        settlement: CellSettlement,
+    ) -> Result<Vec<Edit>> {
+        let switcher = (self.switcher(conflict.scene))
+            .context("the Switcher scene of this cell is no longer in the project")?;
+        let clip_cell = |clip: NodeId| {
+            (switcher.clips().get(&clip))
+                .map(|clip| clip.cell)
+                .context("a clip of this cell is no longer in the project")
+        };
+        Ok(match settlement {
+            CellSettlement::RemoveShown => vec![Edit::RemoveClip(conflict.shown)],
+            CellSettlement::RemoveHidden => vec![Edit::RemoveClip(conflict.hidden)],
+            CellSettlement::Move => {
+                let from = clip_cell(conflict.hidden)?;
+                let count = switcher.column_count();
+                let is_free = |column: usize| {
+                    let cell = GridCell {
+                        layer: from.layer,
+                        column,
+                    };
+                    switcher.clips_in(cell).next().is_none()
+                };
+                // The nearest, the one on the right first on a tie: an arbitrary pick.
+                let nearest = (1..count)
+                    .flat_map(|distance| {
+                        [from.column + distance, from.column.wrapping_sub(distance)]
+                    })
+                    .find(|column| *column < count && is_free(*column));
+                let to = |column| GridCell {
+                    layer: from.layer,
+                    column,
+                };
+                match nearest {
+                    Some(column) => vec![Edit::MoveClip {
+                        id: conflict.hidden,
+                        to: to(column),
+                    }],
+                    None => vec![
+                        Edit::SetColumnCount {
+                            scene: conflict.scene,
+                            count: count + 1,
+                        },
+                        Edit::MoveClip {
+                            id: conflict.hidden,
+                            to: to(count),
+                        },
+                    ],
+                }
+            }
+        })
     }
 
     /// What this session, at `mine`, and the changes imported since changed
@@ -204,12 +355,7 @@ impl Document {
             .loro
             .diff(&common, &theirs_frontiers)
             .internal_context("could not read what the others changed")?;
-        // Who they are, by the first that recorded it.
-        let other = arrived
-            .iter()
-            .find_map(|(peer, _)| self.person(&session_name(*peer)))
-            .map_or_else(|| "Someone".to_owned(), |person| person.name.clone());
-        self.both_set(&ours, &others, &other)
+        self.both_set(&ours, &others, &self.other_name(mine))
     }
 
     /// The fields `ours` and `others` both set, to different values.
@@ -236,7 +382,7 @@ impl Document {
                 } else {
                     mine_value.clone()
                 };
-                conflicts.push(Conflict {
+                conflicts.push(Conflict::Field(FieldConflict {
                     use_other: edit_setting(&self.loro, &field, &path, not_kept)?,
                     field,
                     other: other.to_owned(),
@@ -245,7 +391,7 @@ impl Document {
                     theirs_short: short(&theirs_value),
                     mine: mine_value,
                     theirs: theirs_value,
-                });
+                }));
             }
         }
         Ok(conflicts)

@@ -5,7 +5,8 @@ use crate::command::{
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{OptionExt, Result};
+use crate::document::Conflict;
+use utils::{OptionExt, Result, internal_error};
 
 /// Settle a conflict with the value the document did not keep: the other
 /// session's, or this one's. One undo step. A field no edit sets - shown as
@@ -27,6 +28,12 @@ impl Command for UseOther {
         let conflict = session(ctx)?
             .settle_conflict(self.id)
             .with_internal_context(|| format!("settling conflict {}, which is settled", self.id))?;
+        let Conflict::Field(conflict) = conflict else {
+            return Err(internal_error!(
+                "using the other version of conflict {}, which is on a cell",
+                self.id
+            ));
+        };
         let edit = conflict
             .use_other
             .with_internal_context(|| format!("conflict {} is on a field no edit sets", self.id))?;
@@ -37,9 +44,14 @@ impl Command for UseOther {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if unsettled(ctx)
             .and_then(|conflicts| conflicts.get(&self.id))
-            .is_some_and(|conflict| conflict.use_other.is_none())
+            .is_some_and(|conflict| match conflict {
+                Conflict::Field(conflict) => conflict.use_other.is_none(),
+                Conflict::Cell(_) => true,
+            })
         {
-            return Availability::unavailable("this change can only be kept");
+            return Availability::unavailable(
+                "this change can only be kept, or for a cell, settled with conflicts.settle_cell",
+            );
         }
         require_unsettled(ctx, self.id)
     }

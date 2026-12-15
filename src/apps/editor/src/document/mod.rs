@@ -29,6 +29,7 @@ mod projection;
 mod scene;
 mod scene_file;
 mod store;
+mod switcher;
 mod table_at;
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(
@@ -48,7 +49,7 @@ pub(crate) use authored_scenes::Placements;
 pub use compilable::{
     DerivedEntries, Landed, RuleToReflect, SceneToDerive, ToLand, derive_entries, table_id,
 };
-pub use conflicts::{Conflict, Field};
+pub use conflicts::{CellConflict, CellSettlement, Conflict, Field, FieldConflict};
 pub(crate) use controller_mappings::mappable_value_type;
 pub use controller_mappings::{
     ControllerMapping, MappingId, PreviewEvent, PreviewValue, ValueAddress, is_mappable,
@@ -66,6 +67,7 @@ pub use person::{Person, session_name};
 pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;
 pub use scene_file::*;
+pub use switcher::{GridCell, SwitcherSource, layer_node_id};
 pub use table_at::{TableAt, TableAtRef};
 
 use control::{ControlChangeId, Reading};
@@ -359,24 +361,28 @@ impl Document {
     /// The tables the placements hold for their unwired Table inputs, on a canvas or nested in an
     /// input, with the scene and the placement holding each.
     fn node_tables(&self) -> impl Iterator<Item = (SceneId, NodeId, &SlotPath, &AuthoredTable)> {
-        (self.scenes.iter())
-            .filter_map(|(scene, in_project)| Some((*scene, in_project.graph_source()?)))
-            .flat_map(|(scene, source)| {
-                (source.graph.nodes()).map(move |(node, ui_node)| (scene, node, ui_node))
+        (self.scenes.keys())
+            .flat_map(|scene| (self.placements_in(*scene)).map(move |(node, placed)| (*scene, node, placed)))
+            .flat_map(|(scene, node, placed)| {
+                (placed.values.values.tables.iter()).map(move |(slot, table)| (scene, node, slot, table))
             })
-            .flat_map(|(scene, _, ui_node)| {
-                let node = &ui_node.payload.node;
-                (node.placement().into_iter().chain(node.nested_placements())).map(move |placed| {
-                    (
-                        scene,
-                        NodeId::placing(placed.id),
-                        &placed.values.values.tables,
-                    )
-                })
-            })
-            .flat_map(|(scene, node, tables)| {
-                (tables.iter()).map(move |(slot, table)| (scene, node, slot, table))
-            })
+    }
+
+    /// Every placement of the authored scene `scene`, by its id: its UiNodes' and those nested in
+    /// them, or a Switcher's clips and those nested in its clips and layers. None for any other
+    /// scene.
+    pub fn placements_in(&self, scene: SceneId) -> impl Iterator<Item = (NodeId, &Placement)> {
+        let entry = self.scenes.get(&scene);
+        let of_graph = (entry.and_then(|entry| entry.graph_source()).into_iter())
+            .flat_map(|source| source.nodes())
+            .flat_map(|(_, node)| {
+                let node = &node.payload.node;
+                (node.placement().into_iter().chain(node.nested_placements()))
+                    .map(|placement| (NodeId::placing(placement.id), placement))
+            });
+        let of_switcher = (entry.and_then(|entry| entry.switcher_source()).into_iter())
+            .flat_map(SwitcherSource::placements);
+        of_graph.chain(of_switcher)
     }
 
     /// The authored table at `table`; `None` once it is not there.
@@ -463,7 +469,7 @@ impl Document {
     pub fn copies_and_tables(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
         self.scenes
             .iter()
-            .filter(|(_, scene)| scene.graph_source().is_none())
+            .filter(|(_, scene)| scene.authored_spec().is_none())
             .map(|(id, scene)| (*id, scene))
     }
 
@@ -508,13 +514,10 @@ impl Document {
             .collect()
     }
 
-    /// Every placement of every scene, on a canvas or nested in an input, by its id.
+    /// Every placement of every scene, on a canvas, in a Switcher's cell or nested in an input,
+    /// by its id.
     pub fn placements_everywhere(&self) -> impl Iterator<Item = (NodeId, &Placement)> {
-        self.nodes().flat_map(|(_, node)| {
-            let node = &node.payload.node;
-            (node.placement().into_iter().chain(node.nested_placements()))
-                .map(|placement| (NodeId::placing(placement.id), placement))
-        })
+        (self.scenes.keys()).flat_map(|scene| self.placements_in(*scene))
     }
 
     /// What the UiNode or the placement `id` is, as the document stores it.
@@ -850,10 +853,13 @@ impl Document {
     /// placed ([`Self::placement`]), or a UiNode's own for one intrinsic to its scene - a Value's
     /// value, an Input's default. What the value store and the controllers read.
     pub fn input_values(&self, id: NodeId) -> Option<InputValues<'_>> {
-        match self.node(id) {
-            Some(node) => Some(node.payload.input_values()),
-            None => Some(self.placement(id)?.input_values()),
+        if let Some(node) = self.node(id) {
+            return Some(node.payload.input_values());
         }
+        if let Some((_, layer)) = self.switcher_source_of(id).and_then(|source| source.layer_of_node(id)) {
+            return Some(layer.input_values());
+        }
+        Some(self.placement(id)?.input_values())
     }
 
     /// The entry of a simulation's value store the input `slot` of the UiNode
@@ -915,31 +921,34 @@ impl Document {
 
     /// What the projection derives of the UiNode or the placement `id`: its pins.
     pub fn derived(&self, id: NodeId) -> Option<&Derived> {
-        match self.node(id) {
-            Some(node) => Some(node.payload.derived()),
-            None => Some(
-                &self
-                    .graph_source_of(id)?
-                    .nested_placement_of(id)?
-                    .values
-                    .derived,
-            ),
+        if let Some(node) = self.node(id) {
+            return Some(node.payload.derived());
         }
+        if let Some((_, layer)) = self.switcher_source_of(id).and_then(|source| source.layer_of_node(id)) {
+            return Some(layer.derived());
+        }
+        Some(self.placement(id)?.derived())
     }
 
     /// What the UiNode or the placement `id` is called (`ProjectedNode::name`); `None` once it is
     /// gone.
     pub fn name_of(&self, id: NodeId) -> Option<String> {
-        match self.node(id) {
-            Some(node) => Some(node.payload.name(self.entries())),
-            None => Some(self.placement(id)?.name(self.entries())),
+        if let Some(node) = self.node(id) {
+            return Some(node.payload.name(self.entries()));
         }
+        if let Some((_, layer)) = self.switcher_source_of(id).and_then(|source| source.layer_of_node(id)) {
+            return Some(layer.name.clone());
+        }
+        Some(self.placement(id)?.name(self.entries()))
     }
 
     /// The scene placed as `id`, and where: what the Inspector and the commands on a placement
     /// edit, wherever it is placed - on a canvas, or nested in an input of another placement.
     /// `None` for a UiNode intrinsic to its scene, or none of that id.
     pub fn placement(&self, id: NodeId) -> Option<PlacementView<'_>> {
+        if let Some(switcher) = self.switcher_source_of(id) {
+            return switcher.placement_view(self.scene_of(id)?, id);
+        }
         let source = self.graph_source_of(id)?;
         if let Some(node) = source.node(id) {
             return Some(PlacementView {
@@ -961,7 +970,10 @@ impl Document {
 
     /// Where the placement `id` nested in an input is; `None` for a canvas UiNode.
     pub fn nested_at(&self, id: NodeId) -> Option<&NestedAt> {
-        self.graph_source_of(id)?.nested_at(id)
+        match self.switcher_source_of(id) {
+            Some(switcher) => switcher.nested_at(id),
+            None => self.graph_source_of(id)?.nested_at(id),
+        }
     }
 
     /// The placements nested in the inputs of the UiNode or the placement `holder`, by input.
@@ -969,7 +981,10 @@ impl Document {
         &self,
         holder: NodeId,
     ) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
-        self.graph_source_of(holder)?.nested_in_inputs_of(holder)
+        match self.switcher_source_of(holder) {
+            Some(switcher) => switcher.nested_in_inputs_of(holder),
+            None => self.graph_source_of(holder)?.nested_in_inputs_of(holder),
+        }
     }
 
     /// The values to set on the inputs of a UiNode or a placement becoming one of `kind`,
@@ -1161,9 +1176,11 @@ impl Document {
 
     /// Where a new authored scene goes: after every other.
     pub(crate) fn next_scene_order(&self) -> f64 {
-        self.authored_scenes()
-            .map(|(_, _, scene)| scene.order + 1.0)
-            .fold(0.0, f64::max)
+        let graphs = self.authored_scenes().map(|(_, _, scene)| scene.order);
+        let switchers = (self.scenes.values())
+            .filter_map(|scene| scene.switcher_source())
+            .map(|switcher| switcher.order);
+        graphs.chain(switchers).map(|order| order + 1.0).fold(0.0, f64::max)
     }
 }
 

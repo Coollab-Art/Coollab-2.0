@@ -97,6 +97,18 @@ impl Derived {
         }
     }
 
+    /// What is derived of something intrinsic to its scene declaring `interface` itself, outside
+    /// any canvas: a Switcher's layer. Unbound but for its dimension, as nothing is wired into it.
+    pub(super) fn of_own(interface: Result<Interface>) -> Self {
+        let mut derived = Self::pending();
+        derived.interface = interface.map(Arc::new).into();
+        if let Some(interface) = derived.interface.ready() {
+            derived.binding = interface.unbound_binding();
+        }
+        derived.cache_pins(&BTreeSet::new());
+        derived
+    }
+
     /// Reads its interface again, from the scene or the rule `kind` places as `entries` now
     /// derives it, or from `kind` itself, and what of it a scene such as `placed_in` feeds
     /// itself, its pins split as `split_pins` says. An Input or Output whose pins cannot be drawn
@@ -117,7 +129,9 @@ impl Derived {
             AuthoredSceneSpec::Particles(settings) if kind.rule().is_some() => {
                 Some(settings.dimension)
             }
-            AuthoredSceneSpec::Particles(_) | AuthoredSceneSpec::Graph => None,
+            AuthoredSceneSpec::Particles(_)
+            | AuthoredSceneSpec::Graph
+            | AuthoredSceneSpec::Switcher => None,
         };
         self.interface = interface_of(entries, kind, &role, rule_dimension);
         self.rule_dimension = rule_dimension;
@@ -586,7 +600,7 @@ pub struct PlacementView<'a> {
         not(any(test, feature = "test-support")),
         expect(
             dead_code,
-            reason = "a placement in a timeline's cell, which no Inspector shows yet, is told apart by it"
+            reason = "a placement in a Switcher's cell, which no Inspector shows yet, is told apart by it"
         )
     )]
     pub at: PlacementAt,
@@ -636,6 +650,20 @@ impl<'a> InputValues<'a> {
         Self {
             slot_values,
             values_set_by_owner: &placement.values_set_by_owner,
+            derived,
+        }
+    }
+
+    /// What something intrinsic to its scene outside any canvas - a Switcher's layer - sets on
+    /// its inputs, `slot_values`, read through `derived`.
+    pub(super) fn of_intrinsic(
+        slot_values: &'a BTreeMap<InputId, Value>,
+        derived: &'a Derived,
+    ) -> Self {
+        static NONE_SET_BY_OWNER: BTreeMap<SlotId, serde_json::Value> = BTreeMap::new();
+        Self {
+            slot_values,
+            values_set_by_owner: &NONE_SET_BY_OWNER,
             derived,
         }
     }

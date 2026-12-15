@@ -351,6 +351,7 @@ pub(in crate::document) fn read_table(
     match from_loro::<SceneFields>(map.get_deep_value())?.source {
         SourceFields::Table(table) => Ok(Some(table.read()?)),
         SourceFields::Graph { .. }
+        | SourceFields::Switcher(_)
         | SourceFields::Particles { .. }
         | SourceFields::File { .. }
         | SourceFields::Unread => Ok(None),

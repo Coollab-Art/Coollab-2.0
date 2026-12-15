@@ -139,8 +139,16 @@ pub enum PlacementAt {
     /// Held by a UiNode on the canvas of the authored scene `scene`.
     OnCanvas { scene: SceneId },
     /// Nested in the input `input` of the placement `owner` - a canvas UiNode's, or one nested in
-    /// turn - as the function placed there (`scene_format::ScenePlacement::nested`).
+    /// turn, a Switcher's clip or layer - as the function placed there
+    /// (`scene_format::ScenePlacement::nested`).
     Nested { owner: NodeId, input: SlotId },
+    /// A clip, in the cell of the layer `layer` and the column `column` of the Switcher scene
+    /// `scene`.
+    InCell {
+        scene: SceneId,
+        layer: coollab_formats::LayerId,
+        column: usize,
+    },
 }
 
 /// The way to a placement nested in an input: the canvas UiNode holding it, then the input of

@@ -73,7 +73,7 @@ struct CopiedModule {
 
 impl CopiedModules {
     /// Those of the copies among `entries`.
-    pub(super) fn of<G>(entries: &BTreeMap<SceneId, EntryInProject<G>>) -> Self {
+    pub(super) fn of<G, S>(entries: &BTreeMap<SceneId, EntryInProject<G, S>>) -> Self {
         let modules = (entries.iter())
             .filter_map(|(id, entry)| {
                 let Some(CopySource::Module(module)) = entry.copy_source() else {

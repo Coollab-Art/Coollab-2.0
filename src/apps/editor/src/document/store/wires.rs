@@ -179,6 +179,7 @@ mod tests {
             |doc: &LoroDoc| match scenes(doc).unwrap().remove(&scene).unwrap().source {
                 EntrySource::Graph(graph) => graph.conversions.get(&wire.to).cloned(),
                 EntrySource::Particles { .. }
+                | EntrySource::Switcher(_)
                 | EntrySource::Copy(_)
                 | EntrySource::AuthoredTable(_) => {
                     panic!("a graph")

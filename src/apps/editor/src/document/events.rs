@@ -3,8 +3,8 @@
 //! those. See `242-Projection from Change Events.md`.
 
 use super::store::{
-    ASSETS, AUDIO, CONTROL_READINGS, CONTROLLER_MAPPINGS, MISSING, NODES, PLAYBACK, SCENES,
-    SESSIONS, WIRES, wire_key_input,
+    ASSETS, AUDIO, CLIPS, CONTROL_READINGS, CONTROLLER_MAPPINGS, GRID_COLUMNS, LAYERS, MISSING,
+    NODES, PLAYBACK, SCENES, SESSIONS, WIRES, wire_key_input,
 };
 use super::{NodeId, SceneId};
 use egui_noodle::InPin;
@@ -115,6 +115,11 @@ impl Touched {
             }
             // A table's columns are what its interface is derived from.
             [SCENES, scene] | [SCENES, scene, "columns" | "column_order", ..] => {
+                self.scenes.insert(parse(scene)?);
+            }
+            // TODO(Switcher) projects the whole document at each edit of a Switcher: project only
+            // the clip or the layer touched, as a graph's UiNodes are.
+            [SCENES, scene, CLIPS | LAYERS | GRID_COLUMNS, ..] => {
                 self.scenes.insert(parse(scene)?);
             }
             [SCENES, scene, "metadata", ..] => {

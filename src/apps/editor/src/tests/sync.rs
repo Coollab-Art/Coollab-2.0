@@ -12,7 +12,7 @@ use super::{connect, place, undo};
 use crate::command::commands::{asset as asset_commands, conflicts, graph, project, user_settings};
 use crate::document::test_support::scene_kind;
 use crate::document::{
-    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, derive_entries, input_id,
+    AssetFile, AssetId, Conflict, Document, Edit, Field, FieldConflict, NodeId, Person, derive_entries, input_id,
     session_name,
 };
 use crate::project::{
@@ -742,6 +742,14 @@ fn conflicts(editor: &TestEditor) -> Vec<(u64, Conflict)> {
         .collect()
 }
 
+/// The one conflict not settled yet, on a field.
+fn field_conflict(editor: &TestEditor) -> (u64, FieldConflict) {
+    let [(id, Conflict::Field(conflict))] = &conflicts(editor)[..] else {
+        panic!("one conflict on a field expected: {:?}", conflicts(editor));
+    };
+    (*id, conflict.clone())
+}
+
 /// Moves the UiNode `node` to `to` in the editor, as a drag would.
 fn move_to(editor: &mut TestEditor, node: NodeId, to: Pos2) {
     editor
@@ -777,8 +785,8 @@ fn a_node_both_moved_is_offered_to_settle() {
     let (mine, theirs) = (Pos2::new(100.0, 0.0), Pos2::new(0.0, 100.0));
     both_move(&mut editor, node, mine, theirs);
 
-    let [(_, conflict)] = &conflicts(&editor)[..] else {
-        panic!("one conflict expected: {:?}", conflicts(&editor));
+    let [(_, Conflict::Field(conflict))] = &conflicts(&editor)[..] else {
+        panic!("one conflict on a field expected: {:?}", conflicts(&editor));
     };
     assert_eq!(conflict.field, Field::NodePosition(node));
     assert_eq!(conflict.other, "Bob (laptop)");
@@ -911,7 +919,7 @@ fn a_slot_value_both_set_is_offered_and_settled() {
     editor.step_until("the conflict is found", |editor| {
         !conflicts(editor).is_empty()
     });
-    let (id, conflict) = conflicts(&editor)[0].clone();
+    let (id, conflict) = field_conflict(&editor);
     assert_eq!(conflict.field, Field::SlotValue(node, input_id("amount")));
 
     editor.run_command(conflicts::UseOther { id }).unwrap();
@@ -948,7 +956,7 @@ fn a_scene_both_renamed_is_offered_and_settled() {
     editor.step_until("the conflict is found", |editor| {
         !conflicts(editor).is_empty()
     });
-    let (id, conflict) = conflicts(&editor)[0].clone();
+    let (id, conflict) = field_conflict(&editor);
     assert_eq!(conflict.field, Field::SceneName(scene));
 
     editor.run_command(conflicts::UseOther { id }).unwrap();

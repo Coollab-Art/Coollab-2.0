@@ -149,7 +149,7 @@ fn ui_node(id: NodeId, node: &ProjectedNode) -> ui_graph::UiNode {
 /// What the placements of `nested` place, by the input each feeds, setting only the values of
 /// their compile-time inputs, those nested in them nested in turn. One whose pins are not known
 /// yet is left out, as a wire from it would be.
-fn compiled_nested(
+pub(super) fn compiled_nested(
     nested: &BTreeMap<SlotId, NestedPlacement>,
 ) -> BTreeMap<SlotId, NestedUiPlacement> {
     (nested.iter())
@@ -166,7 +166,7 @@ fn compiled_nested(
 
 /// `placement` as `coollab-formats` compiles it: setting only the values of its compile-time
 /// inputs, and the placements nested in it likewise.
-fn compiled_placement(placement: &Placement) -> coollab_formats::Placement {
+pub(super) fn compiled_placement(placement: &Placement) -> coollab_formats::Placement {
     let compile_time_values = InputValues::of_placement(placement).compile_time_values();
     let mut compiled = placement.with_values(compile_time_values);
     compiled.nested = compiled_nested(&placement.nested);
