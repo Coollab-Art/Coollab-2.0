@@ -79,7 +79,7 @@ use generics::{Bindings, binding_of, bindings_of, generic_named};
 use graph::wired_as;
 use graph::{brick_outputs, graph_inputs, wired_outputs};
 use runtime::operations::prelude::{names_used_in_template, verify_math_expression};
-use scene_format::{EntryDeclaration, FileFormat, ReadBy, SceneFormat, SceneId};
+use scene_format::{EntryDeclaration, FileFormat, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::{
     Archetype, ArchetypePart, Bounds, ByDimension, DeclaredInput, FOOTPRINT_PLACEHOLDER, InputSlot,
@@ -91,26 +91,6 @@ use std::sync::Arc;
 use strum::IntoEnumIterator;
 use tasks::TaskContext;
 use utils::{Error, Result, ResultExt, user_error, without_bom};
-
-utils::hex_id!(
-    /// Identifies a Brick of a project playing simulation roles, as a particle scene places it:
-    /// the id of the entry holding it, written the same, typed apart from a scene's so that
-    /// placing it as a rule cannot be mistaken for calling it as a scene.
-    RuleId,
-    "rule"
-);
-
-impl RuleId {
-    /// The rule the project's entry `entry` holds.
-    pub const fn of_entry(entry: SceneId) -> Self {
-        Self::from_raw(entry.raw())
-    }
-
-    /// The id of the project's entry holding it.
-    pub const fn entry(self) -> SceneId {
-        SceneId::from_raw(self.raw())
-    }
-}
 
 /// A Brick file as a library entry holds it and a project copies it: its text, reading no other
 /// file.

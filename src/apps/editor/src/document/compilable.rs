@@ -17,9 +17,7 @@ use super::{Asset, AssetId, Dependencies, Document, EntrySource, Origin, SceneId
 use compiler::SharedModuleResolver;
 use compiler::particles::{ParticleRule, RuleDeclaration};
 use coollab_formats::ui_graph::{ParticleRole, particle_role};
-use coollab_formats::{
-    HeldRule, ParticleRules, ParticleScene, ParticleScenes, RuleId, RuleReflection,
-};
+use coollab_formats::{HeldRule, ParticleRules, ParticleScene, ParticleScenes, RuleReflection};
 use coollab_scenes::{CopySource, EntrySpot, LoadableScene, SceneCopySource, entry_spots};
 use derivative::Derivative;
 use runtime::TableId;
@@ -268,7 +266,7 @@ pub struct DerivedEntries {
     /// Each authored particle scene that loads, as `scenes` holds it too: what a particle scene
     /// placing it inlines, a pack. One that does not load, in a cycle, is none.
     pub particle_scenes: ParticleScenes,
-    pub rules: BTreeMap<RuleId, DerivedRule>,
+    pub rules: BTreeMap<SceneId, DerivedRule>,
     /// Where the menus list each entry ([`entry_spots`]),
     /// worked out again after every projection ([`Document::refresh_spots`]),
     /// never per frame.
@@ -308,7 +306,7 @@ impl DerivedRule {
 #[derive(Clone, Derivative)]
 #[derivative(Debug)]
 pub struct RuleToReflect {
-    id: RuleId,
+    id: SceneId,
     name: String,
     /// [`DerivedRule::source_hash`].
     source_hash: u64,
@@ -321,7 +319,7 @@ impl ToLand for RuleToReflect {
     const WHAT: &str = "rule";
 
     fn id(&self) -> SceneId {
-        self.id.entry()
+        self.id
     }
 
     fn name(&self) -> &str {
@@ -369,7 +367,7 @@ impl Document {
                 self.entries.spots.remove(&id);
                 continue;
             };
-            let rule = (self.entries.rules.get(&RuleId::of_entry(id)))
+            let rule = (self.entries.rules.get(&id))
                 .and_then(|rule| Some(rule.rule.as_ref().ok()?.declaration.as_ref()));
             // A rule's scene interface, as a library entry's: a particle scene's tabs come from
             // what it declares.
@@ -393,14 +391,14 @@ impl Document {
     /// particle conflict: those are read from what the rule declares, settled when it changed.
     fn land_rule_reflection(
         &mut self,
-        id: RuleId,
+        id: SceneId,
         source_hash: u64,
         reflection: Result<Arc<ParticleRule>>,
     ) -> Result<Landed> {
         if !self.entries.land_reflection(id, source_hash, reflection) {
             return Ok(Landed::Stale);
         }
-        self.after_landing(id.entry())
+        self.after_landing(id)
     }
 
     /// Lands `scene`, derived as it was when `source_hash` hashed it - dropped when the copy
@@ -465,14 +463,14 @@ impl DerivedEntries {
     /// not there.
     pub fn name(&self, entry: SceneId) -> Option<&str> {
         (self.scenes.name(entry)).or_else(|| {
-            let rule = self.rules.get(&RuleId::of_entry(entry))?;
+            let rule = self.rules.get(&entry)?;
             Some(rule.name.as_str())
         })
     }
 
     /// The rules `ids`, as a particle scene places them: a scene placing a pending one is pending
     /// too ([`ParticleScene::interface_state`]).
-    pub fn particle_rules(&self, ids: impl IntoIterator<Item = RuleId>) -> ParticleRules {
+    pub fn particle_rules(&self, ids: impl IntoIterator<Item = SceneId>) -> ParticleRules {
         (ids.into_iter())
             .filter_map(|id| Some((id, self.rules.get(&id)?.rule.clone())))
             .collect()
@@ -482,7 +480,7 @@ impl DerivedEntries {
     /// rule only when it is still what the rule is. Returns whether it was.
     fn land_reflection(
         &mut self,
-        id: RuleId,
+        id: SceneId,
         source_hash: u64,
         reflection: Result<Arc<ParticleRule>>,
     ) -> bool {
@@ -549,12 +547,9 @@ pub(super) fn refresh_derived_entries(
         if (derived.scenes.get(id)).is_ok_and(|known| known.source_hash() == source_hash) {
             continue;
         }
-        want_rule_reflected(
-            derived,
-            (RuleId::of_entry(id), &entry.name, source_hash),
-            scene,
-            || resolver_of(&modules, &dependencies.modules),
-        );
+        want_rule_reflected(derived, (id, &entry.name, source_hash), scene, || {
+            resolver_of(&modules, &dependencies.modules)
+        });
         let last = derived.scenes.latest_interface(id).cloned();
         let (derived_scene, to_derive) = derive_scene(
             (id, &entry.name, CopyOf::of(entry.origin())),
@@ -581,7 +576,7 @@ pub(super) fn refresh_derived_entries(
 /// that does not load. A Brick whose blocks do not parse is no rule: its scene says why.
 fn want_rule_reflected<Location>(
     derived: &mut DerivedEntries,
-    (id, name, source_hash): (RuleId, &str, u64),
+    (id, name, source_hash): (SceneId, &str, u64),
     scene: &SceneCopySource<Location>,
     modules: impl FnOnce() -> SharedModuleResolver,
 ) {
@@ -593,7 +588,7 @@ fn want_rule_reflected<Location>(
         | SceneCopySource::Table(_)
         | SceneCopySource::BuiltIn(_) => None,
     };
-    derived.to_reflect.remove(id.entry());
+    derived.to_reflect.remove(id);
     let last = (derived.rules.remove(&id))
         .and_then(|derived| derived.rule.ok()?.reflection.latest().cloned());
     let Some(parsed) = parsed else {
@@ -655,16 +650,14 @@ fn remove_gone_entries(
         derived.particle_scenes.remove(id);
         derived.to_derive.remove(*id);
     }
-    let gone_rules: Vec<RuleId> = (derived.rules.keys().copied())
-        .filter(|id| !is_rule(id.entry()))
+    let gone_rules: Vec<SceneId> = (derived.rules.keys().copied())
+        .filter(|id| !is_rule(*id))
         .collect();
     for id in &gone_rules {
         derived.rules.remove(id);
-        derived.to_reflect.remove(id.entry());
+        derived.to_reflect.remove(*id);
     }
-    (gone_scenes.into_iter())
-        .chain(gone_rules.iter().map(|id| id.entry()))
-        .collect()
+    (gone_scenes.into_iter()).chain(gone_rules).collect()
 }
 
 /// Every entry read from a file, built in or an authored table `loro`
@@ -775,7 +768,6 @@ fn main() -> f32 { return x(); }
         };
         use super::{Landed, RuleReflection, RuleToReflect, ToLand};
         use crate::document::NewVersion;
-        use coollab_formats::RuleId;
 
         let mut document = Document::new();
         let spray = copy(&mut document, "spray.clbbrick");
@@ -795,7 +787,7 @@ fn main() -> f32 { return x(); }
         let first = edit_to(&mut document, SPRAY_SIZED);
         let second = edit_to(&mut document, SPRAY_POSITIONED);
         fn reflection(document: &Document, spray: SceneId) -> &RuleReflection {
-            let derived = &document.entries().rules[&RuleId::of_entry(spray)];
+            let derived = &document.entries().rules[&spray];
             &derived.rule.as_ref().unwrap().reflection
         }
 

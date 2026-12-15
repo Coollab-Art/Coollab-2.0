@@ -5,7 +5,7 @@ use crate::ui_graph::UiConnection;
 use crate::ui_graph::tests::{PACK, particle_rule, with_pack, with_pack_of};
 use crate::ui_graph::{ImplicitRenderer, UiGraph, UiNodeIndex, place_owned_defaults};
 use crate::ui_node_kind::graph_ui_node_pin_id;
-use crate::{BrickText, BuiltInScene, PlacedScene, RuleCall, RuleId, StoredKind, TableUse};
+use crate::{BrickText, BuiltInScene, PlacedScene, RuleCall, StoredKind, TableUse};
 use crate::{built_in_scenes, shipped_modules};
 use compiler::hir_graph::HirGraph;
 use compiler::particles::ParticleShape;
@@ -26,7 +26,7 @@ use tasks::{Config, Tasks};
 use utils::{Result, user_error};
 
 const SCENE: SceneId = SceneId::from_raw(10);
-const SPRAY: RuleId = RuleId::from_raw(11);
+const SPRAY: SceneId = SceneId::from_raw(11);
 const SPRITES: SceneId = SceneId::from_raw(12);
 const WORDS: SceneId = SceneId::from_raw(13);
 /// The copies of the shipped Soft Shape and Particle Shape, what a Sprites draws by default.
@@ -456,7 +456,7 @@ fn a_table_spawner_makes_a_pool_of_the_table_wired_into_it() {
 #[test]
 fn a_filter_reads_a_table_spawner_s_columns() {
     // A rule spawning nothing: a spawner takes no filter.
-    const PUSH: RuleId = RuleId::from_raw(15);
+    const PUSH: SceneId = SceneId::from_raw(15);
     let rules = rules_with(PUSH, PUSH_RULE);
     let mut ui_graph = graph_of_words(vec![
         table_spawner(),
@@ -507,7 +507,7 @@ fn init() -> Vector { return Vector(); }
 /// column of their position: no conflict, and said, never silent.
 #[test]
 fn an_init_rule_overrides_the_population_s_column_and_says_so() {
-    const SPHERE: RuleId = RuleId::from_raw(14);
+    const SPHERE: SceneId = SceneId::from_raw(14);
     let rules = rules_with(SPHERE, INIT_POSITION_RULE);
     let ui_graph = graph_of_words(vec![
         population(),
@@ -548,7 +548,7 @@ fn force() -> Vector { return Vector(); }
 "#;
 
 /// `rules()` and the rule of `text`, by `id`.
-fn rules_with(id: RuleId, text: &str) -> ParticleRules {
+fn rules_with(id: SceneId, text: &str) -> ParticleRules {
     let mut rules = rules();
     rules.insert(id, Ok(particle_rule(text).into()));
     rules
@@ -714,7 +714,7 @@ fn a_pack_s_toggles_reach_its_rules_and_renderers() {
 /// their toggles turn off.
 #[test]
 fn a_particle_scene_drives_the_roles_of_its_enabled_rules_and_packs() {
-    const SPHERE: RuleId = RuleId::from_raw(14);
+    const SPHERE: SceneId = SceneId::from_raw(14);
     let rules = rules_with(SPHERE, INIT_POSITION_RULE);
     let (scenes, packs) = with_pack(
         scenes(),
@@ -753,7 +753,7 @@ fn a_particle_scene_drives_the_roles_of_its_enabled_rules_and_packs() {
 /// own; a filter of the host naming the pack names the sources inside it.
 #[test]
 fn a_pack_counts_as_one_source_and_filters_its_rules_and_renderers() {
-    const PUSH: RuleId = RuleId::from_raw(15);
+    const PUSH: SceneId = SceneId::from_raw(15);
     let rules = rules_with(PUSH, PUSH_RULE);
     let (scenes, packs) = with_pack(
         scenes(),
@@ -800,7 +800,7 @@ fn a_pack_counts_as_one_source_and_filters_its_rules_and_renderers() {
 /// two UiNodes, each named once.
 #[test]
 fn a_conflict_names_a_pack_once() {
-    const INIT_VELOCITY: RuleId = RuleId::from_raw(16);
+    const INIT_VELOCITY: SceneId = SceneId::from_raw(16);
     let rules = rules_with(INIT_VELOCITY, INIT_VELOCITY_RULE);
     let (scenes, packs) = with_pack(
         scenes(),
@@ -836,7 +836,7 @@ fn a_conflict_names_a_pack_once() {
 /// those of the host's spawner.
 #[test]
 fn an_init_rule_in_a_pack_joins_only_its_pack_s_spawner() {
-    const INIT_POSITION: RuleId = RuleId::from_raw(16);
+    const INIT_POSITION: SceneId = SceneId::from_raw(16);
     let rules = rules_with(INIT_POSITION, INIT_POSITION_RULE);
     let (scenes, packs) = with_pack(
         scenes(),
@@ -973,7 +973,7 @@ fn a_spawner_holding_a_filter_is_an_internal_error() {
 /// placed in the host would.
 #[test]
 fn a_pack_with_no_source_reaches_its_host_s_sources() {
-    const PUSH: RuleId = RuleId::from_raw(15);
+    const PUSH: SceneId = SceneId::from_raw(15);
     let rules = rules_with(PUSH, PUSH_RULE);
     let (scenes, packs) = with_pack(
         scenes(),
@@ -992,7 +992,7 @@ fn a_pack_with_no_source_reaches_its_host_s_sources() {
 /// A Force rule in a pack holding a spawner pushes the particles of that spawner only.
 #[test]
 fn a_force_rule_in_a_pack_reaches_its_pack_s_source_only() {
-    const PUSH: RuleId = RuleId::from_raw(15);
+    const PUSH: SceneId = SceneId::from_raw(15);
     let rules = rules_with(PUSH, PUSH_RULE);
     let (scenes, packs) = with_pack(
         scenes(),
@@ -1015,7 +1015,7 @@ fn a_force_rule_in_a_pack_reaches_its_pack_s_source_only() {
     compile(graph);
 }
 
-const ATTRACTOR: RuleId = RuleId::from_raw(14);
+const ATTRACTOR: SceneId = SceneId::from_raw(14);
 const DISK: SceneId = SceneId::from_raw(15);
 
 /// A force toward the edge of a shape it reads, a function input.
@@ -1071,14 +1071,13 @@ fn an_unwired_function_input_of_a_rule_places_its_default() {
     };
 
     let mut scenes = scenes();
-    scenes.insert_keeping_compiles(brick_scene(ATTRACTOR.entry(), "Attractor", ATTRACTOR_RULE));
+    scenes.insert_keeping_compiles(brick_scene(ATTRACTOR, "Attractor", ATTRACTOR_RULE));
     assert!(built(&scenes).is_err());
 
     scenes.insert_keeping_compiles(brick_scene(DISK, "Disk", DISK_BRICK));
     let defaults = BTreeMap::from([("coollab::Disk".parse().unwrap(), DISK)]);
     scenes.insert_keeping_compiles(
-        brick_scene(ATTRACTOR.entry(), "Attractor", ATTRACTOR_RULE)
-            .with_owned_entry_copies(defaults),
+        brick_scene(ATTRACTOR, "Attractor", ATTRACTOR_RULE).with_owned_entry_copies(defaults),
     );
     let (graph, warnings) = built(&scenes).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");

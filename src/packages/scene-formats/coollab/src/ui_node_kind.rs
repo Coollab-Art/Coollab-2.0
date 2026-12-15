@@ -5,10 +5,10 @@
 //! population, or a spawner of a particle per row.
 //! What the document stores of it, and what the lowering matches on.
 
+use crate::HeldRule;
 use crate::default_function::slot_stand_in_function;
 use crate::ui_graph::NodeId;
 use crate::{AudioBands, ExpressionDeclaration};
-use crate::{HeldRule, RuleId};
 use compiler::ir::ValueFunctionType;
 use compiler::particles::Dimension;
 use runtime::ValueKey;
@@ -159,9 +159,7 @@ impl StoredKind {
             StoredKind::Scene(PlacedScene { scene, placed_as }) => {
                 placing(Placed::Scene(scene), placed_as)
             }
-            StoredKind::Rule(RuleCall { entry }) => {
-                placing(Placed::Scene(entry.entry()), PlacedAs::Rule)
-            }
+            StoredKind::Rule(RuleCall { entry }) => placing(Placed::Scene(entry), PlacedAs::Rule),
             StoredKind::Expression(expression) => placing(
                 Placed::Inline(InlineScene::Expression(expression)),
                 PlacedAs::Scene,
@@ -208,7 +206,7 @@ pub enum PinsFrom {
     /// The project's scene it places.
     Scene(SceneId),
     /// The project's rule it places.
-    Rule(RuleId),
+    Rule(SceneId),
     /// Its own, one pin each, or why it can have none (a Bundle's): those of the scene it holds,
     /// for a placement of one.
     Own(Result<Interface>),
@@ -280,7 +278,7 @@ impl AuthoredSceneKind {
 /// the project's entry holding it.
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
 pub struct RuleCall {
-    pub entry: RuleId,
+    pub entry: SceneId,
 }
 
 /// What placing an entry of a project or a library needs to know of it, as its holder derived it:
@@ -324,9 +322,7 @@ impl EntryToPlace<'_> {
         scene_kind: AuthoredSceneKind,
     ) -> Result<StoredKind> {
         Ok(if self.is_placed_as_rule_in(scene_kind)? {
-            StoredKind::Rule(RuleCall {
-                entry: RuleId::of_entry(entry),
-            })
+            StoredKind::Rule(RuleCall { entry: entry })
         } else {
             StoredKind::Scene(PlacedScene::new(entry))
         })
@@ -492,9 +488,9 @@ impl<A> UiNodeKind<A> {
                 placement,
                 placed_as,
             } => match (&placement.placed, placed_as) {
-                (Placed::Scene(entry), PlacedAs::Rule) => StoredKind::Rule(RuleCall {
-                    entry: RuleId::of_entry(*entry),
-                }),
+                (Placed::Scene(entry), PlacedAs::Rule) => {
+                    StoredKind::Rule(RuleCall { entry: *entry })
+                }
                 (Placed::Scene(scene), PlacedAs::Scene | PlacedAs::Pack) => {
                     StoredKind::Scene(PlacedScene {
                         scene: *scene,
@@ -576,10 +572,10 @@ impl<A> UiNodeKind<A> {
     }
 
     /// The rule it places; `None` for the other kinds.
-    pub fn rule(&self) -> Option<RuleId> {
+    pub fn rule(&self) -> Option<SceneId> {
         match self.placement()? {
             (placement, PlacedAs::Rule) => match placement.placed {
-                Placed::Scene(entry) => Some(RuleId::of_entry(entry)),
+                Placed::Scene(entry) => Some(entry),
                 Placed::Inline(_) => None,
             },
             (_, PlacedAs::Scene | PlacedAs::Pack) => None,
@@ -700,7 +696,7 @@ impl<A> UiNodeKind<A> {
                 placed_as,
             } => match (&placement.placed, placed_as) {
                 (Placed::Scene(entry), PlacedAs::Rule) => {
-                    return PinsFrom::Rule(RuleId::of_entry(*entry));
+                    return PinsFrom::Rule(*entry);
                 }
                 (Placed::Scene(scene), PlacedAs::Scene | PlacedAs::Pack) => {
                     return PinsFrom::Scene(*scene);

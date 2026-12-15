@@ -69,8 +69,7 @@ pub use table_at::{TableAt, TableAtRef};
 use control::{ControlChangeId, Reading};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
-    AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, RuleId,
-    rule_wired_by_no_graph_error,
+    AuthoredSceneKind, EntryToPlace, PlacedAs, PlacementTarget, rule_wired_by_no_graph_error,
 };
 #[cfg(test)]
 use coollab_scenes::{CopySource, SceneCopySource};
@@ -541,8 +540,7 @@ impl Document {
                 "placing the module {entry}, which nothing places"
             ));
         }
-        let rule =
-            (self.entries.rules.get(&RuleId::of_entry(entry))).map(|rule| rule.rule.as_ref());
+        let rule = (self.entries.rules.get(&entry)).map(|rule| rule.rule.as_ref());
         let interface = self.entries.scenes.get(entry)?.interface().as_ref();
         Ok(EntryToPlace { interface, rule })
     }
@@ -616,12 +614,12 @@ impl Document {
             return Err(rule_wired_by_no_graph_error());
         }
         if let Some(rule) = kind.rule()
-            && self.scene(rule.entry()).is_some()
-            && !self.entry_to_place(rule.entry())?.is_rule()
+            && self.scene(rule).is_some()
+            && !self.entry_to_place(rule)?.is_rule()
         {
             return Err(internal_error!(
                 "placing the entry {} as a rule, which it is not",
-                rule.entry()
+                rule
             ));
         }
         if let Some((_, PlacedAs::Pack)) = kind.placement()

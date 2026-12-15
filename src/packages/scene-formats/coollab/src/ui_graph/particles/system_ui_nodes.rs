@@ -1,11 +1,11 @@
 use super::interface::particle_table;
 use super::role::{ParticleRole, draws_particles};
 use super::{ParticleSceneParts, include_renderers_id};
+use crate::TableUse;
 use crate::graph_scene::wired_type;
 use crate::particle_scene::{ParticleScene, RuleReflection, reflected_in_scene_of};
 use crate::ui_graph::NodeId;
 use crate::ui_graph::{Owner, UiGraph, UiNode, UiNodeIndex, at_node};
-use crate::{RuleId, TableUse};
 use compiler::particles::{
     Conflict, DeclaredInstance, DeclaredSources, HirParticleSystem, ParticleFilter,
     ParticlePopulation, ParticleRule, ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
@@ -714,7 +714,7 @@ fn at_ui_node_in<'n>(
 fn rule_member(
     parts: ParticleSceneParts,
     node: &UiNode,
-    entry: RuleId,
+    entry: SceneId,
     id: UiNodePath,
 ) -> Result<(RuleMember, Option<Error>)> {
     let held = match parts.rules.get(&entry) {

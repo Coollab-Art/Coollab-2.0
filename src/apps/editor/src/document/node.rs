@@ -11,7 +11,7 @@ use compiler::particles::{ParticleFilter, drive_toggle_id};
 use coollab_formats::ui_graph::Owner;
 use coollab_formats::ui_graph::ParticleRole;
 use coollab_formats::{
-    AuthoredSceneKind, GRAPH_UI_NODE_PIN, PinsFrom, PlacedAs, RuleId, picker_defaults_arriving,
+    AuthoredSceneKind, GRAPH_UI_NODE_PIN, PinsFrom, PlacedAs, picker_defaults_arriving,
     sort_in_interface_order,
 };
 pub use coollab_formats::{PlacedScene, StoredKind};
@@ -935,11 +935,11 @@ impl UiNode {
 /// holds the rule (`HeldRule::interface_in`).
 fn rule_interface(
     entries: &DerivedEntries,
-    rule: RuleId,
+    rule: SceneId,
     dimension: Option<Dimension>,
 ) -> InterfaceState {
     let Some(derived) = entries.rules.get(&rule) else {
-        return InterfaceState::Failed(no_rule_error(entries, rule.entry()));
+        return InterfaceState::Failed(no_rule_error(entries, rule));
     };
     let Some(dimension) = dimension else {
         return InterfaceState::Failed(internal_error!(

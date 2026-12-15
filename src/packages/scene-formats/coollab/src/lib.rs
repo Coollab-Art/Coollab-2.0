@@ -35,7 +35,7 @@ mod ui_node_kind;
 
 pub use audio_levels::{AudioBand, AudioBands, BandId, NewBand};
 pub use brick::{
-    Brick, BrickOutput, BrickSource, BrickText, ParsedBrick, RuleId, read_brick, read_rule_source,
+    Brick, BrickOutput, BrickSource, BrickText, ParsedBrick, read_brick, read_rule_source,
 };
 pub use built_in::{
     Audience, BuiltInScene, BuiltInSource, DrawnBy, SPECTRUM_HIGHEST_FREQUENCY_IN_HERTZ,

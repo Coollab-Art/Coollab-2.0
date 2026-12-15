@@ -12,7 +12,7 @@ use coollab_formats::ui_graph::{
     overridden_columns, resolve_particle_conflicts,
 };
 use coollab_formats::{
-    HeldRule, ParticleRules, ParticleSceneSettings, RuleCall, RuleId, RuleReflection, StoredKind,
+    HeldRule, ParticleRules, ParticleSceneSettings, RuleCall, RuleReflection, StoredKind,
     default_particle_renderer,
 };
 use slots::Dimension;
@@ -59,7 +59,7 @@ pub struct PlacingRule {
 
 /// The id of the rule [`Document::placing_rule`] imagines placed: no entry
 /// of a project takes it, as no UiNode takes [`imagined_node`].
-const IMAGINED_RULE: RuleId = RuleId::from_raw(u64::MAX);
+const IMAGINED_RULE: SceneId = SceneId::from_raw(u64::MAX);
 
 /// The id of a UiNode no document holds: one a check or a menu imagines
 /// placed.

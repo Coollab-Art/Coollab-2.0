@@ -451,7 +451,7 @@ fn rule_wires_of(
     let wired = scene.wires_into(graph, member.index, reader.as_deref())?;
     let entry = (scene.ui_node(member.index)?.kind.rule())
         .internal_context("a rule member of a UiNode placing no rule")?;
-    if let Ok(entry) = scene.scenes.get(entry.entry())
+    if let Ok(entry) = scene.scenes.get(entry)
         && let Some(interface) = entry.interface().ready()
     {
         verify_functions_wired((interface, entry), &wired, reflected.dimension)?;

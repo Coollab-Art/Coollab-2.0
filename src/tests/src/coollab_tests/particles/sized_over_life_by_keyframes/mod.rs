@@ -16,7 +16,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings,
-    ParticleScenes, PlacedScene, RuleCall, RuleId, StoredKind,
+    ParticleScenes, PlacedScene, RuleCall, StoredKind,
 };
 use runtime::AuthoredId;
 use runtime::{AuthoredTables, TableId, ValueKey};
@@ -30,10 +30,10 @@ use table::AuthoredTable;
 const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
 const KEYFRAMES: SceneId = SceneId::from_raw(2);
-const SPRAY: RuleId = RuleId::from_raw(3);
-const LIFETIME: RuleId = RuleId::from_raw(4);
-const SIZE_OVER_LIFE: RuleId = RuleId::from_raw(5);
-const INIT_SIZE: RuleId = RuleId::from_raw(6);
+const SPRAY: SceneId = SceneId::from_raw(3);
+const LIFETIME: SceneId = SceneId::from_raw(4);
+const SIZE_OVER_LIFE: SceneId = SceneId::from_raw(5);
+const INIT_SIZE: SceneId = SceneId::from_raw(6);
 
 pub fn test() -> Result<Project> {
     let keyframes = NodeId::new(0, 4);
@@ -141,7 +141,7 @@ fn scenes(particles: UiGraph) -> Result<Scenes> {
     ] {
         let text = BrickText::read(&path)?;
         rules.insert(id, Ok(Arc::new(text.reflect_rule(&modules)?).into()));
-        scenes.insert_keeping_compiles(brick_scene(id.entry(), "rule", text, &modules));
+        scenes.insert_keeping_compiles(brick_scene(id, "rule", text, &modules));
     }
     let keyframes = BrickText::read(&shipped_brick_path("Keyframes"))?;
     scenes.insert_keeping_compiles(brick_scene(KEYFRAMES, "Keyframes", keyframes, &modules));
@@ -184,7 +184,7 @@ fn beside_the_test(file: &str) -> PathBuf {
         .join(file)
 }
 
-fn rule(entry: RuleId) -> StoredKind {
+fn rule(entry: SceneId) -> StoredKind {
     StoredKind::Rule(RuleCall { entry })
 }
 

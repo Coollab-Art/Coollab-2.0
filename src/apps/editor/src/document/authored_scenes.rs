@@ -2,7 +2,7 @@
 //! after the scenes it places: a scene placing itself, directly or through others, does not load.
 
 use super::{AuthoredSceneSpec, Document, EntrySource, NodeId, SceneId};
-use coollab_formats::{GraphScene, ParticleScene, RuleId};
+use coollab_formats::{GraphScene, ParticleScene};
 use scene_format::{InterfaceState, Scene, SceneHashes};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
@@ -176,7 +176,7 @@ impl Document {
         let runs: BTreeSet<SceneId> =
             self.with_dependencies((ui_graph.nodes.iter()).flat_map(|node| node.kind.scene()));
         // The rules its UiNodes place too: a changed rule derives it again.
-        let places: BTreeSet<RuleId> = (ui_graph.nodes.iter())
+        let places: BTreeSet<SceneId> = (ui_graph.nodes.iter())
             .filter_map(|node| node.kind.rule())
             .collect();
         let hash_of_runs = |hash_of: fn(&Scene) -> u64| {

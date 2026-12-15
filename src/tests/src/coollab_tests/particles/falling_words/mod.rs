@@ -24,7 +24,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
-    RuleCall, RuleId, StoredKind, TableUse,
+    RuleCall, StoredKind, TableUse,
 };
 use coollab_scenes::SceneCopySource;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
@@ -35,7 +35,7 @@ use std::sync::Arc;
 const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
 const WORDS: SceneId = SceneId::from_raw(2);
-const GRAVITY: RuleId = RuleId::from_raw(3);
+const GRAVITY: SceneId = SceneId::from_raw(3);
 
 pub fn test() -> Result<Project> {
     let particles = UiGraph::new(

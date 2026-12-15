@@ -449,7 +449,7 @@ fn an_undo_after_a_user_file_rule_update_restores_the_toggles_it_changed() {
     else {
         panic!("a rule");
     };
-    let copy = rule.entry.entry();
+    let copy = rule.entry;
 
     editor
         .run_command(scene::UpdateFromOrigin { scene: copy })
@@ -525,7 +525,7 @@ fn a_rule_become_a_spawner_loses_its_filter_in_the_update_s_undo_entry() {
     else {
         panic!("a rule");
     };
-    let copy = rule.entry.entry();
+    let copy = rule.entry;
     editor
         .run_command(scene::UpdateFromOrigin { scene: copy })
         .unwrap();

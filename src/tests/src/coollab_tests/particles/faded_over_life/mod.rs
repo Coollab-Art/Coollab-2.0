@@ -18,7 +18,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleSceneSettings,
-    ParticleScenes, PlacedScene, RuleCall, RuleId, StoredKind,
+    ParticleScenes, PlacedScene, RuleCall, StoredKind,
 };
 use runtime::AuthoredId;
 use runtime::{AuthoredTables, ValueKey};
@@ -29,10 +29,10 @@ use std::sync::Arc;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
-const SPRAY: RuleId = RuleId::from_raw(3);
-const LIFETIME: RuleId = RuleId::from_raw(4);
-const COLOR_OVER_LIFE: RuleId = RuleId::from_raw(5);
-const INIT_SIZE: RuleId = RuleId::from_raw(6);
+const SPRAY: SceneId = SceneId::from_raw(3);
+const LIFETIME: SceneId = SceneId::from_raw(4);
+const COLOR_OVER_LIFE: SceneId = SceneId::from_raw(5);
+const INIT_SIZE: SceneId = SceneId::from_raw(6);
 
 pub fn test() -> Result<Project> {
     let born_large = ui_node(4, "born large", rule(INIT_SIZE));
@@ -113,7 +113,7 @@ fn scenes(mut particles: UiGraph, tables: &mut AuthoredTables) -> Result<Scenes>
     ] {
         let text = BrickText::read(&shipped_brick_path(name))?;
         rules.insert(id, Ok(Arc::new(text.reflect_rule(&modules)?).into()));
-        let scene = brick_scene(id.entry(), name, text, &modules);
+        let scene = brick_scene(id, name, text, &modules);
         let copies = add_default_function_copies(&mut scenes, &scene)?;
         scenes.insert_keeping_compiles(scene.with_owned_entry_copies(copies));
     }
@@ -152,7 +152,7 @@ fn brick_scene(
     )
 }
 
-fn rule(entry: RuleId) -> StoredKind {
+fn rule(entry: SceneId) -> StoredKind {
     StoredKind::Rule(RuleCall { entry })
 }
 

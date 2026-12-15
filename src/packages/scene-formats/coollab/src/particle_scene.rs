@@ -14,7 +14,6 @@
 //! (`PlacedAs::Pack`), it is inlined into its host's system (`Pack`). See
 //! `ui_graph/particles/` for its lowering, and `279-Particle Scene.md`.
 
-use crate::RuleId;
 use crate::ui_graph::NodeId;
 use crate::ui_graph::{
     ColumnOverride, ParticleHint, ParticleSceneParts, ParticleSystemUiNodes, UiGraph,
@@ -35,7 +34,7 @@ use utils::{Error, Result};
 
 /// The particle rules a project holds - or why one does not load - by the id of their entry: what
 /// the Rule UiNodes of its particle scenes place.
-pub type ParticleRules = BTreeMap<RuleId, Result<HeldRule>>;
+pub type ParticleRules = BTreeMap<SceneId, Result<HeldRule>>;
 
 /// A particle rule as its holder keeps it: what it declares, read at once - all its particle
 /// scenes' conflicts are found from - and its code reflected, which its holder may reflect later,

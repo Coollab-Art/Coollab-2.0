@@ -362,7 +362,7 @@ fn an_edited_rule_file_updates_its_copy() {
     else {
         panic!("a rule");
     };
-    let copy = rule.entry.entry();
+    let copy = rule.entry;
     editor
         .run_command(scene::UpdateFromOrigin { scene: copy })
         .unwrap();

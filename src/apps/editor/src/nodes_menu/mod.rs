@@ -26,7 +26,7 @@ use crate::theme::Theme;
 use crate::type_look::Family;
 use crate::widgets::{TabsDirection, cached, tabs, text_field};
 use compiler::particles::{Dimension, RuleDeclaration};
-use coollab_formats::{AuthoredSceneKind, RuleId, intrinsic_ui_node_entry};
+use coollab_formats::{AuthoredSceneKind, intrinsic_ui_node_entry};
 use coollab_scenes::{
     EntrySpot, Format, Group, GroupBox, IntrinsicRow, MainTab, ParticleBox, SceneLibrary,
     SecondaryTab, SpotPlace, TypeColumn, group_of, grouped_name, scene_spots,
@@ -1111,7 +1111,7 @@ fn rule_of(
             Some((entry.rule()?.declaration.clone(), entry.version_hash()))
         }
         Placing::Scene(SceneToRun::Scene(id)) => {
-            let derived = document.entries().rules.get(&RuleId::of_entry(*id))?;
+            let derived = document.entries().rules.get(&*id)?;
             let rule = derived.rule.as_ref().ok()?;
             Some((rule.declaration.clone(), derived.source_hash()))
         }

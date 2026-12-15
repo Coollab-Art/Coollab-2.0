@@ -20,7 +20,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex, include_renderers_id};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, ParticleRules,
-    ParticleScenes, PlacedScene, RuleCall, RuleId, StoredKind,
+    ParticleScenes, PlacedScene, RuleCall, StoredKind,
 };
 use glam::DVec2;
 use runtime::AuthoredId;
@@ -35,9 +35,9 @@ use utils::OptionExt;
 const ROOT: SceneId = SceneId::from_raw(0);
 const HOST: SceneId = SceneId::from_raw(1);
 const FOUNTAIN: SceneId = SceneId::from_raw(2);
-const SPRAY: RuleId = RuleId::from_raw(4);
-const GRAVITY: RuleId = RuleId::from_raw(5);
-const INIT_SIZE: RuleId = RuleId::from_raw(6);
+const SPRAY: SceneId = SceneId::from_raw(4);
+const GRAVITY: SceneId = SceneId::from_raw(5);
+const INIT_SIZE: SceneId = SceneId::from_raw(6);
 
 pub fn test() -> Result<Project> {
     project(true)

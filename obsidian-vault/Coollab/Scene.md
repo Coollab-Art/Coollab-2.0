@@ -98,7 +98,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## Design friction, from step 7a of the particle plan (entries, the particle scene)
 
-- A project's entries share one id, the runtime's `SceneId`: a Rule UiNode names its rule by a `RuleId`, typed apart but converted from and to the entry's `SceneId` (`RuleId::of_entry`, `RuleId::entry`), and `UiNodeKind::entries` turns it back into one. An `EntryId` in the editor, of which `SceneId` and `RuleId` are the two cases?
+- ~~A project's entries share one id, the runtime's `SceneId`: a Rule UiNode names its rule by a `RuleId`, typed apart but converted from and to the entry's `SceneId`. An `EntryId` in the editor, of which `SceneId` and `RuleId` are the two cases?~~ `RuleId` is gone: a rule is a placement of its entry's `SceneId`, `PlacedAs::Rule` telling it from a scene call, and the derived rules are keyed by `SceneId`.
 - A particle scene's minimum rate is an input of its interface (`MIN_RATE_INPUT`), not an Input UiNode inside it: overridden on the UiNode placing it, never inside the scene; and since no `Value` says "none", its default when no rule asks is 1 Hz, once a frame under the 1/20 s frame-delta cap. An Optional Frequency, or an Input UiNode whose default the format derives until the user sets one?
 
 ## From step 1 of the nodes menu plan (graph templates, the Renderer archetype)

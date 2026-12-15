@@ -3,8 +3,9 @@ use crate::particle_scene::{ParticleRules, ParticleScene, ParticleScenes};
 use crate::ui_graph::NodeId;
 use crate::ui_graph::place::is_wired;
 use crate::ui_graph::{UiGraph, UiNodeIndex};
-use crate::{PlacedAs, RuleId, TableUse, UiNodeKind};
+use crate::{PlacedAs, TableUse, UiNodeKind};
 use scene_format::Placed;
+use scene_format::SceneId;
 use scene_format::{InterfaceState, Scenes};
 use slots::SlotId;
 use utils::{Error, user_error};
@@ -15,7 +16,7 @@ use utils::{Error, user_error};
 pub enum ParticleRole<Scene = ()> {
     /// It places the rule `entry`, a spawner when it spawns particles - not one that does not
     /// load.
-    Rule { entry: RuleId, spawns: bool },
+    Rule { entry: SceneId, spawns: bool },
     /// "Particles from Table".
     Population,
     /// "Spawn from Table".

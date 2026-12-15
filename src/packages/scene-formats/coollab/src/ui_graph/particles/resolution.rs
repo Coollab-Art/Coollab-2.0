@@ -262,18 +262,18 @@ mod tests {
     use super::*;
     use crate::ParticleSceneSettings;
     use crate::ui_graph::tests::{PACK, particle_rule, with_pack};
-    use crate::{ParticleRules, ParticleScenes, RuleCall, RuleId, StoredKind, TableUse};
+    use crate::{ParticleRules, ParticleScenes, RuleCall, StoredKind, TableUse};
     use compiler::particles::Dimension;
     use compiler::particles::ParticleShape;
     use scene_format::SceneId;
     use scene_format::Scenes;
 
-    const SPRAY: RuleId = RuleId::from_raw(1);
-    const CLICK: RuleId = RuleId::from_raw(2);
-    const SPHERE: RuleId = RuleId::from_raw(3);
-    const KILL: RuleId = RuleId::from_raw(4);
-    const PUSH: RuleId = RuleId::from_raw(5);
-    const NEVER_DIE: RuleId = RuleId::from_raw(6);
+    const SPRAY: SceneId = SceneId::from_raw(1);
+    const CLICK: SceneId = SceneId::from_raw(2);
+    const SPHERE: SceneId = SceneId::from_raw(3);
+    const KILL: SceneId = SceneId::from_raw(4);
+    const PUSH: SceneId = SceneId::from_raw(5);
+    const NEVER_DIE: SceneId = SceneId::from_raw(6);
 
     /// A spawner setting the position and velocity of its births.
     const SPRAY_RULE: &str = r#"
@@ -352,7 +352,7 @@ fn init() -> f32 { return 3.4028235e38; }
         .collect()
     }
 
-    fn rule(entry: RuleId) -> StoredKind {
+    fn rule(entry: SceneId) -> StoredKind {
         StoredKind::Rule(RuleCall { entry })
     }
 

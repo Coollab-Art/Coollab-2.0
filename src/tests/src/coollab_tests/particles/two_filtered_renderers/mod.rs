@@ -18,7 +18,7 @@ use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BrickText, GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScenes, PlacedScene,
-    RuleCall, RuleId, StoredKind,
+    RuleCall, StoredKind,
 };
 use glam::DVec2;
 use runtime::AuthoredId;
@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
-const SPRAY: RuleId = RuleId::from_raw(3);
+const SPRAY: SceneId = SceneId::from_raw(3);
 
 pub fn test() -> Result<Project> {
     let soft = SoftDisk::new(PARTICLES, [4, 5], 0.0)?;
