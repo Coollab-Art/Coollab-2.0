@@ -386,3 +386,52 @@ fn a_layers_selection_starts_on_none_and_lists_the_columns() {
         Some(options[0].as_int)
     );
 }
+
+/// The selection of the layer of the one switcher `switcher` compiles to, set to `selected` - an
+/// option of the selection when it was set -, as the column its switcher shows: its place among
+/// the columns, and the clip that place holds there.
+fn shown_column(switcher: Switcher, selected: &EnumOption) -> (i64, Option<usize>) {
+    let columns: Vec<String> = (switcher.settings.columns.iter())
+        .map(|column| column.id.to_string())
+        .collect();
+    let executable = compiled(switcher).unwrap();
+    let [op] = switchers(&executable).try_into().unwrap();
+    // Among the conversions of an Enum by its label, the one of the columns'.
+    let [selection] = (executable.functions())
+        .flat_map(|(_, function)| function.code.operations.clone())
+        .filter_map(|operation| match operation {
+            Operation::Convert(convert) => match convert.conversion.value.value_type_step {
+                Some(ValueTypeStep::EnumPosition(positions)) => Some(positions),
+                _ => None,
+            },
+            _ => None,
+        })
+        .filter(|positions| *positions.labels == columns[..])
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let place = (selection.position_of(&EnumValue::from_option(selected))).unwrap();
+    let clip = usize::try_from(place)
+        .ok()
+        .and_then(|place| op.columns.get(place).copied().flatten());
+    (place, clip)
+}
+
+/// A selection names its column by its id: one removed on its left leaves it showing its clip.
+#[test]
+fn a_selection_keeps_its_column_when_one_on_its_left_is_removed() {
+    let mut switcher = switcher(vec![layer(1, 0.0, false)], vec![clip(1, 2, 1, RED)]);
+    let third = selection_options(&switcher.settings.columns)[3].clone();
+    switcher.settings.columns.remove(0);
+    assert_eq!(shown_column(switcher, &third), (1, Some(0)));
+}
+
+/// A selection of a column removed since shows nothing, as `None` does.
+#[test]
+fn a_selection_of_a_removed_column_shows_nothing() {
+    let mut switcher = switcher(vec![layer(1, 0.0, false)], vec![clip(1, 1, 1, RED)]);
+    let options = selection_options(&switcher.settings.columns);
+    switcher.settings.columns.remove(0);
+    assert_eq!(shown_column(switcher.clone(), &options[1]).0, -1);
+    assert_eq!(shown_column(switcher, &options[0]).0, -1);
+}

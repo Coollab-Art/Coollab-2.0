@@ -26,8 +26,9 @@ use runtime::{EntryDeclaration, Key, UiNodePath, ValueKey};
 use scene_format::{InterfaceState, SceneFormat, SceneId, Scenes, Wire, unwired_image_data};
 use slots::prelude::{EnumOption, EnumValue, NumberValue, Value};
 use slots::{
-    AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, InputSlot,
-    InputSlotContract, Interface, LeafType, ProducedEncoding, SlotId, SlotPath, ValueType,
+    AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, EnumPositions, InputSlot,
+    InputSlotContract, Interface, LeafType, ProducedEncoding, ResolvedConversion, SlotId, SlotPath,
+    ValueType, ValueTypeStep,
 };
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
@@ -63,7 +64,7 @@ pub struct Switcher {
 /// A Switcher scene's settings.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct SwitcherSettings {
-    /// Its columns, in order: a layer's selection names one by its place among them.
+    /// Its columns, in order: a clip and a layer's selection each name one by its id.
     pub columns: Vec<GridColumn>,
     /// What a clip setting none does while its layer shows another.
     pub while_hidden: WhileHidden,
@@ -135,16 +136,7 @@ pub fn blend_input() -> SlotId {
 /// under the layer's id: the column it shows, of a Switcher of `columns`, and how long a
 /// transition lasts.
 pub fn layer_inputs(columns: &[GridColumn]) -> Result<Vec<InputSlot>> {
-    let selection = InputSlot::new(InputSlotContract::new(
-        SlotId::new(SELECTION_INPUT)?,
-        LeafType::single(ValueType::Enum),
-        AcceptedEncodings::only(Encoding::Enum),
-    ))
-    .with_default(
-        Value::Enum(EnumValue::from_option(&no_column())),
-        EditingSpec::of_options(selection_options(columns)),
-    )
-    .with_label(Some("Selection".to_owned()), None);
+    let selection = selection_input(columns)?;
     let duration_type = LeafType::single(ValueType::Number);
     let duration = InputSlot::new(InputSlotContract::new(
         SlotId::new(TRANSITION_DURATION_INPUT)?,
@@ -163,17 +155,33 @@ pub fn layer_inputs(columns: &[GridColumn]) -> Result<Vec<InputSlot>> {
     Ok(vec![selection, duration])
 }
 
-// The selection at the format's boundary: an Enum of `None` and the columns, which `HirSwitcher`
-// takes as an Integer, a negative one showing nothing. Only these two functions and
-// `no_column` know how one maps to the other.
+// The selection at the format's boundary: an Enum of `None` and the columns, each labelled by its
+// id, so adding, removing or moving a column changes no layer's selection, which `HirSwitcher`
+// takes as the column's place among them, a negative one showing nothing. Only these functions
+// know the selection's type and how it maps to that place.
+
+/// A layer's selection, of a Switcher of `columns`: an Enum of [`selection_options`], starting
+/// on `None`.
+fn selection_input(columns: &[GridColumn]) -> Result<InputSlot> {
+    Ok(InputSlot::new(InputSlotContract::new(
+        SlotId::new(SELECTION_INPUT)?,
+        LeafType::single(ValueType::Enum),
+        AcceptedEncodings::only(Encoding::Enum),
+    ))
+    .with_default(
+        Value::Enum(EnumValue::from_option(&no_column())),
+        EditingSpec::of_options(selection_options(columns)),
+    )
+    .with_label(Some("Selection".to_owned()), None))
+}
 
 /// The options of a layer's selection, of a Switcher of `columns`: `None`, then each column,
-/// labelled by its number, shown by its name where it has one.
+/// labelled by its id, shown by its name, else its number.
 pub fn selection_options(columns: &[GridColumn]) -> Vec<EnumOption> {
     let columns = (columns.iter().zip(0_i64..)).map(|(column, index)| EnumOption {
         as_int: index,
-        as_string: (index + 1).to_string(),
-        shown_as: column.name.clone(),
+        as_string: column.id.to_string(),
+        shown_as: Some((column.name.clone()).unwrap_or_else(|| (index + 1).to_string())),
     });
     std::iter::once(no_column()).chain(columns).collect()
 }
@@ -187,13 +195,22 @@ fn no_column() -> EnumOption {
     }
 }
 
-/// The column `selection`, a read of a layer's selection, names, as `HirSwitcher` takes it.
+/// The place among `columns` of the column `selection`, a read of a layer's selection, names, as
+/// `HirSwitcher` takes it: by its label, whatever int it holds - a column's place when the
+/// selection was set -, `None` and a column removed since giving -1.
 fn selected_column(
     graph: &mut HirGraph,
+    columns: &[GridColumn],
     selection: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyInteger>> {
-    // The Integer an Enum is stored as in a shader: its option's int.
     let mut column = HirConvertTo::<DtyInteger>::new_from(DataType::ENUM);
+    column.conversion =
+        ResolvedConversion::of_value_type_step(ValueTypeStep::EnumPosition(EnumPositions {
+            labels: (columns.iter())
+                .map(|column| column.id.to_string())
+                .collect(),
+            off_list: Some(-1),
+        }));
     column.input.connect(selection)?;
     Ok(graph.add_node(column))
 }
@@ -210,7 +227,7 @@ impl Switcher {
             clips: _,
         } = self;
         (scene, settings.while_hidden).hash(&mut hasher);
-        // A clip is compiled at its column's place among them.
+        // A clip is compiled at its column's place among them, and a selection read as one.
         for column in &settings.columns {
             column.id.hash(&mut hasher);
         }
@@ -406,9 +423,10 @@ impl SwitcherScene {
         switcher.label = Some(layer.name.clone());
         switcher.call_site = Some(UiNodePath::of_ui_node(layer.id.as_authored()));
         let selection = self.read_layer_value(graph, layer, &inputs, SELECTION_INPUT)?;
+        let columns = &self.switcher.settings.columns;
         switcher
             .selection
-            .connect(selected_column(graph, selection)?);
+            .connect(selected_column(graph, columns, selection)?);
         for clip in self.switcher.clips_of(layer.id) {
             // A clip of a column removed meanwhile, which a merge of two sessions can leave,
             // shows nowhere, as one of a layer removed does.
