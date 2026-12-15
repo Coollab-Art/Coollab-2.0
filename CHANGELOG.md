@@ -13,33 +13,39 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### Highlights
 
+### All changes
+
+## 2.0.0-alpha.5 Audio
+
+### Highlights
+
 - **Audio is back**: Audio Levels makes anything move to the music - a disk pulsing on the kick, a colour following the highs - and the Spectrum and the Waveform draw what you hear, as bars or a line.
 - **A curve draws itself**: wire a curve, or a function of a number such as the Spectrum, straight into a shape or an image, and it is drawn as a line.
 
 ### All changes
 
-- 🟦 Three particle rules from Coollab 1 are back: Init Velocity Away from Point (an explosion out of a point, or into it), Set Max Speed, and Init Position on Curve, its particles born along any curve.
-- 🟦 Drop and Liquid Warp have a Speed, which stills them at 0.
-- 🐛 Polar Coordinates' vertical scale works: a project that had changed it looks different.
-- 🤏 Difference and Engrave label their two shapes, the one cut and the one cutting; Glow and Chromatic Aberration take as many samples as you type.
-- 🤏 The Math nodes (Add, Multiply, Mix and the others) take a Time Point, an Integer, a Bool or a Direction too, read as a number or a vector.
-- 🤏 A number plugs into an angle (Rotate's, Cos's, a gradient's), read in turns by default - 0 to 1 a whole turn - or in degrees or radians, picked on the wire.
-- 🤏 The Audio window remembers the audio input device itself, not just its name: two microphones of the same model are told apart, and a device the system renames is still found.
 - 🟦 Audio Levels, in the Math tab: how loud each band of frequencies is, from 0 to 1, rising and falling as smoothly as you set - Volume, Bass, Mids and Highs to start with, and as many bands as you add, each with its center and width, which you drag over the spectrum you hear in the Inspector.
 - 🟦 Spectrum and Waveform: what you hear as a function of a number from 0 to 1 - the level of each frequency, from 20 Hz to 20 kHz on a logarithmic axis, or the last tenth of a second of sound, from its oldest sample to its newest - to plot or to feed anything taking a curve.
-- 🟦 Bars: a function of a number drawn as a shape, a bar per value, such as the Spectrum as an equalizer. Function to Curve then Curve to Shape draws one as a line, such as the Waveform as an oscilloscope.
-- 💥 Function to Curve reads the function wired into it from 0, at x = -1, to 1, at x = 1, as the oscillators, the Spectrum and the Waveform are read, instead of from -1 to 1: a project using it looks different.
 - ✨ A music file as what the project hears: pick it in the Audio window, or drop it onto the graph - a big one asks whether to copy, link or move it, as a big video does - and it plays on your speakers, the preview following the song - paused, moved and sped up with it, its pitch too - and, past its end, looping or falling silent.
-- 🤏 The Audio window numbers two input devices of the same name, to tell them apart.
-- 🤏 Many more wires plug, each type converted through its plain numbers: a time into an angle, a length or a distance into a number, a vector into a position or a direction (made of length 1), a colour into its three or four channels and back, in a colour space picked on the wire (sRGB by default).
-- 🤏 A single distance value plugged into a number reads as its distance; a shape still reads as what it draws.
-- 🤏 The wire's Inspector shows a picker for each side of a conversion, such as the unit a time is read in and the one an angle is read in.
-- ✨ A scene that crashes the GPU pauses the preview, the project reopened included, instead of crashing it again and again and freezing the computer: make the scene lighter, then click "Resume the preview".
-- 🐛 A preview of a few frames per second no longer reports the UI waiting behind it as a freeze to send us: the slow preview status already says what costs.
-- 🐛 Tint Shadows and Highlights, Monochrome, Chroma Key and Shape Debug work: placing one showed an internal error, and their colour could not be set.
+- 🤏 The Audio window remembers the audio input device itself, not just its name: two microphones of the same model are told apart and numbered, and a device the system renames is still found.
+- 🟦 Bars: a function of a number drawn as a shape, a bar per value, such as the Spectrum as an equalizer. Function to Curve then Curve to Shape draws one as a line, such as the Waveform as an oscilloscope.
 - ✨ A curve, or a function of a number such as the Spectrum or the Waveform, wires straight into a curve, a shape or an image: the wire goes through Function to Curve and Curve to Shape on its own, their thickness and samples set in the wire's Inspector, where a button turns them into nodes of their own. A function of a number already wired into a shape, a colour or an opacity is now drawn through them: a project doing so looks different.
-- 🐛 A project kept on Google Drive or another cloud drive opens again, and a project can be saved into a folder that holds only what the drive or the system added to it (`desktop.ini`, `.DS_Store`).
+- 💥 Function to Curve reads the function wired into it from 0, at x = -1, to 1, at x = 1, as the oscillators, the Spectrum and the Waveform are read, instead of from -1 to 1: a project using it looks different.
+- 🤏 Many more wires plug, each type converted through its plain numbers: a number into an angle (in turns by default - 0 to 1 a whole turn - or in degrees or radians), a time into an angle, a length or a distance into a number, a vector into a position or a direction (made of length 1), a colour into its three or four channels and back, in a colour space picked on the wire (sRGB by default). The wire's Inspector shows a picker for each side of a conversion, such as the unit a time is read in and the one an angle is read in. A single distance value plugged into a number reads as its distance; a shape still reads as what it draws.
+- 🤏 The Math nodes (Add, Multiply, Mix and the others) take a Time Point, an Integer, a Bool or a Direction too, read as a number or a vector.
+- 🟦 Three particle rules from Coollab 1 are back: Init Velocity Away from Point (an explosion out of a point, or into it), Set Max Speed, and Init Position on Curve, its particles born along any curve.
+- 🟦 Drop and Liquid Warp have a Speed, which stills them at 0.
+- 🤏 Difference and Engrave label their two shapes, the one cut and the one cutting; Glow and Chromatic Aberration take as many samples as you type.
+- ✨ A scene that crashes the GPU pauses the preview, the project reopened included, instead of crashing it again and again and freezing the computer: make the scene lighter, then click "Resume the preview".
 - 🤏 Importing files or a folder says which files did not come in and why - a format Coollab does not read, a second song, a file that could not be imported - where before they were left out silently. A message listing several failures shows each on its own line.
+- 🐛 A project kept on Google Drive or another cloud drive opens again, and a project can be saved into a folder that holds only what the drive or the system added to it (`desktop.ini`, `.DS_Store`).
+- 🐛 Tint Shadows and Highlights, Monochrome, Chroma Key and Shape Debug work: placing one showed an internal error, and their colour could not be set.
+- 🐛 Polar Coordinates' vertical scale works: a project that had changed it looks different.
+- 🐛 A preview of a few frames per second no longer reports the UI waiting behind it as a freeze to send us: the slow preview status already says what costs.
+
+### Contributors
+
+- Jules Fouchy
 
 ## 2.0.0-alpha.4 Live
 
