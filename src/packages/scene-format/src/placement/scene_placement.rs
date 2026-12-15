@@ -280,17 +280,7 @@ impl<Inline, Values> ScenePlacement<Inline, Values> {
             (self.update_rate).map(|rate| graph.add_node(HirConstant::new(rate.clone())));
         let (mut call, mut warnings) = scene.place(&self.label, arrivals.bound, update_rate)?;
         let wiring = self.wiring(at, interface, &arrivals);
-        // Its own scale times its host's: what it places renders at that fraction of the render
-        // size, but only its own scale stores its outputs - what its host's alone shrinks, the
-        // host stores, so a scene at 50% does not bake between every placement.
-        let scale = self.quality.resolution_scale;
-        let render_size = if scale.is_one() {
-            at.render_size
-        } else {
-            let within_the_host = (scale.within(at.host_scale))
-                .with_context(|| format!("the resolution scale of '{}'", self.label))?;
-            scaled_render_size(graph, within_the_host)
-        };
+        let render_size = self.render_size(graph, at)?;
         if let Some(size) = render_size {
             plug_render_size(&mut call, size)?;
         }
@@ -302,17 +292,21 @@ impl<Inline, Values> ScenePlacement<Inline, Values> {
         }
         warnings.extend(connect_and_plug(graph, &mut call, &wiring)?);
         let outputs = graph.add_node(call);
+        // Only its own scale stores its outputs: what its host's alone shrinks, the host stores,
+        // so a scene at 50% does not bake between every placement.
         let outputs = match render_size {
-            Some(size) if !scale.is_one() => outputs_stored_at(graph, &outputs, size)?,
+            Some(size) if !self.quality.resolution_scale.is_one() => {
+                outputs_stored_at(graph, &outputs, size)?
+            }
             Some(_) | None => outputs,
         };
         Ok((outputs, warnings))
     }
 
     /// Its scene `scene` into `graph` as `function`, at `at`: its inputs other than the function's
-    /// arguments wired as `arrivals` says, the others reading what is set on them. Its call is
-    /// sited nowhere: a placement read as a value and as functions places a call each, which one
-    /// site would give one state.
+    /// arguments wired as `arrivals` says, the others reading what is set on them, rendering at
+    /// the size its value would. Its call is sited nowhere: a placement read as a value and as
+    /// functions places a call each, which one site would give one state.
     pub fn place_as_function(
         &self,
         graph: &mut HirGraph,
@@ -337,8 +331,27 @@ impl<Inline, Values> ScenePlacement<Inline, Values> {
                 ..arrivals
             },
         );
+        if let Some(size) = self.render_size(graph, at)? {
+            plug_render_size(&mut function, size)?;
+        }
         connect_and_plug(graph, &mut function, &wiring)?;
         graph.add_node(function).output_pin()
+    }
+
+    /// The size what it places renders at, `None` for the graph's: its own resolution scale
+    /// times its host's.
+    fn render_size(
+        &self,
+        graph: &mut HirGraph,
+        at: &PlacingIn,
+    ) -> Result<Option<OutputPin<DtyImageSize>>> {
+        let scale = self.quality.resolution_scale;
+        if scale.is_one() {
+            return Ok(at.render_size);
+        }
+        let within_the_host = (scale.within(at.host_scale))
+            .with_context(|| format!("the resolution scale of '{}'", self.label))?;
+        Ok(scaled_render_size(graph, within_the_host))
     }
 
     fn wiring<'w>(
