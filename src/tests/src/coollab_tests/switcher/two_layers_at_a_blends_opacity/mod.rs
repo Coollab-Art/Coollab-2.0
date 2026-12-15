@@ -10,9 +10,9 @@ use crate::coollab_tests::{
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    Clip, Column, CompileTimeValues, GRAPH_UI_NODE_PIN, Layer, LayerId, NestedUiPlacement,
-    Placement, SELECTION_INPUT, StoredKind, Switcher, SwitcherScene, SwitcherSettings, blend_input,
-    selection_options,
+    Clip, CompileTimeValues, GRAPH_UI_NODE_PIN, GridColumn, GridColumnId, Layer, LayerId,
+    NestedUiPlacement, Placement, SELECTION_INPUT, StoredKind, Switcher, SwitcherScene,
+    SwitcherSettings, blend_input, selection_options,
 };
 use runtime::ValueKey;
 use runtime::operations::prelude::WhileHidden;
@@ -45,7 +45,11 @@ pub fn test() -> Result<Project> {
             nested: BTreeMap::from([(blend_input(), nested)]),
         })
     };
-    let columns = vec![Column::default()];
+    let column = GridColumnId::new(4, 0);
+    let columns = vec![GridColumn {
+        id: column,
+        name: None,
+    }];
     let first_column = Value::Enum(EnumValue::from_option(&selection_options(&columns)[1]));
     let switcher = Switcher {
         scene: SWITCHER,
@@ -59,12 +63,12 @@ pub fn test() -> Result<Project> {
         ],
         clips: vec![
             Clip {
-                cell: (bottom, 0),
+                cell: (bottom, column),
                 placement: placement(ScenePlacementId::new(3, 0), SQUARES, "squares"),
                 while_hidden: None,
             },
             Clip {
-                cell: (top, 0),
+                cell: (top, column),
                 placement: placement(ScenePlacementId::new(3, 1), DISK, "disk"),
                 while_hidden: None,
             },
