@@ -103,6 +103,13 @@ impl SwitcherSource {
             .fold(0.0, f64::max)
     }
 
+    /// Its columns, left to right, each with its order.
+    pub fn column_orders(&self) -> Vec<(GridColumnId, f64)> {
+        (self.settings.columns.iter())
+            .filter_map(|column| Some((column.id, self.stored.columns.get(&column.id)?.order)))
+            .collect()
+    }
+
     pub fn layers(&self) -> &BTreeMap<LayerId, ProjectedLayer> {
         &self.layers
     }

@@ -337,6 +337,12 @@ pub enum Edit {
         scene: SceneId,
         id: GridColumnId,
     },
+    /// Where the column `id` of the Switcher `scene` sits: the lowest on the left.
+    SetGridColumnOrder {
+        scene: SceneId,
+        id: GridColumnId,
+        order: f64,
+    },
     /// The name of the column `id` of the Switcher `scene`; `None` shows its number.
     RenameGridColumn {
         scene: SceneId,
@@ -951,6 +957,15 @@ impl Edit {
                     ));
                 }
                 store::remove_grid_column(loro, scene, id)?;
+            }
+            Edit::SetGridColumnOrder { scene, id, order } => {
+                let switcher = verify_switcher(scene, "moving a column of")?;
+                if switcher.settings.column_index(id).is_none() {
+                    return Err(internal_error!(
+                        "moving column {id} of scene {scene}, which it does not have"
+                    ));
+                }
+                store::set_grid_column_order(loro, scene, id, order)?;
             }
             Edit::RenameGridColumn { scene, id, name } => {
                 let switcher = verify_switcher(scene, "renaming a column of")?;

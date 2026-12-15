@@ -278,13 +278,28 @@ pub(in crate::document) fn set_grid_column_name(
     id: GridColumnId,
     name: Option<&str>,
 ) -> Result<()> {
-    let column = child_map(&scene_child(doc, scene, GRID_COLUMNS)?, &id.to_string())
-        .with_internal_context(|| format!("column {id} is not in scene {scene}"))?;
+    let column = grid_column(doc, scene, id)?;
     match name {
         Some(name) => column.insert(NAME, name),
         None => column.delete(NAME),
     }
     .internal_context("could not rename a column")
+}
+
+pub(in crate::document) fn set_grid_column_order(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: GridColumnId,
+    order: f64,
+) -> Result<()> {
+    (grid_column(doc, scene, id)?)
+        .insert(ORDER, order)
+        .internal_context("could not move a column")
+}
+
+fn grid_column(doc: &LoroDoc, scene: SceneId, id: GridColumnId) -> Result<LoroMap> {
+    child_map(&scene_child(doc, scene, GRID_COLUMNS)?, &id.to_string())
+        .with_internal_context(|| format!("column {id} is not in scene {scene}"))
 }
 
 /// What a clip of the Switcher `scene` setting none does while hidden.

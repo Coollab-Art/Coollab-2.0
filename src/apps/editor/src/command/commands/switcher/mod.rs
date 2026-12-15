@@ -7,6 +7,7 @@ pub(in crate::command) mod add_column;
 pub(in crate::command) mod add_layer;
 pub(in crate::command) mod fill_cell;
 pub(in crate::command) mod move_clip;
+pub(in crate::command) mod move_column;
 pub(in crate::command) mod move_layer;
 pub(in crate::command) mod remove_clip;
 pub(in crate::command) mod remove_column;
@@ -19,6 +20,7 @@ pub use add_column::AddColumn;
 pub use add_layer::AddLayer;
 pub use fill_cell::FillCell;
 pub use move_clip::MoveClip;
+pub use move_column::MoveColumn;
 pub use move_layer::MoveLayer;
 pub use remove_clip::RemoveClip;
 pub use remove_column::RemoveColumn;
@@ -30,7 +32,7 @@ pub use set_while_hidden::SetWhileHidden;
 use crate::command::{Availability, CommandContext};
 use crate::document::{GridCell, NodeId, SceneId, SwitcherSource, layer_node_id};
 use coollab_formats::{GridColumnId, LayerId};
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, user_error};
 
 /// The Switcher scene `scene`.
 fn switcher<'a>(ctx: &'a CommandContext, scene: SceneId) -> Result<&'a SwitcherSource> {
@@ -78,6 +80,30 @@ fn verify_column(switcher: &SwitcherSource, column: GridColumnId) -> Result<()> 
     (switcher.settings().column_index(column))
         .with_context(|| format!("column {column} is no longer in the Switcher"))?;
     Ok(())
+}
+
+/// The order putting something at the place `to` among `others`, the orders of the rest of its
+/// `kind` (`layers`, `columns`) in their order, from `first`: between those of its new
+/// neighbours, or past the end one.
+fn order_at_place(others: &[f64], to: usize, kind: &str, first: &str) -> Result<f64> {
+    if to > others.len() {
+        return Err(user_error!(
+            "the Switcher has {} {kind}: no place {to}",
+            others.len() + 1
+        )
+        .fix(format!("give a place from 0, {first}")));
+    }
+    Ok(
+        match (
+            to.checked_sub(1).map(|before| others[before]),
+            others.get(to),
+        ) {
+            (None, None) => 0.0,
+            (None, Some(after)) => after - 1.0,
+            (Some(before), None) => before + 1.0,
+            (Some(before), Some(after)) => (before + after) / 2.0,
+        },
+    )
 }
 
 /// Available when `check` succeeds, else unavailable saying why.

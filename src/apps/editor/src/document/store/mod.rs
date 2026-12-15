@@ -60,7 +60,8 @@ pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
 pub(super) use switcher::{
     CLIPS, GRID_COLUMNS, LAYERS, StoredClipFields, StoredLayer, StoredSwitcher, insert_clip,
     insert_grid_column, insert_layer, remove_clip, remove_grid_column, remove_layer, set_clip_cell,
-    set_clip_while_hidden, set_grid_column_name, set_layer_name, set_layer_order, set_while_hidden,
+    set_clip_while_hidden, set_grid_column_name, set_grid_column_order, set_layer_name,
+    set_layer_order, set_while_hidden,
 };
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,

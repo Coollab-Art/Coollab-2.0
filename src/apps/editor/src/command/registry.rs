@@ -217,6 +217,7 @@ registry! {
     entry!(switcher::rename_layer::RenameLayer),
     entry!(switcher::add_column::AddColumn),
     entry!(switcher::remove_column::RemoveColumn),
+    entry!(switcher::move_column::MoveColumn),
     entry!(switcher::rename_column::RenameColumn),
     entry!(switcher::set_while_hidden::SetWhileHidden),
     entry!(project::new::New),

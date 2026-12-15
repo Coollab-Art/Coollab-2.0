@@ -153,6 +153,7 @@ impl Document {
             | Edit::RenameLayer { .. }
             | Edit::AddGridColumn { .. }
             | Edit::RemoveGridColumn { .. }
+            | Edit::SetGridColumnOrder { .. }
             | Edit::RenameGridColumn { .. }
             | Edit::SetWhileHidden { .. }
             | Edit::AddRow { .. }

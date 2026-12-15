@@ -5,7 +5,8 @@ use super::{redo, undo};
 use crate::command::commands::graph::SetSlotValue;
 use crate::command::commands::scene::{Add, NewScene};
 use crate::command::commands::switcher::{
-    AddColumn, AddLayer, FillCell, MoveClip, MoveLayer, RemoveClip, RemoveColumn, RemoveLayer,
+    AddColumn, AddLayer, FillCell, MoveClip, MoveColumn, MoveLayer, RemoveClip, RemoveColumn,
+    RemoveLayer,
 };
 use crate::command::{Command, CommandCompletion};
 use crate::document::test_support::entry_id;
@@ -256,4 +257,73 @@ fn a_switcher_is_there_after_a_restart() {
 
     let editor = editor.restart();
     assert_eq!(editor.document().to_switcher(scene).unwrap(), before);
+}
+
+/// A column moved, its clips with it, undone.
+#[test]
+fn a_column_is_moved_undone() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = add_switcher(&mut editor);
+    let before = columns(&editor, scene);
+    let cell = GridCell {
+        layer,
+        column: before[0],
+    };
+    let clip = fill(&mut editor, scene, cell, "generator.fs");
+
+    editor
+        .run_command(MoveColumn {
+            scene,
+            column: before[0],
+            to: 1,
+        })
+        .unwrap();
+    let mut moved = before.clone();
+    moved.swap(0, 1);
+    assert_eq!(columns(&editor, scene), moved);
+    assert_eq!(cell_of(&editor, clip), Some(cell));
+    undo(&mut editor);
+    assert_eq!(columns(&editor, scene), before);
+    redo(&mut editor);
+    assert_eq!(columns(&editor, scene), moved);
+}
+
+/// A layer's selection names its column by its id: removing a column on its left leaves it
+/// selecting the same column.
+#[test]
+fn removing_a_column_left_of_the_selected_one_keeps_the_selection_on_its_column() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = add_switcher(&mut editor);
+    let before = (editor.document().switcher(scene).unwrap().settings())
+        .columns
+        .clone();
+    let third = Value::Enum(EnumValue::from_option(&selection_options(&before)[3]));
+    let node = layer_node_id(layer);
+    let slot = SlotId::new(SELECTION_INPUT).unwrap();
+    editor
+        .run_command(SetSlotValue {
+            node,
+            slot: slot.clone(),
+            value: Some(third),
+        })
+        .unwrap();
+
+    editor
+        .run_command(RemoveColumn {
+            scene,
+            column: before[0].id,
+        })
+        .unwrap();
+    let after = (editor.document().switcher(scene).unwrap().settings())
+        .columns
+        .clone();
+    let values = editor.document().input_values(node).unwrap();
+    let (read, misfit) = values.unwired_value(&SlotPath::of_slot(slot)).unwrap();
+    assert!(misfit.is_none());
+    let Value::Enum(selected) = read.into_owned() else {
+        panic!("a layer's selection is an Enum");
+    };
+    let options = selection_options(&after);
+    let index = selected.index_in(&options).unwrap();
+    assert_eq!(options[index].as_string, before[2].id.to_string());
 }
