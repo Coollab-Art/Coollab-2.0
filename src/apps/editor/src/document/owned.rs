@@ -9,8 +9,8 @@ use super::{Document, Edit, NodeId, Owner, PlacementValues, StoredKind, input_id
 use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{
-    BridgedWire, ImplicitRenderer, NestedToPlace, OwnedNodesView, OwnedPlan, Producer, UiNodeView,
-    owned_id, places_a_renderer, plan_owned_nodes,
+    self, BridgedWire, ImplicitRenderer, NestedToPlace, OwnedNodesView, OwnedPlan, Producer,
+    UiNodeView, owned_id, places_a_renderer, plan_owned_nodes,
 };
 use coollab_scenes::SceneLibrary;
 use egui::Pos2;
@@ -74,8 +74,10 @@ impl Document {
         };
         let mut steps: Vec<(u8, NodeId)> = (source.owned_by.get(&to.node).into_iter().flatten())
             .filter_map(|owned| match source.node(*owned)?.payload.node.owner()? {
-                Owner::Wire { input, hop, .. } if *input == slot => Some((*hop, *owned)),
-                Owner::Wire { .. } | Owner::Input { .. } | Owner::Scene => None,
+                Owner::Compiled(ui_graph::Owner::Wire { input, hop, .. }) if *input == slot => {
+                    Some((*hop, *owned))
+                }
+                Owner::Compiled(_) | Owner::Input { .. } => None,
             })
             .collect();
         steps.sort();
@@ -372,7 +374,7 @@ impl GraphSource {
         let owner = self.node(id).and_then(|node| node.payload.node.owner());
         match owner {
             Some(Owner::Input { .. }) => Producer::Placement(id.of_its_placement()),
-            Some(Owner::Wire { .. } | Owner::Scene) | None => Producer::UiNode(id),
+            Some(Owner::Compiled(_)) | None => Producer::UiNode(id),
         }
     }
 }
@@ -387,7 +389,7 @@ impl OwnedNodesView for GraphSource {
                 UiNodeView {
                     id: self.producer_of(id),
                     kind: node.payload.node.kind(),
-                    owner: owner.and_then(Owner::of_a_ui_node),
+                    owner: owner.and_then(Owner::compiled).cloned(),
                     nested_in: (owner.and_then(Owner::fed))
                         .map(|(owner, input)| (self.producer_of(owner), input)),
                     enabled: node.payload.node.enabled(),

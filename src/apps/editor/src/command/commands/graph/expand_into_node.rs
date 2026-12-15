@@ -7,6 +7,7 @@ use crate::command::{
 use crate::document::Owner;
 use crate::document::{NodeId, PortableNode, input_id};
 use coollab_formats::places_a_function;
+use coollab_formats::ui_graph;
 use egui::Vec2;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -52,7 +53,9 @@ impl Command for ExpandIntoNode {
         let Some(node) = ctx.document.node(self.node) else {
             return require_nodes(ctx, [&self.node]);
         };
-        if let Some(Owner::Wire { node, input, .. }) = node.payload.node.owner() {
+        if let Some(Owner::Compiled(ui_graph::Owner::Wire { node, input, .. })) =
+            node.payload.node.owner()
+        {
             return Availability::unavailable(format!(
                 "node {} is one a wire goes through: expand the wire into '{input}' of node {node} with `graph.expand_bridge`",
                 self.node

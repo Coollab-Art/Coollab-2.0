@@ -48,6 +48,7 @@ use crate::document::{
     StoredKind, ValueAddress, input_id, new_scene_id,
 };
 use coollab_formats::intrinsic_ui_node_entry;
+use coollab_formats::ui_graph;
 use coollab_scenes::MainTab;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
@@ -576,12 +577,16 @@ fn add_portable_nodes(
                 node: owner_here(node)?,
                 input,
             }),
-            Owner::Wire { node, input, hop } => Some(Owner::Wire {
-                node: owner_here(node)?,
-                input,
-                hop,
-            }),
-            Owner::Scene => Some(Owner::Scene),
+            Owner::Compiled(ui_graph::Owner::Wire { node, input, hop }) => {
+                Some(Owner::Compiled(ui_graph::Owner::Wire {
+                    node: owner_here(node)?,
+                    input,
+                    hop,
+                }))
+            }
+            Owner::Compiled(ui_graph::Owner::Scene) => {
+                Some(Owner::Compiled(ui_graph::Owner::Scene))
+            }
         });
         // The wire into the input it feeds, which nesting it holds: never added as a wire.
         let nesting = match &owner {

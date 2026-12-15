@@ -9,6 +9,7 @@ use crate::document::Owner;
 use crate::document::test_support::{input, location};
 use crate::document::{NodeId, WirePlug, output_id};
 use crate::test_harness::TestEditor;
+use coollab_formats::ui_graph;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use slots::prelude::{LengthValue, Value};
@@ -81,7 +82,10 @@ fn a_curve_wired_into_a_shape_goes_through_curve_to_shape() {
         .owner()
         .cloned();
     assert!(
-        matches!(owner, Some(Owner::Wire { hop: 0, .. })),
+        matches!(
+            owner,
+            Some(Owner::Compiled(ui_graph::Owner::Wire { hop: 0, .. }))
+        ),
         "{owner:?}"
     );
     // Hidden: the canvas shows the user's one wire.

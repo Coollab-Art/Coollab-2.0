@@ -141,7 +141,7 @@ fn ui_node(source: &GraphSource, id: NodeId, node: &ProjectedNode) -> ui_graph::
     };
     ui_node.enabled = node.node.enabled();
     ui_node.filter = node.node.filter().clone();
-    ui_node.owner = node.node.owner().and_then(Owner::of_a_ui_node);
+    ui_node.owner = node.node.owner().and_then(Owner::compiled).cloned();
     ui_node
 }
 
