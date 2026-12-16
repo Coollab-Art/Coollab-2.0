@@ -25,9 +25,9 @@ pub struct HirSwitcher {
     /// The layer placing it, what its state and its clips' are kept under across recompiles
     /// (`OpSwitcher::call_site`).
     pub call_site: Option<UiNodePath>,
-    /// The place among its columns of the column whose clip to show: a negative one shows
-    /// nothing, one naming an empty cell keeps what it shows.
-    pub selection: InputPin<DtyInteger>,
+    /// The option naming the column whose clip to show, by its label (`SwitcherColumn::label`):
+    /// one naming no column shows nothing, one naming an empty cell keeps what it shows.
+    pub selection: InputPin<DtyEnum>,
     /// In seconds. Exists only while a transition does - see `set_transition`.
     #[hir_node(no_setter)]
     transition_duration: Option<InputPin<DtyNumber>>,
@@ -101,14 +101,22 @@ impl HirSwitcher {
     }
 
     /// Adds an empty column after the others, `id` what its being shown is kept under across
-    /// recompiles (`SwitcherColumn::id`). No two columns share an id.
-    pub fn add_column(&mut self, id: AuthoredId) -> Result<()> {
-        if self.columns.iter().any(|column| column.id == id) {
+    /// recompiles (`SwitcherColumn::id`), selected by the option labelled `label`. No two
+    /// columns share an id or a label.
+    pub fn add_column(&mut self, id: AuthoredId, label: String) -> Result<()> {
+        if let Some(known) =
+            (self.columns.iter()).find(|known| known.id == id || known.label == label)
+        {
             return Err(internal_error!(
-                "two columns of a switcher share the id {id}"
+                "two columns of a switcher share the id {id} or the label '{label}', as {} does",
+                known.id
             ));
         }
-        self.columns.push(SwitcherColumn { id, clip: None });
+        self.columns.push(SwitcherColumn {
+            id,
+            label,
+            clip: None,
+        });
         Ok(())
     }
 
@@ -199,7 +207,6 @@ impl HirSwitcher {
         &self.clips
     }
 
-    /// Its columns, in the order its selection counts them.
     pub fn columns(&self) -> &[SwitcherColumn] {
         &self.columns
     }
@@ -359,7 +366,7 @@ mod tests {
             DataType::IMAGE_SIZE,
         );
         let mut switcher = HirSwitcher::new();
-        switcher.add_column(column(0)).unwrap();
+        switcher.add_column(column(0), label(0)).unwrap();
         switcher
             .input_pin("render_size")
             .unwrap()
@@ -385,11 +392,18 @@ mod tests {
         AuthoredId::new(3, counter)
     }
 
+    /// The label selecting the column `counter`.
+    fn label(counter: u64) -> String {
+        format!("column {counter}")
+    }
+
     /// A switcher of the columns 0 and 1.
     fn two_columns() -> HirSwitcher {
         let mut switcher = HirSwitcher::new();
         for counter in 0..2 {
-            switcher.add_column(column(counter)).unwrap();
+            switcher
+                .add_column(column(counter), label(counter))
+                .unwrap();
         }
         switcher
     }
@@ -419,7 +433,8 @@ mod tests {
     }
 
     #[test]
-    fn no_two_columns_share_an_id() {
-        assert!(two_columns().add_column(column(1)).is_err());
+    fn no_two_columns_share_an_id_or_a_label() {
+        assert!(two_columns().add_column(column(1), label(2)).is_err());
+        assert!(two_columns().add_column(column(2), label(1)).is_err());
     }
 }

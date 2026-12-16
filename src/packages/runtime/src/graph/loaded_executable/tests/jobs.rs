@@ -420,7 +420,7 @@ fn a_live_decode_of_a_matched_file_is_found_once_done() {
 }
 
 /// A switcher of one scene loading the file the `path` variable names,
-/// selected through an op by the float variable `scene`.
+/// selected through an op by the selection `scene`.
 fn switching_to_a_loading_scene_by_an_op() -> Arc<Executable> {
     let mut functions = ExecutableBuilder::new();
     let scene = {
@@ -439,7 +439,7 @@ fn switching_to_a_loading_scene_by_an_op() -> Arc<Executable> {
             .unwrap()
     };
     let mut pool = Pool::default();
-    let selector = int_from_an_op(&mut pool, "scene");
+    let selector = selection_from_an_op(&mut pool, "scene");
     let entry = DataFunctionCode {
         operations: vec![
             selector,
@@ -471,7 +471,7 @@ fn a_switcher_selected_by_an_op_shows_its_loading_scenes_stand_in_and_runs_nothi
         .instantiate(switching_to_a_loading_scene_by_an_op())
         .unwrap();
     set_path(&mut simulation, &red);
-    set_float(&mut simulation, "scene", 0.0);
+    select(&mut simulation, "scene", 0);
     let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation);
     assert_eq!((pixel, loading), (TRANSPARENT, true));
     let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation);

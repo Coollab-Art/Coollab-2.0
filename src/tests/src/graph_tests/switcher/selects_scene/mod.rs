@@ -9,9 +9,8 @@
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use runtime::operations::prelude::{DtyInteger, WhileHidden};
-use runtime::{AuthoredId, Key};
-use slots::EditingSpec;
+use runtime::Key;
+use runtime::operations::prelude::WhileHidden;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
@@ -20,11 +19,9 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut switcher = HirSwitcher::new();
     switcher
         .selection
-        .connect(graph.add_parameter_with_default::<DtyInteger>(
-            "selection",
-            Value::Integer(IntegerValue(0)),
-            EditingSpec::default(),
-        ));
+        .connect(super::selection_input(&mut graph, 4));
+    // Column 3 is left empty.
+    super::add_columns(&mut switcher, 0..4)?;
     for (color, column) in [
         ColorValue::new(0.9, 0.1, 0.1, 1.0),
         ColorValue::new(0.1, 0.9, 0.1, 1.0),
@@ -33,10 +30,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     .into_iter()
     .zip(0_u64..)
     {
-        let id = AuthoredId::new(0, column);
-        switcher.add_column(id)?;
         switcher.add_clip(
-            id,
+            super::column(column),
             Key::of(&column),
             WhileHidden::Resume,
             Box::new(flat_color_scene(color)),

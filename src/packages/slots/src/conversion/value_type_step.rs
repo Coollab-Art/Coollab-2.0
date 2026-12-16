@@ -17,10 +17,14 @@ pub enum ValueTypeStep {
     ShaderStorage,
     /// An enum into the position of its label among the labels of its options, its int ignored,
     /// so a value saved before the options were reordered, inserted or removed still selects its
-    /// option: inserted by the code that knows the options (a Rust type's,
-    /// `EnumValueBridge::labels`; a Switcher's columns), never offered on a wire. See
-    /// `86-Enum Value Model.md`.
+    /// option, and one off them errs: inserted by the code that knows the options, a Rust type's
+    /// (`EnumValueBridge::labels`), never offered on a wire. See `86-Enum Value Model.md`.
     EnumPosition(EnumLabels),
+    /// An `Integer` into the option at that position among the labels, by its label alone, and
+    /// one off them errs: an option picked by a number a graph computes, as the tests drive a
+    /// Switcher's selection from the clock. Inserted by the code that knows the options, never
+    /// offered on a wire.
+    EnumOption(EnumLabels),
     /// Through the plain type of a family both ValueTypes are in, each half as the wire chooses.
     Route(Route),
     /// A `SignedDistance` drawn into its coverage, an opacity - 1 inside, 0 outside, antialiased
@@ -38,7 +42,6 @@ impl ValueTypeStep {
         let labels = (T::labels().iter()).map(|label| (*label).to_owned());
         ValueTypeStep::EnumPosition(EnumLabels {
             labels: labels.collect(),
-            off_list: None,
         })
     }
 
@@ -88,29 +91,27 @@ impl ValueTypeStep {
             ValueTypeStep::Subtype
             | ValueTypeStep::ShaderStorage
             | ValueTypeStep::EnumPosition(_)
+            | ValueTypeStep::EnumOption(_)
             | ValueTypeStep::Drawn => None,
         }
     }
 }
 
-/// The labels an enum is read by the position of its label among
-/// ([`ValueTypeStep::EnumPosition`]).
+/// The labels of an enum's options, in order ([`ValueTypeStep::EnumPosition`],
+/// [`ValueTypeStep::EnumOption`]).
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct EnumLabels {
     pub labels: Arc<[String]>,
-    /// What a value of no label, or of a label none of `labels` is, gives; `None` errs.
-    pub off_list: Option<i64>,
 }
 
 impl EnumLabels {
-    /// The position of `value`'s label among its labels, or what a value off them gives.
+    /// The position of `value`'s label among its labels, erring on a value off them.
     pub fn position_of(&self, value: &EnumValue) -> Result<i64> {
         let position = (value.as_str())
             .and_then(|label| self.labels.iter().position(|option| option == label));
-        match (position, self.off_list) {
-            (Some(position), _) => Ok(i64::try_from(position)?),
-            (None, Some(off_list)) => Ok(off_list),
-            (None, None) => Err(match value.as_str() {
+        match position {
+            Some(position) => Ok(i64::try_from(position)?),
+            None => Err(match value.as_str() {
                 Some(label) => user_error!("'{label}' is no option of {}", self.labels.join(", "))
                     .fix("pick another option"),
                 None => internal_error!(
@@ -119,6 +120,24 @@ impl EnumLabels {
                     value.as_int()
                 ),
             }),
+        }
+    }
+
+    /// The option at `position` among its labels, by its label alone, erring off them.
+    pub fn option_at(&self, position: i64) -> Result<EnumValue> {
+        let label = usize::try_from(position)
+            .ok()
+            .and_then(|position| self.labels.get(position));
+        match label {
+            Some(label) => Ok(EnumValue::label_only(label.clone())),
+            None => Err(user_error!(
+                "{position} is the position of no option of {}",
+                self.labels.join(", ")
+            )
+            .fix(format!(
+                "keep it from 0 to {}",
+                self.labels.len().saturating_sub(1)
+            ))),
         }
     }
 }

@@ -9,9 +9,8 @@ use crate::graph_tests::load_horizontal_pattern;
 use compiler::hir_graph::*;
 use compiler::image::HirLoadImage;
 use compiler::ir::*;
-use runtime::operations::prelude::{DtyInteger, FilePixels, WhileHidden};
-use runtime::{AuthoredId, Key};
-use slots::EditingSpec;
+use runtime::Key;
+use runtime::operations::prelude::{FilePixels, WhileHidden};
 use slots::prelude::*;
 use std::path::Path;
 
@@ -21,14 +20,9 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut switcher = HirSwitcher::new();
     switcher
         .selection
-        .connect(graph.add_parameter_with_default::<DtyInteger>(
-            "selection",
-            Value::Integer(IntegerValue(0)),
-            EditingSpec::default(),
-        ));
-    let [photo, pattern] = [0, 1].map(|counter| AuthoredId::new(0, counter));
-    switcher.add_column(photo)?;
-    switcher.add_column(pattern)?;
+        .connect(super::selection_input(&mut graph, 2));
+    super::add_columns(&mut switcher, 0..2)?;
+    let [photo, pattern] = [0, 1].map(super::column);
     switcher.add_clip(
         photo,
         Key::of(&0),

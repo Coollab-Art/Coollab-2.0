@@ -19,11 +19,10 @@ pub struct OpSwitcher {
     /// call's site is not.
     #[not_keyed]
     pub call_site: Option<UiNodePath>,
-    /// The place among `columns` of the column whose clip to show: a negative one shows
-    /// nothing, fading the shown clip out; one naming an empty cell, or past the last column,
-    /// keeps what it shows.
-    pub selection: InputPin<DtyInteger>,
-    /// Its columns, in the order `selection` counts them.
+    /// The option naming the column whose clip to show, by its label (`SwitcherColumn::label`).
+    /// One naming no column, as a removed column's, or a value of no label shows nothing, fading
+    /// the shown clip out; one naming an empty cell keeps what it shows.
+    pub selection: InputPin<DtyEnum>,
     pub columns: Vec<SwitcherColumn>,
     #[input_pins]
     pub clips: Vec<Clip>,
@@ -61,6 +60,8 @@ pub struct SwitcherColumn {
     /// What the column it shows is kept and published by (`SwitcherState`, `ShownColumns`):
     /// moving or removing another column, which recompiles it, leaves it showing this one.
     pub id: AuthoredId,
+    /// The label of the selection's option naming it, which its scene's format decides.
+    pub label: String,
     /// Its clip, by its index in `clips`; `None` for an empty cell.
     pub clip: Option<usize>,
 }
@@ -279,15 +280,6 @@ struct ReceivedFrame {
     time_jump: bool,
 }
 
-/// What a selection asks for.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Requested {
-    /// Nothing: the shown clip fades out.
-    Nothing,
-    /// The clip of this column, if the cell holds one.
-    Column(usize),
-}
-
 /// One of a switcher's callees.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum SwitcherCallee {
@@ -347,27 +339,24 @@ impl OpSwitcher {
         (self.clips.iter()).any(|clip| clip.while_hidden == WhileHidden::KeepRunning)
     }
 
-    /// What `selection` asks for.
-    fn requested(IntegerValue(column): IntegerValue) -> Requested {
-        usize::try_from(column).map_or(Requested::Nothing, Requested::Column)
+    /// The column `selection` names; `None` for no column.
+    fn requested(&self, selection: &EnumValue) -> Option<AuthoredId> {
+        let label = selection.as_str()?;
+        let column = self.columns.iter().find(|column| column.label == label)?;
+        Some(column.id)
     }
 
-    /// The column `requested` makes it show, from `shown`: an empty cell, or a column past the
-    /// last, keeps it.
+    /// The column it shows after `requested`, from `shown`: an empty cell keeps it, no column
+    /// shows nothing.
     fn column_to_show(
         &self,
-        requested: Requested,
+        requested: Option<AuthoredId>,
         shown: Option<AuthoredId>,
     ) -> Option<AuthoredId> {
-        match requested {
-            Requested::Nothing => None,
-            Requested::Column(column) => match self.columns.get(column) {
-                Some(SwitcherColumn {
-                    id,
-                    clip: Some(_),
-                }) => Some(*id),
-                Some(SwitcherColumn { clip: None, .. }) | None => shown,
-            },
+        let column = (self.columns.iter()).find(|column| Some(column.id) == requested)?;
+        match column.clip {
+            Some(_) => Some(column.id),
+            None => shown,
         }
     }
 
@@ -388,7 +377,7 @@ impl OpSwitcher {
     fn advanced(
         &self,
         state: &SwitcherState,
-        requested: Requested,
+        requested: Option<AuthoredId>,
         frame: &ReceivedFrame,
         crossfade_duration: Option<Duration>,
     ) -> SwitcherState {
@@ -560,7 +549,7 @@ impl OpSwitcher {
         // a project opens would only be in the way.
         let first_step = ctx.switcher_state().is_none();
         let frame = self.received_frame(ctx)?;
-        let requested = Self::requested(ctx.resolve(&self.selection)?);
+        let requested = self.requested(&ctx.resolve(&self.selection)?);
         let fade = crossfade_duration.filter(|_| !first_step);
         *state = self.advanced(state, requested, &frame, fade);
         state.advanced_in = Some(ctx.step_generation());
@@ -632,6 +621,11 @@ mod tests {
         AuthoredId::new(3, place)
     }
 
+    /// The label of the option naming the column at `place`.
+    fn label(place: u64) -> String {
+        format!("column {place}")
+    }
+
     /// Two clips in columns 0 and 2, column 1 empty, and a transition: which functions they
     /// are does not matter.
     fn switcher(while_hidden: WhileHidden) -> OpSwitcher {
@@ -646,6 +640,7 @@ mod tests {
                 .zip(0..)
                 .map(|(clip, place)| SwitcherColumn {
                     id: column(place),
+                    label: label(place),
                     clip,
                 })
                 .collect(),
@@ -712,37 +707,48 @@ mod tests {
     #[test]
     fn selecting_another_clip_starts_a_crossfade_from_the_shown_one() {
         let switcher = switcher(WhileHidden::Resume);
-        let state = switcher.advanced(
-            &showing_column_0(),
-            Requested::Column(2),
-            &FRAME,
-            TWO_SECONDS,
-        );
+        let state = switcher.advanced(&showing_column_0(), Some(column(2)), &FRAME, TWO_SECONDS);
         assert_eq!(state.shown(), shown(Some(2), Some(0)));
     }
 
-    /// Selecting an empty cell, or a column past the last, keeps what it shows: a pad mapped to
-    /// nothing never blacks the output out.
+    /// Selecting an empty cell keeps what it shows: a pad mapped to nothing never blacks the
+    /// output out.
     #[test]
     fn selecting_an_empty_cell_keeps_the_shown_clip() {
         let switcher = switcher(WhileHidden::Resume);
-        for column in [1, 7] {
-            let state = switcher.advanced(
-                &showing_column_0(),
-                Requested::Column(column),
-                &FRAME,
-                TWO_SECONDS,
-            );
-            assert_eq!(state.shown(), shown(Some(0), None));
-        }
+        let state = switcher.advanced(&showing_column_0(), Some(column(1)), &FRAME, TWO_SECONDS);
+        assert_eq!(state.shown(), shown(Some(0), None));
     }
 
     /// Clearing a layer fades its clip out through its transition.
     #[test]
     fn selecting_nothing_fades_the_shown_clip_out() {
         let switcher = switcher(WhileHidden::Resume);
-        let state = switcher.advanced(&showing_column_0(), Requested::Nothing, &FRAME, TWO_SECONDS);
+        let state = switcher.advanced(&showing_column_0(), None, &FRAME, TWO_SECONDS);
         assert_eq!(state.shown(), shown(None, Some(0)));
+    }
+
+    /// A selection names its column by its label, whatever int it holds; one naming no column,
+    /// as a removed column's, or of no label names nothing.
+    #[test]
+    fn a_selection_names_the_column_of_its_label() {
+        let switcher = switcher(WhileHidden::Resume);
+        let stale = EnumOption {
+            as_int: 0,
+            as_string: label(2),
+            shown_as: None,
+        };
+        assert_eq!(
+            switcher.requested(&EnumValue::from_option(&stale)),
+            Some(column(2))
+        );
+        for nothing in [
+            EnumValue::label_only("None"),
+            EnumValue::label_only(label(7)),
+            EnumValue::from_int(1, &[]),
+        ] {
+            assert_eq!(switcher.requested(&nothing), None);
+        }
     }
 
     /// A crossfade moves by the frame delta it receives, so it pauses with the root clock and
@@ -750,26 +756,22 @@ mod tests {
     #[test]
     fn a_crossfade_moves_by_the_received_delta_and_ends_after_its_duration() {
         let switcher = switcher(WhileHidden::Resume);
-        let mut state = switcher.advanced(
-            &showing_column_0(),
-            Requested::Column(2),
-            &FRAME,
-            TWO_SECONDS,
-        );
+        let mut state =
+            switcher.advanced(&showing_column_0(), Some(column(2)), &FRAME, TWO_SECONDS);
         let paused = ReceivedFrame {
             frame_delta: Duration::ZERO,
             ..FRAME
         };
-        state = switcher.advanced(&state, Requested::Column(2), &paused, TWO_SECONDS);
+        state = switcher.advanced(&state, Some(column(2)), &paused, TWO_SECONDS);
         assert_eq!(state.crossfade.unwrap().elapsed, Duration::ZERO);
         for _ in 0..3 {
-            state = switcher.advanced(&state, Requested::Column(2), &FRAME, TWO_SECONDS);
+            state = switcher.advanced(&state, Some(column(2)), &FRAME, TWO_SECONDS);
         }
         assert_eq!(
             state.crossfade.unwrap().elapsed,
             Duration::from_millis(1500)
         );
-        state = switcher.advanced(&state, Requested::Column(2), &FRAME, TWO_SECONDS);
+        state = switcher.advanced(&state, Some(column(2)), &FRAME, TWO_SECONDS);
         assert_eq!(state.shown(), shown(Some(2), None));
     }
 

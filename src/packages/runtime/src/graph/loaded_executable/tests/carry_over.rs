@@ -190,7 +190,7 @@ fn switcher(
     scenes: Vec<DataFunctionId>,
     roles: ForwardedRoles,
 ) -> Operation {
-    let active = stored(pool, "active", DataType::INTEGER);
+    let active = stored_selection(pool, "active");
     Operation::Switcher(switcher_op(functions, pool, active, scenes, roles))
 }
 
@@ -243,11 +243,10 @@ pub(super) fn switching(colors: [Value; 2], unrelated_ops_before: usize) -> Arc<
 fn a_switchers_selection_survives_an_unrelated_edit() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut previous = runtime.instantiate(switching([red(), green()], 0)).unwrap();
-    set_int(&mut previous, "active", 1);
+    select(&mut previous, "active", 1);
     step(&mut runtime, &mut previous);
-    let selected = |simulation: &Simulation| {
-        (simulation.switchers_shown().next()).map(|(_, shown)| shown)
-    };
+    let selected =
+        |simulation: &Simulation| (simulation.switchers_shown().next()).map(|(_, shown)| shown);
     let before = selected(&previous);
     assert!(before.is_some());
 
@@ -263,12 +262,12 @@ fn a_recompile_keeps_the_values() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut previous = runtime.instantiate(switching([red(), green()], 0)).unwrap();
     step(&mut runtime, &mut previous);
-    set_int(&mut previous, "active", 1);
+    select(&mut previous, "active", 1);
     let mut simulation = runtime.instantiate(switching([red(), green()], 2)).unwrap();
     simulation.take_state_from(previous).unwrap();
     assert_eq!(
         simulation.values().pending_or_current(&value_key("active")),
-        Some(&Value::Integer(IntegerValue(1)))
+        Some(&selecting(1))
     );
     let shown = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(first_pixel(&mut runtime, &shown), [0, 255, 0, 255]);

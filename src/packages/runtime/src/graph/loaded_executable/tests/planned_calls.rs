@@ -61,14 +61,14 @@ fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
     assert_eq!(executed_anywhere(&simulation), 0);
 }
 
-/// A switcher of two scenes selected by the value `scene`, through an op:
+/// A switcher of two scenes selected by the selection `scene`, through an op:
 /// the switcher is op 1.
 fn switcher_selected_by_an_op() -> (Runtime, Simulation) {
     let mut scenes = ExecutableBuilder::new();
     let red_scene = scenes.add(color_at_render_size(red())).unwrap();
     let green_scene = scenes.add(color_at_render_size(green())).unwrap();
     let mut pool = Pool::default();
-    let selector = int_from_an_op(&mut pool, "scene");
+    let selector = selection_from_an_op(&mut pool, "scene");
     let entry = DataFunctionCode {
         operations: vec![
             selector,
@@ -90,17 +90,27 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation) {
     let mut simulation = runtime
         .instantiate(Arc::new(scenes.finish(entry).unwrap()))
         .unwrap();
-    set_float(&mut simulation, "scene", 1.0);
+    select(&mut simulation, "scene", 1);
     (runtime, simulation)
 }
 
-/// Selectors that wrap to the same scene show the same thing: the switcher
-/// is keyed by the scene it shows, not by its selector.
+/// Two selections naming the same column show the same thing: the switcher
+/// is keyed by the scene it shows, not by its selection.
 #[test]
-fn a_switcher_keys_the_same_for_two_selectors_wrapping_to_one_scene() {
+fn a_switcher_keys_the_same_for_two_selections_naming_one_column() {
     let (mut runtime, mut simulation) = switcher_selected_by_an_op();
     let before = step_and_render(&mut runtime, &mut simulation).key();
-    set_float(&mut simulation, "scene", 3.0);
+    // The column's label, at another int: a value saved before the columns moved.
+    let stale = EnumOption {
+        as_int: 7,
+        as_string: column_label(1),
+        shown_as: None,
+    };
+    set(
+        &mut simulation,
+        "scene",
+        Value::Enum(EnumValue::from_option(&stale)),
+    );
     let after = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(after.key(), before);
     assert_eq!(first_pixel(&mut runtime, &after), [0, 255, 0, 255]);
@@ -114,7 +124,7 @@ fn a_switcher_keys_the_same_for_two_selectors_wrapping_to_one_scene() {
 fn a_render_right_after_a_switching_step_finds_its_output() {
     let (mut runtime, mut simulation) = switcher_selected_by_an_op();
     step_and_render(&mut runtime, &mut simulation);
-    set_float(&mut simulation, "scene", 0.0);
+    select(&mut simulation, "scene", 0);
     step(&mut runtime, &mut simulation);
     let ran_in_the_step = executed_anywhere(&simulation);
     let shown = render_at(&mut runtime, &simulation, size());

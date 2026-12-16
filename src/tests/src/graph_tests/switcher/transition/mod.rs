@@ -22,10 +22,10 @@ use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{
-    DataType, DtyColorImage, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter,
-    WhileHidden,
+    DataType, DtyColorImage, DtyEnum, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes,
+    SamplerFilter, WhileHidden,
 };
-use runtime::{AuthoredId, Key};
+use runtime::Key;
 use slots::prelude::*;
 use slots::{AcceptedEncodings, Encoding, ResolvedConversion, Rounding, Stored};
 use slots::{ClockRole, InheritedRole};
@@ -36,6 +36,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut switcher = HirSwitcher::new();
     let scene_index = scene_index_over_time(&mut graph)?;
     switcher.selection.connect(scene_index);
+    super::add_columns(&mut switcher, 0..2)?;
     for (color, column) in [
         ColorValue::new(1.0, 0.0, 0.0, 1.0),
         ColorValue::new(0.0, 0.0, 1.0, 1.0),
@@ -43,10 +44,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     .into_iter()
     .zip(0_u64..)
     {
-        let id = AuthoredId::new(0, column);
-        switcher.add_column(id)?;
         switcher.add_clip(
-            id,
+            super::column(column),
             Key::of(&column),
             WhileHidden::Resume,
             Box::new(flat_color_scene(color)),
@@ -65,9 +64,9 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     Ok(Box::new(graph))
 }
 
-/// `floor(time * 2)`, as an Int - the scene changes every half second,
+/// The column `floor(time * 2)` - the scene changes every half second,
 /// which puts a switch inside a short test run.
-fn scene_index_over_time(graph: &mut HirGraph) -> Result<OutputPin<DtyInteger>> {
+fn scene_index_over_time(graph: &mut HirGraph) -> Result<OutputPin<DtyEnum>> {
     // TODO(Switcher) read `current_time`, now that a time can feed a math
     // expression, read in seconds (`slots::ReadOut::InTimeUnit`): `frame_index / 30`
     // is the same at the tests' 60 frames per second.
@@ -85,7 +84,8 @@ fn scene_index_over_time(graph: &mut HirGraph) -> Result<OutputPin<DtyInteger>> 
     let mut to_int = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
     to_int.conversion = ResolvedConversion::number_rounded(Rounding::Floor);
     to_int.input.connect(index)?;
-    Ok(graph.add_node(to_int))
+    let place = graph.add_node(to_int);
+    super::selection_at(graph, place, 2)
 }
 
 /// One scene: a single colour filling the render size.

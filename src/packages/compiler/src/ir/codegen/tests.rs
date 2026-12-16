@@ -14,7 +14,9 @@ use runtime::operations::wgpu;
 use runtime::{AuthoredId, UiNodePath};
 use runtime::{EntryDeclaration, SceneId, ValueKey};
 use slots::SlotPath;
-use slots::prelude::{ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, Value};
+use slots::prelude::{
+    ColorValue, EnumValue, FrequencyValue, IntegerValue, NumberValue, PathValue, Value,
+};
 use slots::{
     AcceptedEncodings, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, InheritedRole,
     InputSlot, InputSlotContract, Interface, LeafType, Member, OutputSlot, OutputSlotContract,
@@ -364,17 +366,23 @@ fn scene_declaring(value: &str) -> HirGraph {
 /// codegen should not depend on that policy.
 fn switcher_in(graph: &mut HirGraph) -> HirSwitcher {
     let mut switcher = HirSwitcher::new();
+    let first_column = EnumValue::label_only(column_label(0));
     switcher
         .selection
-        .connect(graph.add_node(HirConstant::new(IntegerValue(0))));
+        .connect(graph.add_node(HirConstant::new(first_column)));
     switcher
+}
+
+/// The label selecting the column `add_clip` adds at `place`.
+fn column_label(place: usize) -> String {
+    format!("column {place}")
 }
 
 /// Puts `scene` in a new column of the switcher, resumed while hidden.
 fn add_clip(switcher: &mut HirSwitcher, scene: Box<dyn ErasedHirNode>) {
     let place = switcher.columns().len();
     let column = AuthoredId::new(3, place as u64);
-    switcher.add_column(column).unwrap();
+    switcher.add_column(column, column_label(place)).unwrap();
     (switcher.add_clip(column, Key::of(&place), WhileHidden::Resume, scene)).unwrap();
 }
 

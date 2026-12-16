@@ -159,9 +159,11 @@ fn value_type_step_wgsl(
         Some(ValueTypeStep::Drawn) => Err(internal_error!(
             "a shape drawn on its wire, which the shader reading it draws"
         )),
-        Some(step @ (ValueTypeStep::ShaderStorage | ValueTypeStep::EnumPosition(_))) => {
-            Err(internal_error!("{step:?} on a wire"))
-        }
+        Some(
+            step @ (ValueTypeStep::ShaderStorage
+            | ValueTypeStep::EnumPosition(_)
+            | ValueTypeStep::EnumOption(_)),
+        ) => Err(internal_error!("{step:?} on a wire")),
     }
 }
 

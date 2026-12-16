@@ -12,7 +12,7 @@ fn a_scene_the_switcher_hides_does_not_step() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(switching([red(), green()], 0)).unwrap();
     for active in [0, 0, 0, 1, 1] {
-        set_int(&mut simulation, "active", active);
+        select(&mut simulation, "active", active);
         step(&mut runtime, &mut simulation);
     }
     let state = &simulation.state;

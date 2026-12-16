@@ -17,16 +17,16 @@ use crate::ui_node_kind::value_encoding;
 use crate::{AuthoredSceneKind, NestedUiPlacement, Placement};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirConvertTo, HirSwitcher, baked_as_image_data};
+use compiler::ir::{HirSwitcher, baked_as_image_data};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
-use runtime::operations::prelude::{DataType, DtyColorImage, DtyInteger, DtyNumber, WhileHidden};
+use runtime::operations::prelude::{DataType, DtyColorImage, DtyEnum, DtyNumber, WhileHidden};
 use runtime::{EntryDeclaration, Key, UiNodePath, ValueKey};
 use scene_format::{InterfaceState, SceneFormat, SceneId, Scenes, Wire, unwired_image_data};
 use slots::prelude::{EnumOption, EnumValue, NumberValue, Value};
 use slots::{
-    AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, EnumLabels, InputSlot,
-    InputSlotContract, Interface, LeafType, ProducedEncoding, ResolutionScale, ResolvedConversion,
-    SlotId, SlotPath, ValueType, ValueTypeStep,
+    AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, InputSlot,
+    InputSlotContract, Interface, LeafType, ProducedEncoding, ResolutionScale, SlotId, SlotPath,
+    ValueType,
 };
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
@@ -196,9 +196,9 @@ pub fn layer_inputs(columns: &[GridColumn]) -> Result<Vec<InputSlot>> {
 }
 
 // The selection at the format's boundary: an Enum of `None` and the columns, each labelled by its
-// id, so adding, removing or moving a column changes no layer's selection, which `HirSwitcher`
-// takes as the column's place among them, a negative one showing nothing. Only these functions
-// know the selection's type and how it maps to that place.
+// id, so adding, removing or moving a column changes no layer's selection. `HirSwitcher` takes that
+// Enum as it is, each of its columns selected by its option's label, `None` and a removed column's
+// naming none. Only these functions know the selection's type and its labels.
 
 /// A layer's selection, of a Switcher of `columns`: an Enum of [`selection_options`], starting
 /// on `None`.
@@ -223,27 +223,27 @@ pub fn selection_options(columns: &[GridColumn]) -> Vec<EnumOption> {
 }
 
 /// The value of a layer's selection, of a Switcher of `columns`, showing `column`, nothing for
-/// `None`. A column it has not - removed meanwhile - shows nothing, as it would once removed.
+/// `None`. A column it has not - removed meanwhile - is no option, and shows nothing, as it would
+/// once removed.
 pub fn selection_value(columns: &[GridColumn], column: Option<GridColumnId>) -> Value {
-    let option = match column {
-        None => no_column(),
+    let value = match column {
+        None => EnumValue::from_option(&no_column()),
         Some(id) => match indexed(columns).find(|(_, column)| column.id == id) {
-            Some((index, column)) => column_option(index, column),
-            None => EnumOption {
-                as_int: -1,
-                as_string: id.to_string(),
-                shown_as: None,
-            },
+            Some((index, column)) => EnumValue::from_option(&column_option(index, column)),
+            None => EnumValue::label_only(selected_by(id)),
         },
     };
-    Value::Enum(EnumValue::from_option(&option))
+    Value::Enum(value)
 }
+
+// An option's int is its place in the dropdown, which nothing reads: a selection is read by its
+// label alone, as a Rust enum's is.
 
 /// The option of a selection naming `column`, at `index` among its Switcher's columns.
 fn column_option(index: i64, column: &GridColumn) -> EnumOption {
     EnumOption {
-        as_int: index,
-        as_string: column.id.to_string(),
+        as_int: index + 1,
+        as_string: selected_by(column.id),
         shown_as: Some(column_label(index, column)),
     }
 }
@@ -251,30 +251,15 @@ fn column_option(index: i64, column: &GridColumn) -> EnumOption {
 /// The option of a selection naming no column, which empties its layer.
 fn no_column() -> EnumOption {
     EnumOption {
-        as_int: -1,
+        as_int: 0,
         as_string: "None".to_owned(),
         shown_as: None,
     }
 }
 
-/// The place among `columns` of the column `selection`, a read of a layer's selection, names, as
-/// `HirSwitcher` takes it: by its label, whatever int it holds - a column's place when the
-/// selection was set -, `None` and a column removed since giving -1.
-fn selected_column(
-    graph: &mut HirGraph,
-    columns: &[GridColumn],
-    selection: OutputPin<TypedAtConstruction>,
-) -> Result<OutputPin<DtyInteger>> {
-    let mut column = HirConvertTo::<DtyInteger>::new_from(DataType::ENUM);
-    column.conversion =
-        ResolvedConversion::of_value_type_step(ValueTypeStep::EnumPosition(EnumLabels {
-            labels: (columns.iter())
-                .map(|column| column.id.to_string())
-                .collect(),
-            off_list: Some(-1),
-        }));
-    column.input.connect(selection)?;
-    Ok(graph.add_node(column))
+/// The label of the option selecting the column `id`.
+fn selected_by(id: GridColumnId) -> String {
+    id.to_string()
 }
 
 impl Switcher {
@@ -289,7 +274,7 @@ impl Switcher {
             clips: _,
         } = self;
         (scene, settings.while_hidden).hash(&mut hasher);
-        // A clip is compiled at its column's place among them, and a selection read as one.
+        // Its columns, which each of its switchers lists, each with the label selecting it.
         for column in &settings.columns {
             column.id.hash(&mut hasher);
         }
@@ -488,12 +473,11 @@ impl SwitcherScene {
         switcher.label = Some(layer.name.clone());
         switcher.call_site = Some(UiNodePath::of_ui_node(layer.id.as_authored()));
         let selection = self.read_layer_value(graph, layer, &inputs, SELECTION_INPUT)?;
-        let columns = &self.switcher.settings.columns;
         switcher
             .selection
-            .connect(selected_column(graph, columns, selection)?);
-        for column in columns {
-            switcher.add_column(column.id.as_authored())?;
+            .connect(selection.try_typed::<DtyEnum>()?);
+        for column in &self.switcher.settings.columns {
+            switcher.add_column(column.id.as_authored(), selected_by(column.id))?;
         }
         for clip in winning.values().filter(|clip| clip.cell.layer == layer.id) {
             // An orphaned clip, of a column removed meanwhile, shows nowhere, as one of a layer

@@ -55,7 +55,7 @@ fn switching_clips_arranged(
     let clip = clip(&mut functions);
     let clip = functions.add(clip).unwrap();
     let mut pool = Pool::default();
-    let column = stored(&mut pool, "column", DataType::INTEGER);
+    let column = stored_selection(&mut pool, "column");
     let read = if reads_time { vec![0] } else { Vec::new() };
     let roles = ForwardedRoles {
         inputs: vec![UntypedInputPin {
@@ -94,9 +94,9 @@ fn shown_at(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
     clock: Clock,
-    column: i64,
+    column: usize,
 ) -> Vec<Data> {
-    set_int(simulation, "column", column);
+    select(simulation, "column", column);
     let roles = roles_only(|role: &InheritedRole| match role {
         InheritedRole::Clock(role) => Ok(vec![Data::Value(clock.value_of(*role))]),
         role => Err(internal_error!("no {role}")),
@@ -144,8 +144,7 @@ fn clip_steps(simulation: &Simulation) -> Vec<u64> {
     let entry = simulation.executable().entry_function();
     (0..2_usize)
         .map(|clip| {
-            let path =
-                CallPath::entry().child(entry, OpIndex(0), CallIndex::Keyed(Key::of(&clip)));
+            let path = CallPath::entry().child(entry, OpIndex(0), CallIndex::Keyed(Key::of(&clip)));
             simulation.state.steps_of(&path)
         })
         .collect()
@@ -270,8 +269,8 @@ fn shown_by(simulation: &Simulation) -> ShownColumns {
 }
 
 /// The column 1 shown, then a recompile moving it first or removing the column 0 before it: what
-/// the switcher shows follows the column, with no crossfade, both carried over and stepped on,
-/// its selection now naming the column at its new place.
+/// the switcher shows follows the column, with no crossfade, both carried over and stepped on
+/// with its selection still naming it.
 #[test]
 fn moving_or_removing_a_column_keeps_its_clip_shown_with_no_crossfade() {
     let moved_first = |switcher: &mut OpSwitcher| switcher.columns.reverse();
@@ -290,7 +289,7 @@ fn moving_or_removing_a_column_keeps_its_clip_shown_with_no_crossfade() {
             outgoing: None,
         };
         assert_eq!(shown_by(&simulation), column_1);
-        shown_at(&mut runtime, &mut simulation, clock_at(1), 0);
+        shown_at(&mut runtime, &mut simulation, clock_at(1), 1);
         assert_eq!(shown_by(&simulation), column_1);
     }
 }

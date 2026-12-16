@@ -11,8 +11,8 @@ use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, Textur
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
-use runtime::operations::prelude::{DataType, DtyInteger, DtyNumber, WhileHidden};
-use runtime::{AuthoredId, Key};
+use runtime::Key;
+use runtime::operations::prelude::{DataType, DtyEnum, DtyInteger, DtyNumber, WhileHidden};
 use slots::prelude::*;
 use slots::{ClockRole, InheritedRole, ResolvedConversion, Rounding, Stored};
 
@@ -21,9 +21,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 
     let mut switcher = HirSwitcher::new();
     switcher.selection.connect(column_over_time(&mut graph)?);
-    let [grey, red] = [0, 1].map(|counter| AuthoredId::new(0, counter));
-    switcher.add_column(grey)?;
-    switcher.add_column(red)?;
+    super::add_columns(&mut switcher, 0..2)?;
+    let [grey, red] = [0, 1].map(super::column);
     switcher.add_clip(
         grey,
         Key::of(&0),
@@ -43,7 +42,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
 }
 
 /// `floor(frame / 20) mod 2`: column 0, then 1, then 0 again, 20 frames each.
-fn column_over_time(graph: &mut HirGraph) -> Result<OutputPin<DtyInteger>> {
+fn column_over_time(graph: &mut HirGraph) -> Result<OutputPin<DtyEnum>> {
     let frame = frame_index_as_a_number(graph)?;
     let column = {
         let mut expression =
@@ -54,7 +53,8 @@ fn column_over_time(graph: &mut HirGraph) -> Result<OutputPin<DtyInteger>> {
     let mut to_int = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
     to_int.conversion = ResolvedConversion::number_rounded(Rounding::Floor);
     to_int.input.connect(column)?;
-    Ok(graph.add_node(to_int))
+    let place = graph.add_node(to_int);
+    super::selection_at(graph, place, 2)
 }
 
 /// The index of the frame `graph`'s clock is on, as a Number.

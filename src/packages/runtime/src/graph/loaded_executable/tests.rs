@@ -133,8 +133,8 @@ fn declare_image_state(
     );
 }
 
-/// A switcher selecting the column `selection` names among `scenes`, one per column, each
-/// resumed while hidden, cutting, on a still clock at 60 Hz, its scenes' role arguments from
+/// A switcher selecting the column `selection` names among `scenes`, one per column, the column
+/// of scene `n` named by [`selecting`]`(n)`, each resumed while hidden, cutting, on a still clock at 60 Hz, its scenes' role arguments from
 /// `roles`. It shows a transparent pixel while it shows no scene, a function added to
 /// `functions`.
 fn switcher_op(
@@ -173,6 +173,7 @@ fn switcher_op(
         columns: (0..scenes.len())
             .map(|clip| SwitcherColumn {
                 id: column_id(clip),
+                label: column_label(clip),
                 clip: Some(clip),
             })
             .collect(),
@@ -193,6 +194,46 @@ fn switcher_op(
 /// The id of the column `switcher_op` puts its clip `clip` in.
 fn column_id(clip: usize) -> AuthoredId {
     AuthoredId::new(3, clip as u64)
+}
+
+/// The label of the option naming the column `switcher_op` puts its clip `clip` in.
+fn column_label(clip: usize) -> String {
+    format!("column {clip}")
+}
+
+/// A selection of `switcher_op`, naming the column of its clip `clip`.
+fn selecting(clip: usize) -> Value {
+    Value::Enum(EnumValue::label_only(column_label(clip)))
+}
+
+/// A read of the value `id`, a selection of `switcher_op`, naming its clip 0 until [`select`].
+fn stored_selection(pool: &mut Pool, id: &str) -> Operand {
+    pool.stored_reads.push(StoredRead {
+        key: value_key(id),
+        declaration: EntryDeclaration {
+            default: selecting(0),
+            data_type: DataType::ENUM,
+            label: id.to_owned(),
+        },
+    });
+    Operand::Stored(StoredReadIndex(pool.stored_reads.len() - 1))
+}
+
+/// Writes into the selection `id` of `simulation` the column of the clip `clip`, for its next
+/// step.
+fn select(simulation: &mut Simulation, id: &str, clip: usize) {
+    set(simulation, id, selecting(clip));
+}
+
+/// The selection `id` passed through an op: what only the pull computes.
+fn selection_from_an_op(pool: &mut Pool, id: &str) -> Operation {
+    Operation::Convert(OpConvert {
+        input: UntypedInputPin {
+            from: stored_selection(pool, id),
+        },
+        to: DataType::ENUM,
+        conversion: ResolvedConversion::default(),
+    })
 }
 
 fn color_at_render_size(color: Value) -> DataFunctionCode {
@@ -912,7 +953,7 @@ fn switching_between_two_states() -> (Runtime, Simulation) {
     let again = scene_with_a_state(&mut scenes);
     assert_eq!(scenes.add(again).unwrap(), scene);
     let mut pool = Pool::default();
-    let selected = stored(&mut pool, "scene", DataType::INTEGER);
+    let selected = stored_selection(&mut pool, "scene");
     let function = DataFunctionCode {
         operations: vec![Operation::Switcher(switcher_op(
             &mut scenes,
@@ -939,7 +980,7 @@ fn switching_between_two_states() -> (Runtime, Simulation) {
 fn the_same_function_called_from_two_places_keeps_two_states() {
     let (mut runtime, mut simulation) = switching_between_two_states();
     frame(&mut runtime, &mut simulation);
-    set_int(&mut simulation, "scene", 1);
+    select(&mut simulation, "scene", 1);
     frame(&mut runtime, &mut simulation);
     assert_eq!(simulation.state.states.history_count(), 2);
 }
@@ -950,7 +991,7 @@ fn the_same_function_called_from_two_places_keeps_two_states() {
 fn a_call_a_step_does_not_pull_is_forgotten_by_the_next_one() {
     let (mut runtime, mut simulation) = switching_between_two_states();
     frame(&mut runtime, &mut simulation);
-    set_int(&mut simulation, "scene", 1);
+    select(&mut simulation, "scene", 1);
     frame(&mut runtime, &mut simulation);
     assert_eq!(simulation.state.calls.len(), 3);
     frame(&mut runtime, &mut simulation);
@@ -1024,7 +1065,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Executable>, DataFunctionId) {
     let scenes_ids = vec![scenes.add(scene_0).unwrap(), scenes.add(scene_1).unwrap()];
     let hidden = scenes_ids[1];
     let mut pool = Pool::default();
-    let active = constant(&mut pool, Value::Integer(IntegerValue(0)));
+    let active = constant(&mut pool, selecting(0));
     let function = DataFunctionCode {
         operations: vec![Operation::Switcher(switcher_op(
             &mut scenes,

@@ -2,6 +2,7 @@ use super::*;
 use crate::ui_graph::{NodeId, UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph};
 use crate::{BrickText, CompileTimeValues, GRAPH_UI_NODE_PIN, OutputDeclaration, StoredKind};
 use compiler::{CompileDebugOptions, SharedModuleResolver, compile_root};
+use runtime::AuthoredId;
 use runtime::operations::Executable;
 use runtime::operations::prelude::{OpSwitcher, Operation};
 use scene_format::{Placed, PlacedAs, Scene, SceneHashes, ScenePlacementId};
@@ -376,7 +377,7 @@ fn a_clip_giving_no_image_is_refused() {
 }
 
 /// The values a layer holds are its Inspector's: its selection one of `None` and the columns,
-/// `None` showing nothing - the negative column a switcher takes.
+/// starting on `None`.
 #[test]
 fn a_layers_selection_starts_on_none_and_lists_the_columns() {
     let columns = [
@@ -388,47 +389,22 @@ fn a_layers_selection_starts_on_none_and_lists_the_columns() {
     ];
     let options = selection_options(&columns);
     assert_eq!(options.len(), 3);
-    assert!(options[0].as_int < 0);
     assert_eq!(options[2].shown(), "Drop");
     let inputs = layer_inputs(&columns).unwrap();
     let selection = &inputs[0].fields(Dimension::default()).default;
     assert_eq!(
-        selection.as_ref().and_then(|value| match value {
-            Value::Enum(selection) => selection.as_int(),
-            _ => None,
-        }),
-        Some(options[0].as_int)
+        *selection,
+        Some(Value::Enum(EnumValue::from_option(&options[0])))
     );
 }
 
-/// The selection of the layer of the one switcher `switcher` compiles to, set to `selected` - an
-/// option of the selection when it was set -, as the column its switcher shows: its place among
-/// the columns, and the clip that place holds there.
-fn shown_column(switcher: Switcher, selected: &EnumOption) -> (i64, Option<usize>) {
-    let columns: Vec<String> = (switcher.settings.columns.iter())
-        .map(|column| column.id.to_string())
-        .collect();
+/// The column of the switcher `switcher` compiles to - it has one layer - whose label the option
+/// `selected` has, set when the option was, and the clip it holds; `None` for no column.
+fn shown_column(switcher: Switcher, selected: &EnumOption) -> Option<(AuthoredId, Option<usize>)> {
     let executable = compiled(switcher).unwrap();
     let [op] = switchers(&executable).try_into().unwrap();
-    // Among the conversions of an Enum by its label, the one of the columns'.
-    let [selection] = (executable.functions())
-        .flat_map(|(_, function)| function.code.operations.clone())
-        .filter_map(|operation| match operation {
-            Operation::Convert(convert) => match convert.conversion.value.value_type_step {
-                Some(ValueTypeStep::EnumPosition(positions)) => Some(positions),
-                _ => None,
-            },
-            _ => None,
-        })
-        .filter(|positions| *positions.labels == columns[..])
-        .collect::<Vec<_>>()
-        .try_into()
-        .unwrap();
-    let place = (selection.position_of(&EnumValue::from_option(selected))).unwrap();
-    let clip = usize::try_from(place)
-        .ok()
-        .and_then(|place| op.columns.get(place)?.clip);
-    (place, clip)
+    let column = (op.columns.iter()).find(|column| column.label == selected.as_string)?;
+    Some((column.id, column.clip))
 }
 
 /// A selection names its column by its id: one removed on its left leaves it showing its clip.
@@ -437,17 +413,18 @@ fn a_selection_keeps_its_column_when_one_on_its_left_is_removed() {
     let mut switcher = switcher(vec![layer(1, 0.0, false)], vec![clip(1, 2, 1, RED)]);
     let third = selection_options(&switcher.settings.columns)[3].clone();
     switcher.settings.columns.remove(0);
-    assert_eq!(shown_column(switcher, &third), (1, Some(0)));
+    let column_2 = switcher.settings.columns[1].id.as_authored();
+    assert_eq!(shown_column(switcher, &third), Some((column_2, Some(0))));
 }
 
-/// A selection of a column removed since shows nothing, as `None` does.
+/// A selection of a column removed since names none, as `None` does.
 #[test]
-fn a_selection_of_a_removed_column_shows_nothing() {
+fn a_selection_of_a_removed_column_names_none() {
     let mut switcher = switcher(vec![layer(1, 0.0, false)], vec![clip(1, 1, 1, RED)]);
     let options = selection_options(&switcher.settings.columns);
     switcher.settings.columns.remove(0);
-    assert_eq!(shown_column(switcher.clone(), &options[1]).0, -1);
-    assert_eq!(shown_column(switcher, &options[0]).0, -1);
+    assert_eq!(shown_column(switcher.clone(), &options[1]), None);
+    assert_eq!(shown_column(switcher, &options[0]), None);
 }
 
 /// The value selecting a column is that column's option, `None` the first; one selecting a column
@@ -462,13 +439,7 @@ fn a_selection_value_names_its_column() {
     let Value::Enum(removed) = selection_value(&columns[1..], Some(columns[0].id)) else {
         panic!("a selection is an Enum");
     };
-    let read = EnumLabels {
-        labels: (columns[1..].iter())
-            .map(|column| column.id.to_string())
-            .collect(),
-        off_list: Some(-1),
-    };
-    assert_eq!(read.position_of(&removed).unwrap(), -1);
+    assert_eq!(removed.index_in(&selection_options(&columns[1..])), None);
 }
 
 /// A clip whose layer or column another session removed is orphaned: it sits in no cell.
