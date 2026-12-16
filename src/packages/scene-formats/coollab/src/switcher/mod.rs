@@ -26,7 +26,7 @@ use runtime::{EntryDeclaration, Key, UiNodePath, ValueKey};
 use scene_format::{InterfaceState, SceneFormat, SceneId, Scenes, Wire, unwired_image_data};
 use slots::prelude::{EnumOption, EnumValue, NumberValue, Value};
 use slots::{
-    AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, EnumPositions, InputSlot,
+    AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, EnumLabels, InputSlot,
     InputSlotContract, Interface, LeafType, ProducedEncoding, ResolvedConversion, SlotId, SlotPath,
     ValueType, ValueTypeStep,
 };
@@ -205,7 +205,7 @@ fn selected_column(
 ) -> Result<OutputPin<DtyInteger>> {
     let mut column = HirConvertTo::<DtyInteger>::new_from(DataType::ENUM);
     column.conversion =
-        ResolvedConversion::of_value_type_step(ValueTypeStep::EnumPosition(EnumPositions {
+        ResolvedConversion::of_value_type_step(ValueTypeStep::EnumPosition(EnumLabels {
             labels: (columns.iter())
                 .map(|column| column.id.to_string())
                 .collect(),

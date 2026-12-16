@@ -20,7 +20,7 @@ pub enum ValueTypeStep {
     /// option: inserted by the code that knows the options (a Rust type's,
     /// `EnumValueBridge::labels`; a Switcher's columns), never offered on a wire. See
     /// `86-Enum Value Model.md`.
-    EnumPosition(EnumPositions),
+    EnumPosition(EnumLabels),
     /// Through the plain type of a family both ValueTypes are in, each half as the wire chooses.
     Route(Route),
     /// A `SignedDistance` drawn into its coverage, an opacity - 1 inside, 0 outside, antialiased
@@ -36,7 +36,7 @@ impl ValueTypeStep {
     /// An enum of `T` into the position of its label among `T`'s variants, erring on any other.
     pub fn enum_position<T: EnumValueBridge>() -> Self {
         let labels = (T::labels().iter()).map(|label| (*label).to_owned());
-        ValueTypeStep::EnumPosition(EnumPositions {
+        ValueTypeStep::EnumPosition(EnumLabels {
             labels: labels.collect(),
             off_list: None,
         })
@@ -96,13 +96,13 @@ impl ValueTypeStep {
 /// The labels an enum is read by the position of its label among
 /// ([`ValueTypeStep::EnumPosition`]).
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-pub struct EnumPositions {
+pub struct EnumLabels {
     pub labels: Arc<[String]>,
     /// What a value of no label, or of a label none of `labels` is, gives; `None` errs.
     pub off_list: Option<i64>,
 }
 
-impl EnumPositions {
+impl EnumLabels {
     /// The position of `value`'s label among its labels, or what a value off them gives.
     pub fn position_of(&self, value: &EnumValue) -> Result<i64> {
         let position = (value.as_str())

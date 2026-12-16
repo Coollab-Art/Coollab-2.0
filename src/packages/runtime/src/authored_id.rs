@@ -40,7 +40,8 @@ impl AuthoredId {
 /// An [`AuthoredId`] typed by what it identifies ([`authored_id_type!`]): what mints one of any
 /// kind.
 pub trait TypedAuthoredId: Copy {
-    /// `id`, known to identify what this kind of id does.
+    /// Builds one from an [`AuthoredId`] the caller knows is of this kind: one the compiler
+    /// carried back, or a fresh one of a minter.
     fn from_authored(id: AuthoredId) -> Self;
 }
 
@@ -74,8 +75,8 @@ macro_rules! authored_id_type {
                 self.0
             }
 
-            /// `id`, known to identify what this kind of id does: one the compiler carried back,
-            /// or a fresh one of a minter.
+            /// As [`TypedAuthoredId::from_authored`]($crate::TypedAuthoredId::from_authored),
+            /// callable without importing the trait, which only generic code (a minter) needs.
             pub fn from_authored(id: $crate::AuthoredId) -> Self {
                 Self(id)
             }

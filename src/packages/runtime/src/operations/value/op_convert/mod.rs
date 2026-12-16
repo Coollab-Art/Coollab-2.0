@@ -379,7 +379,7 @@ fn enum_as_int(value: &EnumValue) -> i64 {
 mod tests {
     use super::*;
     use slots::{
-        AngleUnit, ColorSpaceId, ColorToNumber, Domain, EnumPositions, Fit, FrequencyUnit,
+        AngleUnit, ColorSpaceId, ColorToNumber, Domain, EnumLabels, Fit, FrequencyUnit,
         PercentageToNumber, RadianceToColor, ReadIn, ReadOut, ResolvedFit, ResolvedValueConversion,
         Rounding, Route, Tempo, TimeUnit, TruthThreshold, ValueRange, oklab_from_linear_srgb,
     };
@@ -506,7 +506,7 @@ mod tests {
     }
 
     fn enum_position_of_among(value: EnumValue, off_list: Option<i64>) -> Result<Value> {
-        let positions = EnumPositions {
+        let positions = EnumLabels {
             labels: ["Alpha", "Brightness", "All"].map(str::to_owned).into(),
             off_list,
         };
