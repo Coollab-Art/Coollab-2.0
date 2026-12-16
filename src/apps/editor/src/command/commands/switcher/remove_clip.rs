@@ -1,4 +1,4 @@
-use super::{available_when, switcher_of_clip};
+use super::switcher_of_clip;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -24,7 +24,7 @@ impl Command for RemoveClip {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(switcher_of_clip(ctx, self.clip).map(|_| ()))
+        Availability::from(&switcher_of_clip(ctx, self.clip))
     }
 
     fn display_name(&self) -> String {

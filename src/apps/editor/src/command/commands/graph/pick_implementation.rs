@@ -74,10 +74,7 @@ impl Command for PickImplementation {
         if self.scene.scene_interface(ctx).is_none() {
             return self.scene.require(ctx);
         }
-        match verify_pick(ctx, self.node, &self.scene) {
-            Ok(_) => Availability::Available,
-            Err(error) => Availability::from(&error),
-        }
+        Availability::from(&verify_pick(ctx, self.node, &self.scene))
     }
 
     fn display_name(&self) -> String {

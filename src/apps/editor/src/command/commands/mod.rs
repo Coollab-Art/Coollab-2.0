@@ -414,10 +414,7 @@ fn require_placeable_in(placing: &Placing, ctx: &CommandContext, into: SceneId) 
             None => Ok(()),
         },
     };
-    match placeable {
-        Ok(()) => Availability::Available,
-        Err(error) => Availability::from(&error),
-    }
+    Availability::from(&placeable)
 }
 
 /// The error of packing the particle scene `scene`, which does not load.

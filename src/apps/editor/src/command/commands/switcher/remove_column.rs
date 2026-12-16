@@ -1,4 +1,4 @@
-use super::{available_when, switcher, verify_column};
+use super::{switcher, verify_column};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -28,7 +28,7 @@ impl Command for RemoveColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(verify_empty(ctx, self.scene, self.column))
+        Availability::from(&verify_empty(ctx, self.scene, self.column))
     }
 
     fn display_name(&self) -> String {

@@ -29,10 +29,7 @@ impl Command for OpenForCell {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match verify_free_cell(ctx, self.scene, self.cell) {
-            Ok(()) => Availability::Available,
-            Err(error) => Availability::from(&error),
-        }
+        Availability::from(&verify_free_cell(ctx, self.scene, self.cell))
     }
 
     fn display_name(&self) -> String {

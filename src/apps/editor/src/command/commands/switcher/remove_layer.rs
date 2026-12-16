@@ -1,4 +1,4 @@
-use super::{available_when, switcher_of_layer};
+use super::switcher_of_layer;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -25,7 +25,7 @@ impl Command for RemoveLayer {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(switcher_of_layer(ctx, self.layer).map(|_| ()))
+        Availability::from(&switcher_of_layer(ctx, self.layer))
     }
 
     fn display_name(&self) -> String {

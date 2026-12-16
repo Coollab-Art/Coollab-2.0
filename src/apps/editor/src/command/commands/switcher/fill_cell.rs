@@ -1,4 +1,4 @@
-use super::{available_when, verify_free_cell};
+use super::verify_free_cell;
 use crate::command::commands::{Placing, SceneToRun, placed_kind, require_placeable_in};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -33,7 +33,7 @@ impl Command for FillCell {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(verify_free_cell(ctx, self.scene, self.cell)).and_then(|| {
+        Availability::from(&verify_free_cell(ctx, self.scene, self.cell)).and_then(|| {
             require_placeable_in(&Placing::Scene(self.place.clone()), ctx, self.scene)
         })
     }

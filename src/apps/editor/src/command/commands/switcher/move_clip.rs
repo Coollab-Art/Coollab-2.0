@@ -1,4 +1,4 @@
-use super::{available_when, switcher_of_clip, verify_cell};
+use super::{switcher_of_clip, verify_cell};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -27,7 +27,7 @@ impl Command for MoveClip {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(verify_move(ctx, self.clip, self.to))
+        Availability::from(&verify_move(ctx, self.clip, self.to))
     }
 
     fn display_name(&self) -> String {

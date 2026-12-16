@@ -1,4 +1,4 @@
-use super::{available_when, switcher, switcher_of_clip};
+use super::{switcher, switcher_of_clip};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -54,7 +54,7 @@ impl Command for SetWhileHidden {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(verify_target(ctx, self.of))
+        Availability::from(&verify_target(ctx, self.of))
     }
 
     fn display_name(&self) -> String {

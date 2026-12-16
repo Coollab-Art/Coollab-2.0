@@ -1,4 +1,4 @@
-use super::{available_when, switcher, verify_column};
+use super::{switcher, verify_column};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -31,9 +31,7 @@ impl Command for RenameColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(
-            switcher(ctx, self.scene).and_then(|switcher| verify_column(switcher, self.column)),
-        )
+        Availability::from(&switcher(ctx, self.scene).and_then(|switcher| verify_column(switcher, self.column)))
     }
 
     fn display_name(&self) -> String {

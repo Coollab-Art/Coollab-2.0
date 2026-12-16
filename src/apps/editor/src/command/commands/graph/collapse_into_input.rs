@@ -36,10 +36,7 @@ impl Command for CollapseIntoInput {
         if !ctx.document.contains(self.node) {
             return require_nodes(ctx, [&self.node]);
         }
-        match collapsed_into(ctx.document, self.node) {
-            Ok(_) => Availability::Available,
-            Err(error) => Availability::from(&error),
-        }
+        Availability::from(&collapsed_into(ctx.document, self.node))
     }
 
     fn display_name(&self) -> String {

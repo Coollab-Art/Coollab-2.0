@@ -1,4 +1,4 @@
-use super::{available_when, switcher};
+use super::switcher;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -34,7 +34,7 @@ impl Command for AddColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(switcher(ctx, self.scene).map(|_| ()))
+        Availability::from(&switcher(ctx, self.scene))
     }
 
     fn display_name(&self) -> String {

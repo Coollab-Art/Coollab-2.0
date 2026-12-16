@@ -124,10 +124,7 @@ impl Command for PickScene {
         // Refused as its dropdown greys it.
         let fits = (input.fit(ctx.document, ctx.library, &self.scene, interface))
             .and_then(|()| verify_placeable(ctx.document, ctx.library, into, &self.scene));
-        match fits.fix("pick one of the scenes its dropdown lists") {
-            Ok(()) => Availability::Available,
-            Err(error) => Availability::from(&error),
-        }
+        Availability::from(&fits.fix("pick one of the scenes its dropdown lists"))
     }
 
     fn display_name(&self) -> String {
