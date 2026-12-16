@@ -9,7 +9,7 @@ use crate::graph_tests::load_horizontal_pattern;
 use compiler::hir_graph::*;
 use compiler::image::HirLoadImage;
 use compiler::ir::*;
-use runtime::Key;
+use runtime::{AuthoredId, Key};
 use runtime::operations::prelude::{DtyInteger, FilePixels, WhileHidden};
 use slots::EditingSpec;
 use slots::prelude::*;
@@ -26,14 +26,17 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             Value::Integer(IntegerValue(0)),
             EditingSpec::default(),
         ));
+    let [photo, pattern] = [0, 1].map(|counter| AuthoredId::new(0, counter));
+    switcher.add_column(photo)?;
+    switcher.add_column(pattern)?;
     switcher.add_clip(
-        0,
+        photo,
         Key::of(&0),
         WhileHidden::Resume,
         Box::new(hdr_photo_scene()),
     )?;
     switcher.add_clip(
-        1,
+        pattern,
         Key::of(&1),
         WhileHidden::Resume,
         Box::new(test_pattern_scene()),

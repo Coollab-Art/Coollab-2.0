@@ -21,7 +21,7 @@ use compiler::gpu_helpers::{
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
-use runtime::Key;
+use runtime::{AuthoredId, Key};
 use runtime::operations::prelude::{
     DataType, DtyColorImage, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter,
     WhileHidden,
@@ -36,15 +36,17 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut switcher = HirSwitcher::new();
     let scene_index = scene_index_over_time(&mut graph)?;
     switcher.selection.connect(scene_index);
-    for (column, color) in [
+    for (color, column) in [
         ColorValue::new(1.0, 0.0, 0.0, 1.0),
         ColorValue::new(0.0, 0.0, 1.0, 1.0),
     ]
     .into_iter()
-    .enumerate()
+    .zip(0_u64..)
     {
+        let id = AuthoredId::new(0, column);
+        switcher.add_column(id)?;
         switcher.add_clip(
-            column,
+            id,
             Key::of(&column),
             WhileHidden::Resume,
             Box::new(flat_color_scene(color)),

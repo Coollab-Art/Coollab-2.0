@@ -9,7 +9,7 @@
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use runtime::Key;
+use runtime::{AuthoredId, Key};
 use runtime::operations::prelude::{DtyInteger, WhileHidden};
 use slots::EditingSpec;
 use slots::prelude::*;
@@ -25,16 +25,18 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
             Value::Integer(IntegerValue(0)),
             EditingSpec::default(),
         ));
-    for (column, color) in [
+    for (color, column) in [
         ColorValue::new(0.9, 0.1, 0.1, 1.0),
         ColorValue::new(0.1, 0.9, 0.1, 1.0),
         ColorValue::new(0.1, 0.1, 0.9, 1.0),
     ]
     .into_iter()
-    .enumerate()
+    .zip(0_u64..)
     {
+        let id = AuthoredId::new(0, column);
+        switcher.add_column(id)?;
         switcher.add_clip(
-            column,
+            id,
             Key::of(&column),
             WhileHidden::Resume,
             Box::new(flat_color_scene(color)),
