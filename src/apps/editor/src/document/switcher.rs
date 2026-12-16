@@ -23,7 +23,7 @@ use runtime::operations::prelude::WhileHidden;
 use slots::prelude::Value;
 use slots::{Interface, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
-use utils::{OptionExt, Result, ResultExt};
+use utils::{OptionExt, Result, ResultExt, order_after_last, sorted_by_order};
 
 /// A Switcher scene as the editor shows it.
 pub struct SwitcherSource {
@@ -78,9 +78,7 @@ impl SwitcherSource {
 
     /// The order of a column added on the right of the others.
     pub fn order_after_last_column(&self) -> f64 {
-        (self.stored.columns.values())
-            .map(|column| column.order + 1.0)
-            .fold(0.0, f64::max)
+        order_after_last(self.stored.columns.values().map(|column| column.order))
     }
 
     /// Its columns, left to right, each with its order.
@@ -96,9 +94,15 @@ impl SwitcherSource {
 
     /// Its layers, bottom first: by their order, then their ids, as they stack.
     pub fn stacked_layers(&self) -> Vec<(LayerId, &ProjectedLayer)> {
-        let mut layers: Vec<_> = self.layers.iter().map(|(id, layer)| (*id, layer)).collect();
-        layers.sort_by(|(a_id, a), (b_id, b)| a.order.total_cmp(&b.order).then(a_id.cmp(b_id)));
-        layers
+        let layers = self.layers.iter().map(|(id, layer)| (*id, layer));
+        sorted_by_order(layers, |(id, layer)| (layer.order, *id))
+    }
+
+    /// Its layers, bottom first, each with its order.
+    pub fn layer_orders(&self) -> Vec<(LayerId, f64)> {
+        (self.stacked_layers().into_iter())
+            .map(|(id, layer)| (id, layer.order))
+            .collect()
     }
 
     pub fn clips(&self) -> &BTreeMap<NodeId, ProjectedClip> {

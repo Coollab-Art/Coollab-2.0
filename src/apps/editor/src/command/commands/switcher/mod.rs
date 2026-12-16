@@ -29,10 +29,10 @@ pub use rename_column::RenameColumn;
 pub use rename_layer::RenameLayer;
 pub use set_while_hidden::{SetWhileHidden, WhileHiddenOf};
 
-use crate::command::{Availability, CommandContext};
+use crate::command::CommandContext;
 use crate::document::{GridCell, NodeId, SceneId, SwitcherSource};
 use coollab_formats::{GridColumnId, LayerId};
-use utils::{OptionExt, Result, user_error};
+use utils::{OptionExt, Result, ResultExt, user_error};
 
 /// The Switcher scene `scene`.
 fn switcher<'a>(ctx: &'a CommandContext, scene: SceneId) -> Result<&'a SwitcherSource> {
@@ -100,34 +100,33 @@ fn verify_column(switcher: &SwitcherSource, column: GridColumnId) -> Result<()> 
     Ok(())
 }
 
-/// The order putting something at the place `to` among `others`, the orders of the rest of its
-/// `kind` (`layers`, `columns`) in their order, from `first`: between those of its new
-/// neighbours, or past the end one.
-fn order_at_place(others: &[f64], to: usize, kind: &str, first: &str) -> Result<f64> {
-    if to > others.len() {
-        return Err(user_error!(
-            "the Switcher has {} {kind}: no place {to}",
-            others.len() + 1
-        )
-        .fix(format!("give a place from 0, {first}")));
-    }
-    Ok(
-        match (
-            to.checked_sub(1).map(|before| others[before]),
-            others.get(to),
-        ) {
-            (None, None) => 0.0,
-            (None, Some(after)) => after - 1.0,
-            (Some(before), None) => before + 1.0,
-            (Some(before), Some(after)) => (before + after) / 2.0,
-        },
-    )
+/// What a Switcher's places of one kind are called, in a refusal of a place among them.
+struct Places {
+    /// `layers`, `columns`.
+    plural: &'static str,
+    /// The place 0 is: `the bottom`, `the leftmost`.
+    first: &'static str,
 }
 
-/// Available when `check` succeeds, else unavailable saying why.
-fn available_when(check: Result<()>) -> Availability {
-    match check {
-        Ok(()) => Availability::Available,
-        Err(error) => Availability::from(&error),
-    }
+const LAYER_PLACES: Places = Places {
+    plural: "layers",
+    first: "the bottom",
+};
+
+const COLUMN_PLACES: Places = Places {
+    plural: "columns",
+    first: "the leftmost",
+};
+
+/// The order moving one of `places` to the place `to` among the others, `others` their orders in
+/// their order (`utils::order_at_place`).
+fn order_at_place(others: &[f64], to: usize, places: &Places) -> Result<f64> {
+    utils::order_at_place(others, to).with_context(|| {
+        format!(
+            "the Switcher has {} {}: no place {to}",
+            others.len() + 1,
+            places.plural
+        )
+    })
+    .fix(format!("give a place from 0, {}", places.first))
 }

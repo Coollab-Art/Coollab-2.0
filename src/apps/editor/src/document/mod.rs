@@ -91,7 +91,10 @@ use slots::{InputSlot, Interface, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{
+    Error, OptionExt, Result, ResultExt, first_unused, internal_error, order_after_last,
+    sorted_by_order, user_error,
+};
 
 /// What a commit under an origin starting with this is: off the undo
 /// history, which excludes it (`command::History`).
@@ -478,10 +481,9 @@ impl Document {
     /// The first of `numbered(1)`, `numbered(2)`... that names no scene of the
     /// project.
     pub fn unused_scene_name(&self, numbered: impl Fn(u32) -> String) -> String {
-        (1..)
-            .map(numbered)
-            .find(|name| self.scenes.values().all(|scene| scene.name() != name))
-            .unwrap_or_default() // An endless range always finds one.
+        first_unused(numbered, |name| {
+            self.scenes.values().any(|scene| scene.name() == name)
+        })
     }
 
     /// `name`, or `name 2`, `name 3`... when a scene of the project already
@@ -493,16 +495,14 @@ impl Document {
     /// [`Self::unused_copy_name`], also unlike each of `taken`: the names of the scenes one
     /// change adds together.
     pub fn unused_copy_name_beside(&self, name: &str, taken: &[String]) -> String {
-        (1..)
-            .map(|number| match number {
-                1 => name.to_owned(),
-                _ => format!("{name} {number}"),
-            })
-            .find(|candidate| {
-                !taken.contains(candidate)
-                    && self.scenes.values().all(|scene| scene.name() != candidate)
-            })
-            .unwrap_or_default() // An endless range always finds one.
+        let numbered = |number| match number {
+            1 => name.to_owned(),
+            _ => format!("{name} {number}"),
+        };
+        first_unused(numbered, |candidate| {
+            taken.iter().any(|taken| taken == candidate)
+                || self.scenes.values().any(|scene| scene.name() == candidate)
+        })
     }
 
     /// The UiNodes and the nested placements placing any of `scenes` - or of the rules among
@@ -795,30 +795,18 @@ impl Document {
     pub fn authored_scenes(
         &self,
     ) -> impl Iterator<Item = (SceneId, &EntryInProject, &GraphSource)> {
-        let mut scenes: Vec<_> = self
-            .scenes
-            .iter()
-            .filter_map(|(id, scene)| Some((*id, scene, scene.graph_source()?)))
-            .collect();
-        scenes.sort_by(|(_, _, a), (_, _, b)| a.order.total_cmp(&b.order));
-        scenes.into_iter()
+        let scenes = (self.scenes.iter())
+            .filter_map(|(id, scene)| Some((*id, scene, scene.graph_source()?)));
+        sorted_by_order(scenes, |(id, _, graph)| (graph.order, *id)).into_iter()
     }
 
     /// The scenes the scene view shows - node graphs, particle scenes and Switchers - in their
     /// order.
     pub fn viewed_scenes(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
-        let mut scenes: Vec<_> = (self.scenes.iter())
-            .filter_map(|(id, scene)| {
-                let order = match (scene.graph_source(), scene.switcher_source()) {
-                    (Some(graph), _) => graph.order,
-                    (None, Some(switcher)) => switcher.order(),
-                    (None, None) => return None,
-                };
-                Some((*id, scene, order))
-            })
-            .collect();
-        scenes.sort_by(|(_, _, a), (_, _, b)| a.total_cmp(b));
-        scenes.into_iter().map(|(id, scene, _)| (id, scene))
+        let scenes = (self.scenes.iter())
+            .filter_map(|(id, scene)| Some((*id, scene, scene.authored_order()?)));
+        (sorted_by_order(scenes, |(id, _, order)| (*order, *id)).into_iter())
+            .map(|(id, scene, _)| (id, scene))
     }
 
     /// A scene of any kind.
@@ -1194,14 +1182,7 @@ impl Document {
 
     /// Where a new authored scene goes: after every other.
     pub(crate) fn next_scene_order(&self) -> f64 {
-        let graphs = self.authored_scenes().map(|(_, _, scene)| scene.order);
-        let switchers = (self.scenes.values())
-            .filter_map(|scene| scene.switcher_source())
-            .map(|switcher| switcher.order());
-        graphs
-            .chain(switchers)
-            .map(|order| order + 1.0)
-            .fold(0.0, f64::max)
+        order_after_last(self.scenes.values().filter_map(EntryInProject::authored_order))
     }
 }
 

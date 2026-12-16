@@ -332,6 +332,18 @@ impl<G, S> EntryInProject<G, S> {
     }
 }
 
+impl EntryInProject {
+    /// Where it sits among the authored scenes the scene view shows, listed by increasing order;
+    /// `None` for a copy or an authored table.
+    pub fn authored_order(&self) -> Option<f64> {
+        match &self.source {
+            EntrySource::Graph(graph) | EntrySource::Particles { graph, .. } => Some(graph.order),
+            EntrySource::Switcher(switcher) => Some(switcher.order()),
+            EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
+        }
+    }
+}
+
 impl<G, S> EntrySource<G, S> {
     /// Its source, for a copy.
     pub fn copy_source(&self) -> Option<&CopySource<AssetId>> {

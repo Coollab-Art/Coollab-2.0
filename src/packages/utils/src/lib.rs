@@ -10,6 +10,7 @@ mod duration_text;
 mod error;
 mod file_size_text;
 mod float_bits;
+mod fractional_order;
 // Native only: a browser has no filesystem to watch or list.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod foldwatch;
@@ -46,6 +47,7 @@ pub use duration_text::*;
 pub use error::*;
 pub use file_size_text::*;
 pub use float_bits::*;
+pub use fractional_order::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use fs::*;
 pub use histogram::*;

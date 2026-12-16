@@ -1,4 +1,4 @@
-use super::{available_when, switcher};
+use super::switcher;
 use crate::command::commands::{Placing, SceneToRun, placed_kind};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{ArchetypePart, SlotId};
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, first_unused, order_after_last};
 
 /// Add a layer on top of a Switcher's others, empty, its transition a Mix of Colors and its blend
 /// Normal: each picked as a Blend node's (`graph.pick_implementation`). Answers with its id.
@@ -28,14 +28,12 @@ impl Command for AddLayer {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let (order, name) = {
             let switcher = switcher(ctx, self.scene)?;
-            let top = (switcher.layers().values())
-                .map(|layer| layer.order + 1.0)
-                .fold(0.0, f64::max);
+            let top = order_after_last(switcher.layers().values().map(|layer| layer.order));
             let name = self.name.clone().unwrap_or_else(|| {
-                (1..)
-                    .map(|number| format!("Layer {number}"))
-                    .find(|name| switcher.layers().values().all(|layer| layer.name != *name))
-                    .unwrap_or_default() // An endless range always finds one.
+                first_unused(
+                    |number| format!("Layer {number}"),
+                    |name| switcher.layers().values().any(|layer| layer.name == name),
+                )
             });
             (top, name)
         };
@@ -60,7 +58,7 @@ impl Command for AddLayer {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(switcher(ctx, self.scene).map(|_| ()))
+        Availability::from(&switcher(ctx, self.scene))
     }
 
     fn display_name(&self) -> String {

@@ -172,9 +172,32 @@ fn words(text: &str) -> Vec<&str> {
     words
 }
 
+/// The first of `numbered(1)`, `numbered(2)`... that `is_taken` refuses: a name no other has,
+/// "Layer 3" after "Layer 1" and "Layer 2".
+pub fn first_unused(numbered: impl Fn(u32) -> String, is_taken: impl Fn(&str) -> bool) -> String {
+    let mut number = 1;
+    loop {
+        let candidate = numbered(number);
+        if !is_taken(&candidate) || number == u32::MAX {
+            return candidate;
+        }
+        number += 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_unused_number_skips_those_taken() {
+        let taken = ["Layer 1", "Layer 2", "Layer 4"];
+        let name = first_unused(
+            |number| format!("Layer {number}"),
+            |name| taken.contains(&name),
+        );
+        assert_eq!(name, "Layer 3");
+    }
 
     #[test]
     fn to_title_case_capitalises_each_word_and_keeps_acronyms() {

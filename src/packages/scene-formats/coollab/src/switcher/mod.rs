@@ -34,7 +34,7 @@ use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, user_error};
+use utils::{Error, OptionExt, Result, sorted_by_order, user_error};
 
 runtime::authored_id_type!(
     /// Identifies a layer of a Switcher scene across every edit: what the values it holds are keyed
@@ -309,9 +309,7 @@ impl Switcher {
 
     /// Its layers, bottom first: by their order, then by their ids.
     fn stacked_layers(&self) -> Vec<&Layer> {
-        let mut layers: Vec<&Layer> = self.layers.iter().collect();
-        layers.sort_by(|a, b| a.order.total_cmp(&b.order).then(a.id.cmp(&b.id)));
-        layers
+        sorted_by_order(&self.layers, |layer| (layer.order, layer.id))
     }
 
     /// The clip of each cell holding one: of two in one cell, which a merge of two sessions can

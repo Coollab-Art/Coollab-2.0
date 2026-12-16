@@ -1,4 +1,4 @@
-use super::{available_when, order_at_place, switcher, verify_column};
+use super::{COLUMN_PLACES, order_at_place, switcher, verify_column};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -23,7 +23,7 @@ pub struct MoveColumn {
 
 impl Command for MoveColumn {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let order = order_at(ctx, self.scene, self.column, self.to)?;
+        let order = order_moved(ctx, self.scene, self.column, self.to)?;
         ctx.apply(Edit::SetGridColumnOrder {
             scene: self.scene,
             id: self.column,
@@ -33,7 +33,7 @@ impl Command for MoveColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(order_at(ctx, self.scene, self.column, self.to).map(|_| ()))
+        Availability::from(&order_moved(ctx, self.scene, self.column, self.to))
     }
 
     fn display_name(&self) -> String {
@@ -51,12 +51,17 @@ impl StaticRisk for MoveColumn {
 
 /// The order putting `column` at the place `to` among the columns of the Switcher `scene`, the
 /// others keeping theirs.
-fn order_at(ctx: &CommandContext, scene: SceneId, column: GridColumnId, to: usize) -> Result<f64> {
+fn order_moved(
+    ctx: &CommandContext,
+    scene: SceneId,
+    column: GridColumnId,
+    to: usize,
+) -> Result<f64> {
     let switcher = switcher(ctx, scene)?;
     verify_column(switcher, column)?;
     let others: Vec<f64> = (switcher.column_orders().into_iter())
         .filter(|(id, _)| *id != column)
         .map(|(_, order)| order)
         .collect();
-    order_at_place(&others, to, "columns", "the leftmost")
+    order_at_place(&others, to, &COLUMN_PLACES)
 }

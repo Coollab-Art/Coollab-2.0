@@ -1,4 +1,4 @@
-use super::{available_when, order_at_place, switcher_of_layer};
+use super::{LAYER_PLACES, order_at_place, switcher_of_layer};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -21,7 +21,7 @@ pub struct MoveLayer {
 
 impl Command for MoveLayer {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let order = order_at(ctx, self.layer, self.to)?;
+        let order = order_moved(ctx, self.layer, self.to)?;
         ctx.apply(Edit::SetLayerOrder {
             id: self.layer,
             order,
@@ -30,7 +30,7 @@ impl Command for MoveLayer {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(order_at(ctx, self.layer, self.to).map(|_| ()))
+        Availability::from(&order_moved(ctx, self.layer, self.to))
     }
 
     fn display_name(&self) -> String {
@@ -48,11 +48,11 @@ impl StaticRisk for MoveLayer {
 
 /// The order putting `layer` at the place `to` among the layers of its Switcher, the others
 /// keeping theirs.
-fn order_at(ctx: &CommandContext, layer: LayerId, to: usize) -> Result<f64> {
+fn order_moved(ctx: &CommandContext, layer: LayerId, to: usize) -> Result<f64> {
     let (_, switcher) = switcher_of_layer(ctx, layer)?;
-    let others: Vec<f64> = (switcher.stacked_layers().into_iter())
+    let others: Vec<f64> = (switcher.layer_orders().into_iter())
         .filter(|(id, _)| *id != layer)
-        .map(|(_, layer)| layer.order)
+        .map(|(_, order)| order)
         .collect();
-    order_at_place(&others, to, "layers", "the bottom")
+    order_at_place(&others, to, &LAYER_PLACES)
 }

@@ -17,7 +17,7 @@ use loro::{LoroDoc, LoroMap};
 use runtime::operations::prelude::WhileHidden;
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use utils::{Result, ResultExt};
+use utils::{Result, ResultExt, sorted_by_order};
 
 /// The kind of a Switcher scene.
 pub(super) const SWITCHER: &str = "switcher";
@@ -65,9 +65,7 @@ impl SwitcherFields {
 impl StoredSwitcher {
     /// Its columns, left to right: by their order, then by their ids.
     pub fn ordered_columns(&self) -> Vec<GridColumn> {
-        let mut columns: Vec<(&GridColumnId, &StoredGridColumn)> = self.columns.iter().collect();
-        columns.sort_by(|(a_id, a), (b_id, b)| a.order.total_cmp(&b.order).then(a_id.cmp(b_id)));
-        (columns.into_iter())
+        (sorted_by_order(&self.columns, |(id, column)| (column.order, **id)).into_iter())
             .map(|(id, column)| GridColumn {
                 id: *id,
                 name: column.name.clone(),
