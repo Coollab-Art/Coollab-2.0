@@ -1,16 +1,19 @@
 //! Settling what this session and another changed at once (the merge review,
 //! `207-Project Document and Sync.md`): use the value the document did not
 //! keep, or keep the one it did; for a cell of a Switcher both filled, move or
-//! remove one of its clips, or keep both.
+//! remove one of its clips, or keep both; for a clip left in no cell, move or
+//! remove it.
 
 pub(in crate::command) mod keep;
 pub(in crate::command) mod list;
 pub(in crate::command) mod settle_cell;
+pub(in crate::command) mod settle_orphan;
 pub(in crate::command) mod use_other;
 
 pub use keep::Keep;
 pub use list::List;
 pub use settle_cell::SettleCell;
+pub use settle_orphan::SettleOrphan;
 pub use use_other::UseOther;
 
 use crate::command::{Availability, CommandContext};

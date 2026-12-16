@@ -51,7 +51,9 @@ pub(crate) use authored_scenes::Placements;
 pub use compilable::{
     DerivedEntries, Landed, RuleToReflect, SceneToDerive, ToLand, derive_entries, table_id,
 };
-pub use conflicts::{CellConflict, CellSettlement, Conflict, Field, FieldConflict};
+pub use conflicts::{
+    CellConflict, CellSettlement, Conflict, Field, FieldConflict, OrphanConflict, OrphanSettlement,
+};
 pub(crate) use controller_mappings::mappable_value_type;
 pub use controller_mappings::{
     ControllerMapping, MappingId, PreviewEvent, PreviewValue, ValueAddress, is_mappable,

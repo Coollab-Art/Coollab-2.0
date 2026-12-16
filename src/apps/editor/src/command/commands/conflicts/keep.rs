@@ -1,15 +1,16 @@
-use super::{require_unsettled, session};
+use super::{require_unsettled, session, unsettled};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
+use crate::document::Conflict;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
 
 /// Settle a conflict with the value the document kept - for a cell of a
 /// Switcher, with both its clips in it: it is no longer offered. Changes
-/// nothing in the project.
+/// nothing in the project. Not a clip in no cell, which would show nowhere.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Keep {
@@ -24,6 +25,12 @@ impl Command for Keep {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
+        let conflict = unsettled(ctx).and_then(|conflicts| conflicts.get(&self.id));
+        if matches!(conflict, Some(Conflict::Orphan(_))) {
+            return Availability::unavailable(
+                "a clip in no cell shows nowhere: move it or remove it (conflicts.settle_orphan)",
+            );
+        }
         require_unsettled(ctx, self.id)
     }
 

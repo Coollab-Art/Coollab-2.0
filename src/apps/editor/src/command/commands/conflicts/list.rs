@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::conflicts_window::{describe, describe_cell};
+use crate::conflicts_window::{describe, describe_cell, describe_orphan};
 use crate::document::Conflict;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -13,7 +13,7 @@ use utils::Result;
 /// What this session and others changed at once, not settled yet: each with
 /// its id, what it is, who else changed it, both values and which one the
 /// project kept; for a cell of a Switcher both filled, the clip it shows and
-/// the one it hides.
+/// the one it hides; for a clip left in no cell, that clip.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct List;
@@ -38,6 +38,12 @@ impl Command for List {
                     "other": conflict.other,
                     "shown": conflict.shown,
                     "hidden": conflict.hidden,
+                }),
+                Conflict::Orphan(conflict) => json!({
+                    "id": id,
+                    "what": describe_orphan(ctx.document, conflict),
+                    "other": conflict.other,
+                    "clip": conflict.clip,
                 }),
             })
             .collect();

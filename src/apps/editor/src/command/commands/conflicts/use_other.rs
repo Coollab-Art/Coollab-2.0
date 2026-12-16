@@ -30,7 +30,7 @@ impl Command for UseOther {
             .with_internal_context(|| format!("settling conflict {}, which is settled", self.id))?;
         let Conflict::Field(conflict) = conflict else {
             return Err(internal_error!(
-                "using the other version of conflict {}, which is on a cell",
+                "using the other version of conflict {}, which is on no field",
                 self.id
             ));
         };
@@ -46,11 +46,11 @@ impl Command for UseOther {
             .and_then(|conflicts| conflicts.get(&self.id))
             .is_some_and(|conflict| match conflict {
                 Conflict::Field(conflict) => conflict.use_other.is_none(),
-                Conflict::Cell(_) => true,
+                Conflict::Cell(_) | Conflict::Orphan(_) => true,
             })
         {
             return Availability::unavailable(
-                "this change can only be kept, or for a cell, settled with conflicts.settle_cell",
+                "this change can only be kept, or settled with conflicts.settle_cell for a cell, conflicts.settle_orphan for a clip in no cell",
             );
         }
         require_unsettled(ctx, self.id)

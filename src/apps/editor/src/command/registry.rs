@@ -209,6 +209,7 @@ registry! {
     entry!(conflicts::keep::Keep),
     entry!(conflicts::use_other::UseOther),
     entry!(conflicts::settle_cell::SettleCell),
+    entry!(conflicts::settle_orphan::SettleOrphan),
     entry!(switcher::fill_cell::FillCell),
     entry!(switcher::move_clip::MoveClip),
     entry!(switcher::remove_clip::RemoveClip),

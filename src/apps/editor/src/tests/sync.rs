@@ -15,14 +15,15 @@ use crate::command::commands::{
 use crate::document::test_support::scene_kind;
 use crate::document::{
     AssetFile, AssetId, AuthoredIdMinter, CellSettlement, Conflict, Document, Edit, Field,
-    FieldConflict, GridCell, NodeId, Person, derive_entries, input_id, session_name,
+    FieldConflict, GridCell, NodeId, OrphanConflict, OrphanSettlement, Person, SceneId,
+    derive_entries, input_id, session_name,
 };
 use crate::project::{
     Heartbeat, ImportMode, ProjectFile, ReadFromOthers, read_document, write_heartbeat,
 };
 use crate::test_harness::TestEditor;
 use crate::whos_here::live_persons;
-use coollab_formats::GridColumnId;
+use coollab_formats::{GridColumnId, LayerId};
 use egui::{Pos2, Vec2};
 use loro::{ExportMode, LoroDoc};
 use slots::SlotId;
@@ -1105,6 +1106,99 @@ fn a_cell_both_filled_is_offered_and_moved_by_default() {
     assert!([columns[0], columns[2]].contains(&moved.column));
     assert_eq!(switcher.clips_in(cell).count(), 1);
     assert!(conflicts(&editor).is_empty());
+}
+
+/// The one conflict not settled yet, on a clip left in no cell, once it is found.
+fn orphan_conflict(editor: &mut TestEditor) -> (u64, OrphanConflict) {
+    editor.step_until("the conflict is found", |editor| {
+        !conflicts(editor).is_empty()
+    });
+    let [(id, Conflict::Orphan(conflict))] = &conflicts(editor)[..] else {
+        panic!("one conflict on an orphaned clip expected: {:?}", conflicts(editor));
+    };
+    (*id, conflict.clone())
+}
+
+fn settle_orphan(editor: &mut TestEditor, id: u64, settlement: OrphanSettlement) {
+    editor
+        .run_command(conflicts::SettleOrphan { id, settlement })
+        .unwrap();
+    assert!(conflicts(editor).is_empty());
+}
+
+/// Whether the grid of the Switcher `scene` shows `clip`.
+fn is_shown(editor: &TestEditor, scene: SceneId, clip: NodeId) -> bool {
+    let switcher = editor.document().switcher(scene).unwrap();
+    (switcher.clips().get(&clip)).is_some_and(|projected| {
+        switcher.has_cell(projected.cell) && switcher.clip_shown_in(projected.cell) == Some(clip)
+    })
+}
+
+/// A clip added to a layer a teammate removed at once shows in no cell: it is offered to settle,
+/// and moving it puts it in a free cell of another layer, undone in one step.
+#[test]
+fn a_clip_in_a_layer_removed_meanwhile_is_offered_and_moved() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = super::switcher::add_switcher(&mut editor);
+    let answer = editor.run_command_json(switcher::AddLayer { scene, name: None });
+    let other_layer: LayerId = serde_json::from_value(answer["layer"].clone()).unwrap();
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    teammate.introduce("Bob (laptop)");
+    let column = super::switcher::columns(&editor, scene)[1];
+    let clip = super::switcher::fill(&mut editor, scene, GridCell { layer, column }, "generator.fs");
+    teammate.apply(Edit::RemoveLayer(layer));
+
+    let (id, conflict) = orphan_conflict(&mut editor);
+    assert_eq!((conflict.scene, conflict.clip), (scene, clip));
+    assert_eq!(conflict.other, "Bob (laptop)");
+    assert!(!is_shown(&editor, scene, clip));
+
+    settle_orphan(&mut editor, id, OrphanSettlement::Move);
+    assert!(is_shown(&editor, scene, clip));
+    let switcher = editor.document().switcher(scene).unwrap();
+    assert_eq!(switcher.clips()[&clip].cell, GridCell { layer: other_layer, column });
+
+    undo(&mut editor);
+    assert!(!is_shown(&editor, scene, clip));
+    assert!(editor.document().switcher(scene).unwrap().clips().contains_key(&clip));
+}
+
+/// A clip added to a column a teammate removed at once is moved to a free cell of its own layer.
+#[test]
+fn a_clip_in_a_column_removed_meanwhile_is_moved_within_its_layer() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = super::switcher::add_switcher(&mut editor);
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    let column = super::switcher::columns(&editor, scene)[1];
+    let clip = super::switcher::fill(&mut editor, scene, GridCell { layer, column }, "generator.fs");
+    teammate.apply(Edit::RemoveGridColumn { scene, id: column });
+
+    let (id, _) = orphan_conflict(&mut editor);
+    settle_orphan(&mut editor, id, OrphanSettlement::Move);
+    assert!(is_shown(&editor, scene, clip));
+    let switcher = editor.document().switcher(scene).unwrap();
+    assert_eq!(switcher.clips()[&clip].cell.layer, layer);
+}
+
+/// Removing a clip left in no cell takes it out of the project, undone in one step.
+#[test]
+fn a_clip_in_a_column_removed_meanwhile_is_removed() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = super::switcher::add_switcher(&mut editor);
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    let column = super::switcher::columns(&editor, scene)[1];
+    let clip = super::switcher::fill(&mut editor, scene, GridCell { layer, column }, "generator.fs");
+    teammate.apply(Edit::RemoveGridColumn { scene, id: column });
+
+    let (id, _) = orphan_conflict(&mut editor);
+    settle_orphan(&mut editor, id, OrphanSettlement::Remove);
+    assert!(!editor.document().switcher(scene).unwrap().clips().contains_key(&clip));
+
+    undo(&mut editor);
+    assert!(editor.document().switcher(scene).unwrap().clips().contains_key(&clip));
 }
 
 /// Two sessions each adding a column at once: the merged Switcher has both new columns, after

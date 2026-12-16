@@ -5,6 +5,7 @@
 use crate::command::{CommandQueue, commands};
 use crate::document::{
     CellConflict, CellSettlement, Conflict, Document, Field, FieldConflict, HolderId, NodeId,
+    OrphanConflict, OrphanSettlement,
 };
 use crate::project::Session;
 use crate::widgets::{Enabled, add_enabled};
@@ -96,6 +97,21 @@ pub fn describe_cell(document: &Document, conflict: &CellConflict) -> String {
     )
 }
 
+/// What a clip left in no cell is, as the user knows it: "'disk.fs' of Switcher 'Live', whose
+/// layer was removed".
+pub fn describe_orphan(document: &Document, conflict: &OrphanConflict) -> String {
+    let clip = (document.name_of(conflict.clip))
+        .map_or_else(|| "a deleted clip".to_owned(), |name| format!("'{name}'"));
+    let switcher = document.switcher(conflict.scene);
+    let layer_is_gone = switcher.is_some_and(|switcher| {
+        (switcher.clips().get(&conflict.clip))
+            .is_some_and(|clip| !switcher.layers().contains_key(&clip.cell.layer))
+    });
+    let gone = if layer_is_gone { "layer" } else { "column" };
+    let scene = (document.scene(conflict.scene)).map_or("(deleted)", |scene| scene.name());
+    format!("{clip} of Switcher '{scene}', whose {gone} was removed")
+}
+
 pub fn show_conflicts_window(
     ctx: &egui::Context,
     document: &Document,
@@ -131,7 +147,31 @@ fn show_conflict(
     match conflict {
         Conflict::Field(conflict) => show_field_conflict(ui, document, id, conflict, commands),
         Conflict::Cell(conflict) => show_cell_conflict(ui, document, id, conflict, commands),
+        Conflict::Orphan(conflict) => show_orphan_conflict(ui, document, id, conflict, commands),
     }
+}
+
+fn show_orphan_conflict(
+    ui: &mut egui::Ui,
+    document: &Document,
+    id: u64,
+    conflict: &OrphanConflict,
+    commands: &mut CommandQueue,
+) {
+    ui.strong(describe_orphan(document, conflict));
+    ui.label(format!(
+        "You or {} filled it while the other removed it. The clip shows nowhere.",
+        conflict.other
+    ));
+    ui.horizontal(|ui| {
+        let settle = |settlement| commands::conflicts::SettleOrphan { id, settlement };
+        if ui.button("Move it to a free cell").clicked() {
+            commands.push(settle(OrphanSettlement::Move));
+        }
+        if ui.button("Remove it").clicked() {
+            commands.push(settle(OrphanSettlement::Remove));
+        }
+    });
 }
 
 fn show_cell_conflict(

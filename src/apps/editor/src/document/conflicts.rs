@@ -4,13 +4,16 @@
 //! so each is offered to the user to settle, with both values, never as a
 //! winner (`207-Project Document and Sync.md`). And the cells of a Switcher
 //! each filled with a clip of its own: the document keeps both, the Switcher
-//! shows one, and the user settles which goes where. Found here, kept by the
-//! session that saw both sides (`project::Session`).
+//! shows one, and the user settles which goes where; and the clips of a
+//! Switcher left in no cell, one session filling a cell another removed the
+//! layer or the column of, which the user moves or removes. Found here, kept
+//! by the session that saw both sides (`project::Session`).
 
 use super::{
     AuthoredIdMinter, Document, Edit, GridCell, HolderId, NodeId, PinAddress, SceneId, session_name, store,
 };
-use coollab_formats::GridColumnId;
+use super::switcher::SwitcherSource;
+use coollab_formats::{GridColumnId, LayerId};
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::event::{Diff, DiffBatch};
@@ -19,7 +22,7 @@ use loro::{
     VersionVector,
 };
 use slots::prelude::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{OptionExt, Result, ResultExt};
 
 /// What this session and another changed at once.
@@ -27,6 +30,7 @@ use utils::{OptionExt, Result, ResultExt};
 pub enum Conflict {
     Field(Box<FieldConflict>),
     Cell(CellConflict),
+    Orphan(OrphanConflict),
 }
 
 /// A field both this session and another set, each to its own value.
@@ -74,6 +78,27 @@ pub enum CellSettlement {
     RemoveShown,
     /// The clip hidden removed.
     RemoveHidden,
+}
+
+/// A clip of a Switcher in no cell of it: one session filled a cell while another removed its
+/// layer or its column. The document keeps it, and the grid shows it nowhere.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OrphanConflict {
+    pub scene: SceneId,
+    pub clip: NodeId,
+    /// Who else changed the Switcher: "Bob (laptop)".
+    pub other: String,
+}
+
+/// How an [`OrphanConflict`] is settled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OrphanSettlement {
+    /// The default: the clip moved to a free cell of its layer - of the top layer when its own
+    /// is gone - nearest its column when that is still there, or to a new column when the row is
+    /// full.
+    Move,
+    Remove,
 }
 
 /// What a conflicting field is, as far as it can be told apart.
@@ -199,8 +224,10 @@ impl Document {
         let before = self.loro.oplog_vv();
         let before_frontiers = self.loro.oplog_frontiers();
         let shared_before = self.shared_cells();
+        let orphaned_before = self.orphaned_clips();
         self.import(updates)?;
         let mut conflicts = self.conflicts_since(&before, &before_frontiers)?;
+        let other = self.other_name(&before);
         let shared_now = self.shared_cells();
         let new_ones = (shared_now.into_iter()).filter(|shared| !shared_before.contains(shared));
         for (scene, cell, shown, hidden) in new_ones {
@@ -209,17 +236,25 @@ impl Document {
                 conflicts.push(Conflict::Cell(CellConflict {
                     scene,
                     cell,
-                    other: self.other_name(&before),
+                    other: other.clone(),
                     shown,
                     hidden,
                 }));
             }
         }
+        let orphaned_now = self.orphaned_clips();
+        for (scene, clip) in orphaned_now.difference(&orphaned_before) {
+            conflicts.push(Conflict::Orphan(OrphanConflict {
+                scene: *scene,
+                clip: *clip,
+                other: other.clone(),
+            }));
+        }
         Ok(conflicts)
     }
 
     /// Each cell of a Switcher holding more than one clip, with the clip it shows and the others,
-    /// by id.
+    /// by id. Not the cells gone from it, whose clips are orphaned ([`Self::orphaned_clips`]).
     fn shared_cells(&self) -> Vec<(SceneId, GridCell, NodeId, Vec<NodeId>)> {
         let mut shared = Vec::new();
         for (scene, entry) in &self.scenes {
@@ -233,12 +268,22 @@ impl Document {
                 }
             }
             for (cell, hidden) in hidden_in {
-                if let Some(shown) = switcher.clip_shown_in(cell) {
+                if let Some(shown) = switcher.clip_shown_in(cell)
+                    && switcher.has_cell(cell)
+                {
                     shared.push((*scene, cell, shown, hidden));
                 }
             }
         }
         shared
+    }
+
+    /// Each clip of a Switcher in no cell of it, with its Switcher.
+    fn orphaned_clips(&self) -> BTreeSet<(SceneId, NodeId)> {
+        (self.scenes.iter())
+            .filter_map(|(scene, entry)| Some((*scene, entry.switcher_source()?)))
+            .flat_map(|(scene, switcher)| switcher.orphaned_clips().map(move |clip| (scene, clip)))
+            .collect()
     }
 
     /// Who brought the changes merged in since `mine`, by the first that recorded it.
@@ -259,50 +304,46 @@ impl Document {
     ) -> Result<Vec<Edit>> {
         let switcher = (self.switcher(conflict.scene))
             .context("the Switcher scene of this cell is no longer in the project")?;
-        let clip_cell = |clip: NodeId| {
-            (switcher.clips().get(&clip))
-                .map(|clip| clip.cell)
-                .context("a clip of this cell is no longer in the project")
-        };
         Ok(match settlement {
             CellSettlement::RemoveShown => vec![Edit::RemoveNode(conflict.shown)],
             CellSettlement::RemoveHidden => vec![Edit::RemoveNode(conflict.hidden)],
             CellSettlement::Move => {
-                let from = clip_cell(conflict.hidden)?;
-                let columns = &switcher.settings().columns;
-                let from_index = (switcher.settings().column_index(from.column))
+                let from = (switcher.clips().get(&conflict.hidden))
+                    .context("a clip of this cell is no longer in the project")?
+                    .cell;
+                let near = (switcher.settings().column_index(from.column))
                     .context("the column of this cell is no longer in the project")?;
-                let to = |column| GridCell {
-                    layer: from.layer,
-                    column,
+                moving_to_a_free_cell(conflict.scene, switcher, conflict.hidden, from.layer, Some(near), ids)
+            }
+        })
+    }
+
+    /// The edits settling `conflict` as `settlement` says, the document as it is now; a column it
+    /// adds minted by `ids`.
+    pub fn orphan_settlement_edits(
+        &self,
+        conflict: &OrphanConflict,
+        settlement: OrphanSettlement,
+        ids: &mut AuthoredIdMinter,
+    ) -> Result<Vec<Edit>> {
+        Ok(match settlement {
+            OrphanSettlement::Remove => vec![Edit::RemoveNode(conflict.clip)],
+            OrphanSettlement::Move => {
+                let switcher = (self.switcher(conflict.scene))
+                    .context("the Switcher scene of this clip is no longer in the project")?;
+                let from = (switcher.clips().get(&conflict.clip))
+                    .context("this clip is no longer in the project")?
+                    .cell;
+                let layer = if switcher.layers().contains_key(&from.layer) {
+                    from.layer
+                } else {
+                    // The one drawn over the others: an arbitrary pick.
+                    let top = switcher.stacked_layers().last().map(|(layer, _)| *layer);
+                    (top.context("the Switcher has no layer to move this clip to"))
+                        .fix("add a layer to the Switcher, or remove the clip")?
                 };
-                // The nearest, the one on the right first on a tie: an arbitrary pick.
-                let nearest = (1..columns.len())
-                    .flat_map(|distance| [Some(from_index + distance), from_index.checked_sub(distance)])
-                    .filter_map(|index| columns.get(index?))
-                    .map(|column| column.id)
-                    .find(|column| switcher.clips_in(to(*column)).next().is_none());
-                match nearest {
-                    Some(column) => vec![Edit::MoveClip {
-                        id: conflict.hidden,
-                        to: to(column),
-                    }],
-                    None => {
-                        let column: GridColumnId = ids.mint();
-                        vec![
-                            Edit::AddGridColumn {
-                                scene: conflict.scene,
-                                id: column,
-                                name: None,
-                                order: switcher.order_after_last_column(),
-                            },
-                            Edit::MoveClip {
-                                id: conflict.hidden,
-                                to: to(column),
-                            },
-                        ]
-                    }
-                }
+                let near = switcher.settings().column_index(from.column);
+                moving_to_a_free_cell(conflict.scene, switcher, conflict.clip, layer, near, ids)
             }
         })
     }
@@ -418,6 +459,42 @@ impl Document {
             .collect();
         path.push(Index::Key(key.into()));
         path
+    }
+}
+
+/// The edits moving the clip `clip` of the Switcher `scene` to the free cell of `layer` nearest
+/// the column at `near` - the one on the right first on a tie, an arbitrary pick - the leftmost
+/// for `None`, or to a new column when the row is full, minted by `ids`.
+fn moving_to_a_free_cell(
+    scene: SceneId,
+    switcher: &SwitcherSource,
+    clip: NodeId,
+    layer: LayerId,
+    near: Option<usize>,
+    ids: &mut AuthoredIdMinter,
+) -> Vec<Edit> {
+    let columns = &switcher.settings().columns;
+    let to = |column| GridCell { layer, column };
+    let near = near.unwrap_or(0);
+    let free = (0..columns.len())
+        .flat_map(|distance| [Some(near + distance), near.checked_sub(distance)])
+        .filter_map(|index| columns.get(index?))
+        .map(|column| column.id)
+        .find(|column| switcher.clips_in(to(*column)).next().is_none());
+    match free {
+        Some(column) => vec![Edit::MoveClip { id: clip, to: to(column) }],
+        None => {
+            let column: GridColumnId = ids.mint();
+            vec![
+                Edit::AddGridColumn {
+                    scene,
+                    id: column,
+                    name: None,
+                    order: switcher.order_after_last_column(),
+                },
+                Edit::MoveClip { id: clip, to: to(column) },
+            ]
+        }
     }
 }
 

@@ -129,6 +129,14 @@ impl SwitcherSource {
             .map(|(id, clip)| (*id, clip))
     }
 
+    /// Its clips in no cell of it, which show nowhere
+    /// (`coollab_formats::Switcher::orphaned_clips`).
+    pub fn orphaned_clips(&self) -> impl Iterator<Item = NodeId> + '_ {
+        (self.clips.iter())
+            .filter(|(_, clip)| !self.has_cell(clip.cell))
+            .map(|(id, _)| *id)
+    }
+
     /// Every id it holds: its clips', its layers', and those of the placements nested in them.
     pub fn ids(&self) -> impl Iterator<Item = HolderId> + '_ {
         (self.clips.keys().copied().map(HolderId::Node))
