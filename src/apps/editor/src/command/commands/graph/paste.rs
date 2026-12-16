@@ -1,4 +1,4 @@
-use crate::command::commands::{ArchetypeParts, add_portable_nodes, require_scene};
+use crate::command::commands::{ArchetypeParts, add_portable_nodes, require_graph_scene};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -49,7 +49,7 @@ impl Command for Paste {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_scene(ctx, self.scene)
+        require_graph_scene(ctx, self.scene)
     }
 
     fn display_name(&self) -> String {

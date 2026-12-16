@@ -128,6 +128,36 @@ fn require_nodes<'a>(
     }
 }
 
+/// Available only while every UiNode named is one of a canvas: not a Switcher's clip, nor a
+/// placement nested in an input.
+fn require_canvas_nodes<'a>(
+    ctx: &CommandContext,
+    nodes: impl IntoIterator<Item = &'a NodeId>,
+) -> Availability {
+    match (nodes.into_iter()).find(|node| ctx.document.node(**node).is_none()) {
+        Some(off_canvas) if ctx.document.contains(*off_canvas) => Availability::unavailable(
+            format!("{off_canvas} is on no canvas: a Switcher's clip, or a placement nested in an input"),
+        ),
+        Some(missing) => require_nodes(ctx, [missing]),
+        None => Availability::Available,
+    }
+}
+
+/// Available only while `scene` is a graph of the document: what UiNodes are placed in.
+fn require_graph_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
+    if ctx.document.scene_graph(scene).is_some() {
+        Availability::Available
+    } else if ctx.document.switcher(scene).is_some() {
+        Availability::unavailable(format!(
+            "scene {scene} is a Switcher: it holds clips in its grid, not nodes - fill one of its cells instead"
+        ))
+    } else if ctx.document.contains_scene(scene) {
+        Availability::unavailable(format!("scene {scene} is no graph: it holds no nodes"))
+    } else {
+        require_scene(ctx, scene)
+    }
+}
+
 /// Available only while every asset named is in the document.
 fn require_assets<'a>(
     ctx: &CommandContext,

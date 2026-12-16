@@ -19,6 +19,7 @@ pub use content::{GraphContent, PerformanceBadges, node_toggles};
 pub(crate) use switcher_grid::{cell_label, column_name, selection_value};
 
 use crate::command::commands::Placing;
+use crate::command::commands::switcher::{RemoveClip, RemoveLayer};
 use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
 use coollab_formats::LayerId;
@@ -408,6 +409,18 @@ impl NodeGraphState {
             if let Some(clicked) = switcher_grid::show(ui, &mut self.grid, context) {
                 self.grid_selection = Some(clicked);
             }
+            // Delete removes what the grid selects, as it removes what the canvas does.
+            let delete = [Key::Delete, Key::Backspace]
+                .map(|key| Chord::logical(Modifiers::NONE, key));
+            if let ViewSelection::Grid(Some(selected)) = self.selection(document)
+                && keyboard_is_free(ui.ctx())
+                && delete.iter().any(|chord| chord.consume(ui))
+            {
+                match selected {
+                    GridSelection::Clip(clip) => commands.push(RemoveClip { clip }),
+                    GridSelection::Layer(layer) => commands.push(RemoveLayer { layer }),
+                }
+            }
             return;
         }
         let Some(graph) = document.scene_graph(scene) else {
@@ -740,15 +753,18 @@ impl NodeGraphState {
 
     /// Arrow keys nudge the selection. Every repeat is a command; they
     /// coalesce into one undo entry, which the key's release closes. Nothing
-    /// happens unless the keyboard is free.
-    pub fn issue_nudge_commands(&self, ui: &Ui, commands: &mut CommandQueue) {
+    /// happens unless the keyboard is free, nor on a Switcher's grid.
+    pub fn issue_nudge_commands(&self, ui: &Ui, document: &Document, commands: &mut CommandQueue) {
         /// How far one arrow-key press nudges the selected UiNodes, in graph units.
         const NUDGE: f32 = 10.0;
 
         if !keyboard_is_free(ui.ctx()) {
             return;
         }
-        let selection = &self.canvas.selection().nodes;
+        let Some(selection) = self.canvas_selection(document) else {
+            return;
+        };
+        let selection = &selection.nodes;
         let arrows = [
             (Key::ArrowLeft, Vec2::new(-NUDGE, 0.0)),
             (Key::ArrowRight, Vec2::new(NUDGE, 0.0)),
@@ -773,15 +789,18 @@ impl NodeGraphState {
 
     /// F focuses the selection, or the whole graph when nothing is
     /// selected; Home always the whole graph, as in Blender, so it is shown
-    /// whole without losing the selection. Only while the keyboard is free.
-    pub fn issue_view_commands(&self, ui: &Ui, commands: &mut CommandQueue) {
+    /// whole without losing the selection. Only while the keyboard is free, and a canvas is shown.
+    pub fn issue_view_commands(&self, ui: &Ui, document: &Document, commands: &mut CommandQueue) {
         if !keyboard_is_free(ui.ctx()) {
             return;
         }
+        let Some(selection) = self.canvas_selection(document) else {
+            return;
+        };
         let target = if Chord::logical(Modifiers::NONE, Key::Home).consume(ui) {
             Some(commands::canvas::FocusTarget::All)
         } else if Chord::logical(Modifiers::NONE, Key::F).consume(ui) {
-            Some(if self.canvas.selection().nodes.is_empty() {
+            Some(if selection.nodes.is_empty() {
                 commands::canvas::FocusTarget::All
             } else {
                 commands::canvas::FocusTarget::Selection
@@ -798,7 +817,7 @@ impl NodeGraphState {
 impl NodeGraphState {
     /// Ctrl+C/X/V - which egui hands over as events, the pasted text with
     /// them - copy, cut and paste. On the selection of the
-    /// shown scene, and only while the keyboard is free. A paste lands under
+    /// shown scene, and only while the keyboard is free and a canvas is shown. A paste lands under
     /// the pointer when it is over the canvas, at the centre of the view
     /// otherwise.
     pub fn issue_clipboard_commands(
@@ -810,7 +829,10 @@ impl NodeGraphState {
         if !keyboard_is_free(ui.ctx()) {
             return;
         }
-        let selection = &self.canvas.selection().nodes;
+        let Some(selection) = self.canvas_selection(document) else {
+            return;
+        };
+        let selection = &selection.nodes;
         ui.input(|input| {
             for event in &input.events {
                 match event {

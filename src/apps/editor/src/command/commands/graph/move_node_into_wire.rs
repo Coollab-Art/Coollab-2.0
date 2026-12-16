@@ -1,4 +1,4 @@
-use super::{require_nodes, require_wire};
+use super::{require_canvas_nodes, require_wire};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -52,7 +52,7 @@ impl Command for MoveNodeIntoWire {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_nodes(ctx, [&self.node])
+        require_canvas_nodes(ctx, [&self.node])
             .and_then(|| require_wire(ctx, self.wire))
             .and_then(|| {
                 let fits = (ctx.document).verify_move_into_wire(

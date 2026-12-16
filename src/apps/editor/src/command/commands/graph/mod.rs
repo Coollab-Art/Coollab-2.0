@@ -73,7 +73,7 @@ pub use update_only_node::UpdateOnlyNode;
 
 pub(in crate::command) use add_node::add_node;
 
-use super::{require_nodes, require_scene};
+use super::{require_canvas_nodes, require_graph_scene, require_nodes};
 use crate::command::{Availability, CommandContext};
 use crate::document::{Document, Edit, NodeId, SceneId, UiNodeKind};
 use crate::placeable::PlaceAt;
@@ -91,7 +91,7 @@ pub(in crate::command) fn require_place_at(
 ) -> Availability {
     match place_at {
         None => Availability::Available,
-        Some(PlaceAt::Free { scene, .. }) => require_scene(ctx, scene),
+        Some(PlaceAt::Free { scene, .. }) => require_graph_scene(ctx, scene),
         Some(PlaceAt::CompletingWire { dangling, .. }) => {
             require_nodes(ctx, [dangling.node()].iter())
         }
@@ -271,15 +271,15 @@ fn require_none_locked<'a>(
     }
 }
 
-/// Available while any of the UiNodes `nodes` is still in the document:
+/// Available while any of the UiNodes `nodes` is still on a canvas:
 /// copying, cutting or duplicating what is left is still what was meant.
 fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<NodeId>) -> Availability {
     if nodes.is_empty() {
         Availability::nothing_to_do("no node is selected - select one first")
-    } else if nodes.iter().any(|node| ctx.document.contains(*node)) {
+    } else if nodes.iter().any(|node| ctx.document.node(*node).is_some()) {
         Availability::Available
     } else {
-        require_nodes(ctx, nodes)
+        require_canvas_nodes(ctx, nodes)
     }
 }
 

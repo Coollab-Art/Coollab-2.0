@@ -1,9 +1,9 @@
 //! A Switcher scene as the Nodes tab shows it: its grid, a row per layer, the top one on top, a
 //! column per column of clips. A click on a clip has its layer select it and the Inspector show
-//! it; a click on a layer's name shows the layer. An empty cell's "+" opens the nodes menu to
-//! fill it, and a scene dragged from the Project tab fills the cell it is dropped on; a clip
-//! dragged moves. Every change is a command of `commands::switcher`, or `graph.set_slot_value`
-//! on a layer's values.
+//! it; a click on a layer's name shows the layer; Delete removes the clip or the layer selected.
+//! An empty cell's "+" opens the nodes menu to fill it, and a scene dragged from the Project tab
+//! fills the cell it is dropped on; a clip dragged moves. Every change is a command of
+//! `commands::switcher`, or `graph.set_slot_value` on a layer's values.
 
 use crate::command::CommandQueue;
 use crate::command::commands::controllers::Learn;

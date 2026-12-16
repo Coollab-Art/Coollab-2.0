@@ -1,4 +1,4 @@
-use super::require_nodes;
+use super::require_canvas_nodes;
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
@@ -45,7 +45,7 @@ impl Command for MoveNodes {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_nodes(ctx, self.moves.iter().map(|node_move| &node_move.id))
+        require_canvas_nodes(ctx, self.moves.iter().map(|node_move| &node_move.id))
     }
 
     fn display_name(&self) -> String {

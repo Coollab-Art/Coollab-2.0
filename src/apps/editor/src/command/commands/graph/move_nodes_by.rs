@@ -1,4 +1,4 @@
-use super::require_nodes;
+use super::require_canvas_nodes;
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
@@ -47,7 +47,7 @@ impl Command for MoveNodesBy {
         if self.nodes.is_empty() {
             return Availability::nothing_to_do("no node is selected - click one first");
         }
-        require_nodes(ctx, self.nodes.iter())
+        require_canvas_nodes(ctx, self.nodes.iter())
     }
 
     fn display_name(&self) -> String {

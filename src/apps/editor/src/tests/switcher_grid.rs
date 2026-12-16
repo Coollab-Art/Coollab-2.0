@@ -110,7 +110,7 @@ fn undoing_an_edit_of_a_layer_selects_it() {
 }
 
 /// What the grid of the Switcher shown selects.
-fn grid_selection(editor: &TestEditor) -> Option<GridSelection> {
+pub(super) fn grid_selection(editor: &TestEditor) -> Option<GridSelection> {
     match editor.node_graph().selection(editor.document()) {
         ViewSelection::Grid(selected) => selected,
         ViewSelection::Canvas(_) => panic!("a Switcher is shown"),

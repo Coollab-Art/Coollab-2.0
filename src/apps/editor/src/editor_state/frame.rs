@@ -565,8 +565,8 @@ impl EditorState {
         quit.update(tasks);
         quit.show_dialog(ui.ctx(), tasks, commands);
         keymap::issue_shortcut_commands(ui, commands);
-        node_graph.issue_nudge_commands(ui, commands);
-        node_graph.issue_view_commands(ui, commands);
+        node_graph.issue_nudge_commands(ui, document, commands);
+        node_graph.issue_view_commands(ui, document, commands);
         node_graph.issue_clipboard_commands(ui, document, commands);
         node_graph.issue_drop_commands(ui, document, commands);
 
