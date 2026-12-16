@@ -37,9 +37,10 @@ use web_time::Instant;
 /// The size a cell shows its thumbnail at, in points.
 pub const THUMBNAIL_SIZE: egui::Vec2 = egui::vec2(128.0, 72.0);
 
-/// The pixels a thumbnail is rendered with per point of [`THUMBNAIL_SIZE`]: sharp on a screen of
-/// two pixels per point, rendered once whatever the screen.
-const PIXELS_PER_POINT: f32 = 2.0;
+/// The pixels a thumbnail is rendered with per point of [`THUMBNAIL_SIZE`], rendered once
+/// whatever the screen: a little sharper than one pixel per point, at a fraction of the cost of
+/// two.
+const PIXELS_PER_POINT: f32 = 1.25;
 
 /// The size a thumbnail is rendered at.
 fn rendered_size() -> ImageSize {
@@ -186,8 +187,8 @@ impl EditorState {
         let now = self.tasks.now();
         let requested = std::mem::take(&mut self.thumbnails.requested);
         for &scene in &requested {
-            let thumbnail = (self.thumbnails.thumbnails.entry(scene))
-                .or_insert_with(|| Thumbnail::new(now));
+            let thumbnail =
+                (self.thumbnails.thumbnails.entry(scene)).or_insert_with(|| Thumbnail::new(now));
             thumbnail.requested_at = now;
         }
         let dropped: Vec<SceneId> = (self.thumbnails.thumbnails.iter())
@@ -306,14 +307,14 @@ impl EditorState {
                     thumbnail.rendered_at = Some(rendered.at);
                 }
                 // The texture it shows, if any, is rebound to the new image.
-                let mut texture = match std::mem::replace(&mut thumbnail.image, ThumbnailImage::Waiting)
-                {
-                    ThumbnailImage::Shown(texture) => Some(texture),
-                    replaced => {
-                        thumbnail.image = replaced;
-                        None
-                    }
-                };
+                let mut texture =
+                    match std::mem::replace(&mut thumbnail.image, ThumbnailImage::Waiting) {
+                        ThumbnailImage::Shown(texture) => Some(texture),
+                        replaced => {
+                            thumbnail.image = replaced;
+                            None
+                        }
+                    };
                 let bound = bind_texture(
                     &mut self.egui_renderer,
                     &self.device,
@@ -358,7 +359,6 @@ fn generator_version(document: &Document, scene: SceneId) -> Option<Result<u64>>
 fn is_image_generator(interface: &Interface) -> bool {
     interface.archetype() == Some(Archetype::Generator) && interface.shown_image_output().is_some()
 }
-
 
 /// What a thumbnail's render gives: its image, and the clock it shows its scene at.
 #[derive(Clone)]
