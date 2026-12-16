@@ -4,7 +4,7 @@ use crate::Callee;
 use crate::compile::{BodyOutput, BodySignature};
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirNode, HoldsCallees, TypedHirNode};
 use crate::image::flat_color_initial;
-use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use crate::ir::{ForwardsRoles, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
@@ -104,7 +104,9 @@ impl HirSwitcher {
     /// recompiles (`SwitcherColumn::id`). No two columns share an id.
     pub fn add_column(&mut self, id: AuthoredId) -> Result<()> {
         if self.columns.iter().any(|column| column.id == id) {
-            return Err(internal_error!("two columns of a switcher share the id {id}"));
+            return Err(internal_error!(
+                "two columns of a switcher share the id {id}"
+            ));
         }
         self.columns.push(SwitcherColumn { id, clip: None });
         Ok(())
@@ -150,16 +152,6 @@ impl HirSwitcher {
         });
         self.update_role_inputs();
         Ok(())
-    }
-
-    /// Its pins of the roles it reads: its clock, then its callees'.
-    pub(crate) fn role_inputs(&self) -> &[InputPin<TypedAtConstruction>] {
-        &self.role_inputs
-    }
-
-    /// Its role pins, for codegen to add those its callees' compile reads.
-    pub(crate) fn role_inputs_mut(&mut self) -> &mut Vec<InputPin<TypedAtConstruction>> {
-        &mut self.role_inputs
     }
 
     /// The pin of the clock role `role`, which it always has.
@@ -210,15 +202,6 @@ impl HirSwitcher {
     /// Its columns, in the order its selection counts them.
     pub fn columns(&self) -> &[SwitcherColumn] {
         &self.columns
-    }
-
-    /// Its clips, then its transition, then `transparent_fill`: the order `OpSwitcher` indexes
-    /// them in.
-    pub(crate) fn bodies(&self) -> Vec<&Callee> {
-        (self.clips.iter().map(|clip| &clip.scene))
-            .chain(&self.transition)
-            .chain(std::iter::once(&self.transparent_fill))
-            .collect()
     }
 
     pub(crate) fn transparent_fill(&self) -> &Callee {
@@ -297,6 +280,25 @@ pub struct SwitcherTransition<'a> {
 impl IntoIrNode for HirSwitcher {
     fn into_node(self) -> IrNode {
         IrNode::Switcher(Box::new(self))
+    }
+}
+
+/// Its role inputs are its clock's, then its bodies'.
+impl ForwardsRoles for HirSwitcher {
+    fn role_inputs(&self) -> &[InputPin<TypedAtConstruction>] {
+        &self.role_inputs
+    }
+
+    fn role_inputs_mut(&mut self) -> &mut Vec<InputPin<TypedAtConstruction>> {
+        &mut self.role_inputs
+    }
+
+    /// Its clips, then its transition, then `transparent_fill`.
+    fn bodies(&self) -> Vec<&Callee> {
+        (self.clips.iter().map(|clip| &clip.scene))
+            .chain(&self.transition)
+            .chain(std::iter::once(&self.transparent_fill))
+            .collect()
     }
 }
 

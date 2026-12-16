@@ -1,11 +1,13 @@
 use crate::hir_graph::{HirNode, TypedHirNode};
-use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use crate::ir::{
+    IntoIrNode, IrGraph, IrNode, PassesRoles, pass_role_through_pins, role_pin_index, roles_read,
+};
 use crate::ir::{ValueFunctionType, placed_function_type};
 use crate::pin::{
     InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, PinType, StaticPinKind,
     TypedAtConstruction,
 };
-use crate::{BakeSetting, Callee, role_input};
+use crate::{BakeSetting, Callee};
 use runtime::UiNodePath;
 use runtime::operations::prelude::{
     DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint, StaticValueType,
@@ -320,43 +322,9 @@ impl HirCall {
         &self.arguments
     }
 
-    /// Passes `role`, which `producer` gives: a role its callee compiled to read beyond what it
-    /// passes - after its other arguments where its interface does not list it, through the
-    /// argument playing it shorter (an audio window) where it does.
-    pub(crate) fn pass_role(
-        &mut self,
-        role: &InheritedRole,
-        producer: OutputPin<TypedAtConstruction>,
-    ) -> Result<()> {
-        match self.widen_role_argument(role) {
-            Some(argument) => argument.connect(producer),
-            None => self.add_role_argument(role).connect(producer),
-        }
-    }
-
-    /// Its argument playing `role` shorter, made to play it whole; `None` when none plays it.
-    pub(crate) fn widen_role_argument(
-        &mut self,
-        role: &InheritedRole,
-    ) -> Option<&mut InputPin<TypedAtConstruction>> {
-        let argument = self
-            .arguments
-            .iter_mut()
-            .find(|argument| argument.plays(role))?;
-        argument.role = Some(Role::Inherited(role.clone()));
-        Some(argument)
-    }
-
-    /// Its argument playing `role`, added after the others, unwired: what [`Self::pass_role`]
-    /// wires, and what a call made per row leaves unwired, wiring its own pin instead
-    /// (`HirForEachRow`).
-    pub(crate) fn add_role_argument(
-        &mut self,
-        role: &InheritedRole,
-    ) -> &mut InputPin<TypedAtConstruction> {
-        self.arguments.push(role_input(role));
-        let last = self.arguments.len() - 1;
-        &mut self.arguments[last]
+    /// The place of its argument playing `role`, unwired if new: see [`role_pin_index`].
+    pub(crate) fn role_argument_index(&mut self, role: &InheritedRole) -> usize {
+        role_pin_index(&mut self.arguments, role)
     }
 
     /// The role each of its outputs plays, in order.
@@ -393,6 +361,43 @@ impl TypedHirNode for HirCall {
 impl IntoIrNode for HirCall {
     fn into_node(self) -> IrNode {
         IrNode::Call(Box::new(self))
+    }
+}
+
+/// Its interface lists the roles known before its callee compiles, not those its compile adds:
+/// those are passed after its other arguments.
+impl PassesRoles for HirCall {
+    fn role_pins(&self) -> &[InputPin<TypedAtConstruction>] {
+        &self.arguments
+    }
+
+    fn roles_read(&self) -> Result<Vec<InheritedRole>> {
+        let read = || {
+            let arguments = self.arguments.iter().map(|pin| {
+                let data_type = pin.pin_type().into_data_type()?;
+                Ok((data_type, pin.role.as_ref().and_then(Role::inherited)))
+            });
+            roles_read(
+                &self
+                    .callee
+                    .compiled()?
+                    .executable
+                    .entry_function()
+                    .code
+                    .parameters,
+                arguments,
+                || format!("the call '{}'", self.label),
+            )
+        };
+        read().map_err(|error| self.at_node(error))
+    }
+
+    fn pass_role(
+        &mut self,
+        role: &InheritedRole,
+        producer: OutputPin<TypedAtConstruction>,
+    ) -> Result<()> {
+        pass_role_through_pins(&mut self.arguments, role, producer)
     }
 }
 

@@ -132,7 +132,7 @@ impl Lower for HirStateReadDyn {
             id: self.state.id,
             steps_ago: codegen.lower_pin(&self.steps_ago)?,
             seed_arguments,
-            roles: codegen.forwarded_roles(&self.role_inputs, &[&self.state.seed])?,
+            roles: codegen.forwarded_roles(self)?,
         };
         Ok(codegen.add_operation(Operation::StateRead(operation), None))
     }
@@ -336,7 +336,7 @@ impl Lower for HirSwitcher {
             transition,
             transparent_fill: codegen.link_body(self.transparent_fill())?,
             clock,
-            roles: codegen.forwarded_roles(self.role_inputs(), &self.bodies())?,
+            roles: codegen.forwarded_roles(self)?,
         };
         Ok(codegen.add_operation(Operation::Switcher(operation), self.label.clone()))
     }
@@ -670,36 +670,6 @@ impl HirCall {
         Ok(compiled)
     }
 
-    /// The roles its callee, compiled, reads beyond what it passes: those of its arguments its
-    /// compile widened - an audio window a callee of its hears longer -, as read, then those past
-    /// its arguments, in the order it reads them: its interface lists the roles known before its
-    /// callee compiles, not those its compile adds - the render size of a bake decided where a
-    /// function crossing it is composed. A role whose value is a Bundle is its first part's
-    /// parameter alone: passing it passes them all. A parameter past them playing no role is our
-    /// bug.
-    pub(super) fn unpassed_roles_read(&self) -> Result<Vec<InheritedRole>> {
-        let parameters = &self
-            .callee()
-            .compiled()?
-            .executable
-            .entry_function()
-            .code
-            .parameters;
-        let mut widened_roles = Vec::new();
-        let mut passed = 0;
-        for pin in self.arguments() {
-            if let Some(passing) = pin.role.as_ref().and_then(Role::inherited)
-                && let Some(read) = parameters.get(&passed).and_then(Parameter::inherited_role)
-                && let Some(widened) = widened(passing, read)
-            {
-                widened_roles.push(widened);
-            }
-            passed += leaf_data_types(&pin.pin_type().into_data_type()?).len();
-        }
-        let past = roles_read_past(parameters, passed, || format!("the call '{}'", self.label))?;
-        Ok([widened_roles, past].concat())
-    }
-
     /// Notes its call site, if a UiNode placed it: one site placing two calls
     /// in one function would give them one state, a bug.
     fn note_placement(&self, codegen: &mut Codegen<'_>) -> Result<()> {
@@ -884,7 +854,7 @@ impl Lower for HirMatchOption {
             some,
             none,
             placeholder_while_pending: Placeholder::of_data_type(&self.data_type()),
-            roles: codegen.forwarded_roles(&self.role_inputs, &[self.some(), self.none()])?,
+            roles: codegen.forwarded_roles(self)?,
         };
         Ok(codegen.add_operation(Operation::MatchOption(operation), self.label.clone()))
     }

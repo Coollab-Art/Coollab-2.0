@@ -1,7 +1,8 @@
 use super::state_spec::steps_ago_pin;
 use super::{StateSpec, StateSpecDyn};
+use crate::Callee;
 use crate::hir_graph::{DataOutputNode, HirNode, TypedHirNode};
-use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use crate::ir::{ForwardsRoles, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
@@ -74,7 +75,7 @@ pub struct HirStateReadDyn {
     pub state: StateSpecDyn,
     pub steps_ago: InputPin<DtyInteger>,
     pub seed_arguments: Vec<InputPin<TypedAtConstruction>>,
-    pub role_inputs: Vec<InputPin<TypedAtConstruction>>,
+    pub(super) role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl HirStateReadDyn {
@@ -90,6 +91,20 @@ impl HirStateReadDyn {
             OutputPinSpec::new("output", self.state.data_type.clone())
                 .with_part_produces(|_| produces.clone()),
         ]
+    }
+}
+
+impl ForwardsRoles for HirStateReadDyn {
+    fn role_inputs(&self) -> &[InputPin<TypedAtConstruction>] {
+        &self.role_inputs
+    }
+
+    fn role_inputs_mut(&mut self) -> &mut Vec<InputPin<TypedAtConstruction>> {
+        &mut self.role_inputs
+    }
+
+    fn bodies(&self) -> Vec<&Callee> {
+        vec![&self.state.seed]
     }
 }
 

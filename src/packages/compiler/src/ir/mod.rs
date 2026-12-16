@@ -23,7 +23,10 @@ mod ubo_layout;
 // Not exported: a graph reaches codegen only through `compile_unit`, past
 // the passes it runs first.
 pub(crate) use codegen::codegen;
-pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo};
+pub(crate) use codegen::{
+    Codegen, ForwardsRoles, GeneratedNode, Lower, LowersTo, PassesRoles, pass_role_through_pins,
+    role_pin_index, roles_read,
+};
 // With the runtime prelude glob-imported below, a name defined on both sides is
 // ambiguous and silently unreachable as `crate::ir::X`: a support type mirrored
 // on both sides needs a different name on each.

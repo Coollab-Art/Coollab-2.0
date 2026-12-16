@@ -1,7 +1,7 @@
 use crate::Callee;
 use crate::compile::BodySignature;
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirNode, TypedHirNode};
-use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use crate::ir::{ForwardsRoles, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::forwarded_role_inputs;
 use runtime::operations::prelude::*;
@@ -20,7 +20,7 @@ pub struct HirMatchOption {
     some: Callee,
     #[hir_node(callees)]
     none: Callee,
-    pub(crate) role_inputs: Vec<InputPin<TypedAtConstruction>>,
+    role_inputs: Vec<InputPin<TypedAtConstruction>>,
     output: DataType,
 }
 
@@ -80,6 +80,20 @@ impl TypedHirNode for HirMatchOption {
 impl IntoIrNode for HirMatchOption {
     fn into_node(self) -> IrNode {
         IrNode::MatchOption(Box::new(self))
+    }
+}
+
+impl ForwardsRoles for HirMatchOption {
+    fn role_inputs(&self) -> &[InputPin<TypedAtConstruction>] {
+        &self.role_inputs
+    }
+
+    fn role_inputs_mut(&mut self) -> &mut Vec<InputPin<TypedAtConstruction>> {
+        &mut self.role_inputs
+    }
+
+    fn bodies(&self) -> Vec<&Callee> {
+        vec![&self.some, &self.none]
     }
 }
 

@@ -2544,7 +2544,7 @@ fn two_audio_readers_ask_for_the_longer_window_once() {
 
 /// A scene hearing a longer window than its caller makes the caller's audio role parameter
 /// ask for that window: the role is forwarded at the longest of its readers, whether the scene's
-/// interface lists it or only its compile finds it read (`HirCall::unpassed_roles_read`).
+/// interface lists it or only its compile finds it read (`PassesRoles::roles_read`).
 #[test]
 fn a_nested_scene_s_longer_window_is_forwarded_to_its_caller() {
     let long = Duration::from_secs(2);

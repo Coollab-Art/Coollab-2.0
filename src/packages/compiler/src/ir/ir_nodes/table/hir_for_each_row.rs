@@ -1,5 +1,5 @@
 use crate::hir_graph::{DataOutputNode, GraphBuilder, HirNode, TypedHirNode};
-use crate::ir::{HirBundleMember, HirCall, IntoIrNode, IrGraph, IrNode};
+use crate::ir::{HirBundleMember, HirCall, IntoIrNode, IrGraph, IrNode, PassesRoles};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use crate::role_input;
 use runtime::operations::prelude::*;
@@ -132,33 +132,6 @@ impl HirForEachRow {
         &self.arguments
     }
 
-    /// Passes `role`, which `producer` gives, to every row's call: a role its callee compiled to
-    /// read beyond what it passes - after its other arguments where its interface does not list
-    /// it, through the argument playing it shorter (an audio window) where it does.
-    pub(crate) fn pass_role(
-        &mut self,
-        role: &InheritedRole,
-        producer: OutputPin<TypedAtConstruction>,
-    ) -> Result<()> {
-        if self.call.widen_role_argument(role).is_some() {
-            let argument = (self.arguments.iter_mut())
-                .find(|argument| argument.pin.plays(role))
-                .with_internal_context(|| {
-                    format!("a call made per row has no pin of the {role} role its call passes")
-                })?;
-            argument.pin.role = Some(Role::Inherited(role.clone()));
-            return argument.pin.connect(producer);
-        }
-        self.call.add_role_argument(role);
-        let mut pin = role_input(role);
-        pin.connect(producer)?;
-        self.arguments.push(RowArgumentPin {
-            pin,
-            row_source: None,
-        });
-        Ok(())
-    }
-
     pub(crate) fn columns(&self) -> &[GatheredColumn] {
         &self.columns
     }
@@ -236,6 +209,37 @@ impl TypedHirNode for HirForEachRow {
 impl IntoIrNode for HirForEachRow {
     fn into_node(self) -> IrNode {
         IrNode::ForEachRow(Box::new(self))
+    }
+}
+
+/// Passes each row's call the roles its callee reads, as a call does.
+impl PassesRoles for HirForEachRow {
+    fn role_pins(&self) -> &[InputPin<TypedAtConstruction>] {
+        self.call.role_pins()
+    }
+
+    fn roles_read(&self) -> Result<Vec<InheritedRole>> {
+        self.call.roles_read()
+    }
+
+    fn pass_role(
+        &mut self,
+        role: &InheritedRole,
+        producer: OutputPin<TypedAtConstruction>,
+    ) -> Result<()> {
+        // Its call's argument stays unwired: its own pin, at the same place, is wired instead.
+        let index = self.call.role_argument_index(role);
+        if index == self.arguments.len() {
+            self.arguments.push(RowArgumentPin {
+                pin: role_input(role),
+                row_source: None,
+            });
+        }
+        let argument = (self.arguments.get_mut(index)).with_internal_context(|| {
+            format!("a call made per row has no pin {index}, of the {role} role its call passes")
+        })?;
+        argument.pin.role = Some(Role::Inherited(role.clone()));
+        argument.pin.connect(producer)
     }
 }
 
