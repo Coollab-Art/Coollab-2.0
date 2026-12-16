@@ -15,7 +15,7 @@ use crate::command::commands::switcher::{
 use crate::command::commands::{Placing, graph, nodes_menu};
 use crate::command_button::command_button_with;
 use crate::document::{Document, GridCell, HolderId, NodeId, SceneId, SwitcherSource, ValueAddress};
-use crate::editor_state::{ThumbnailImage, Thumbnails};
+use crate::editor_state::{THUMBNAIL_SIZE, ThumbnailImage, Thumbnails};
 use crate::inspector::{slot_value_widget, while_hidden_choices};
 use crate::nodes_menu::paint_thumbnail;
 use crate::switchers_shown::{ShownClips, SwitchersShown};
@@ -26,12 +26,10 @@ use coollab_formats::{
 };
 use egui::{
     Align2, Color32, CornerRadius, FontId, Painter, Rect, Response, Role, Sense, Stroke,
-    StrokeKind, Ui, Vec2, WidgetInfo, vec2,
+    StrokeKind, Ui, WidgetInfo, vec2,
 };
 use slots::ArchetypePart;
 
-/// The size of a cell's thumbnail.
-const THUMBNAIL: Vec2 = vec2(128.0, 72.0);
 /// The height of the name below a cell's thumbnail.
 const NAME_HEIGHT: f32 = 18.0;
 /// The width of the header of a row, left of its cells.
@@ -141,7 +139,7 @@ fn column_header(
     (index, column, label): (usize, &GridColumn, &str),
     column_count: usize,
 ) {
-    let size = vec2(THUMBNAIL.x, ui.spacing().interact_size.y);
+    let size = vec2(THUMBNAIL_SIZE.x, ui.spacing().interact_size.y);
     let renamed = Renamed::Column(column.id);
     let name = column.name.as_deref().unwrap_or_default();
     let scene = context.scene;
@@ -205,7 +203,7 @@ fn layer_header(
 ) -> bool {
     let id = HolderId::Layer(layer);
     let renamed = Renamed::Layer(layer);
-    let size = vec2(LAYER_HEADER_WIDTH, THUMBNAIL.y + NAME_HEIGHT);
+    let size = vec2(LAYER_HEADER_WIDTH, THUMBNAIL_SIZE.y + NAME_HEIGHT);
     let mut clicked = false;
     let GridContext {
         document,
@@ -287,7 +285,7 @@ impl GridView {
         if *being_renamed != renamed {
             return None;
         }
-        let renaming = rename_in_place(ui, typed, name, THUMBNAIL.x);
+        let renaming = rename_in_place(ui, typed, name, THUMBNAIL_SIZE.x);
         if renaming != Renaming::Typing {
             self.renaming = None;
         }
@@ -319,14 +317,14 @@ fn show_cell(
     shown: ShownClips,
 ) -> Option<NodeId> {
     let (rect, response) = ui.allocate_exact_size(
-        vec2(THUMBNAIL.x, THUMBNAIL.y + NAME_HEIGHT),
+        vec2(THUMBNAIL_SIZE.x, THUMBNAIL_SIZE.y + NAME_HEIGHT),
         Sense::click_and_drag(),
     );
     response.widget_info(|| {
         WidgetInfo::labeled(Role::Button, true, cell_label(layer_name, column_name))
     });
     let painter = ui.painter_at(rect);
-    let thumbnail = Rect::from_min_size(rect.min, THUMBNAIL);
+    let thumbnail = Rect::from_min_size(rect.min, THUMBNAIL_SIZE);
     painter.rect_filled(thumbnail, CORNER, ui.visuals().extreme_bg_color);
     let clip = context.switcher.clip_shown_in(cell);
     let clicked = match clip {
@@ -354,14 +352,14 @@ fn paint_clip(
     response: &Response,
 ) {
     let visuals = ui.visuals();
-    let thumbnail = Rect::from_min_size(rect.min, THUMBNAIL);
+    let thumbnail = Rect::from_min_size(rect.min, THUMBNAIL_SIZE);
     let name = context.document.name_of(clip).unwrap_or_default();
     let scene = (context.switcher.clips().get(&clip))
         .and_then(|projected| projected.placement.placed.scene());
-    match scene.map(|scene| context.thumbnails.show(scene)) {
+    match scene.and_then(|scene| context.thumbnails.request(scene)) {
         Some(ThumbnailImage::Shown(texture)) => {
             let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            painter.image(texture, thumbnail, uv, Color32::WHITE);
+            painter.image(texture.texture_id, thumbnail, uv, Color32::WHITE);
         }
         Some(ThumbnailImage::Failed(error)) => {
             paint_thumbnail(ui, thumbnail, &name);
@@ -374,7 +372,7 @@ fn paint_clip(
             );
             response.clone().on_hover_text(error.to_string());
         }
-        Some(ThumbnailImage::Waiting | ThumbnailImage::None) | None => {
+        Some(ThumbnailImage::Waiting | ThumbnailImage::NotAGenerator) | None => {
             paint_thumbnail(ui, thumbnail, &name);
         }
     }

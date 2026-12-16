@@ -277,6 +277,44 @@ fn a_generator_s_thumbnail_follows_its_edits() {
     });
 }
 
+/// A thumbnail reads its scene again only once the document moved, and stays for a while after
+/// no cell shows it any more.
+#[test]
+fn a_thumbnail_is_kept_a_while_unshown_and_read_only_once_the_document_moved() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = add_switcher(&mut editor);
+    let columns = columns(&editor, scene);
+    let clip = fill(
+        &mut editor,
+        scene,
+        GridCell {
+            layer,
+            column: columns[0],
+        },
+        "generator.fs",
+    );
+    let generator = (editor.document().placement(clip))
+        .and_then(|placed| placed.placement.placed.scene())
+        .unwrap();
+    editor.step_until("the thumbnail rendered", |editor| {
+        editor.thumbnails().shown_version(generator).is_some()
+    });
+    editor.settle();
+    let reads = editor.thumbnails().scene_reads();
+    for _ in 0..5 {
+        editor.step();
+    }
+    assert_eq!(editor.thumbnails().scene_reads(), reads);
+
+    let other = editor.add_blank_graph_scene();
+    editor.run_command(Show { scene: other }).unwrap();
+    editor.settle();
+    assert!(editor.thumbnails().is_kept(generator));
+    editor.advance(Duration::from_secs(60));
+    editor.step();
+    assert!(!editor.thumbnails().is_kept(generator));
+}
+
 /// Places the test library's generator in `scene`.
 fn add_node(editor: &mut TestEditor, scene: SceneId) -> NodeId {
     editor.node(AddNode {

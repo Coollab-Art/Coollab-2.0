@@ -3,8 +3,9 @@
 //! rendered once, at the thumbnail's size. Not at time 0: a scene fading in, or drawing nothing
 //! before time passes, would show blank. Each is rendered by a task, off the UI thread, the first
 //! time a cell showing it is drawn, and again once an edit of its scene settles for a second; its
-//! texture stays on the GPU, bound for egui, and its simulation is dropped. Only generators have
-//! one: an effect needs an image to apply to (`Thumbnail.md`).
+//! texture stays on the GPU, bound for egui, until no cell asked for it for a while, and its
+//! simulation is dropped. Only generators have one: an effect needs an image to apply to
+//! (`Thumbnail.md`).
 //!
 //! Keyed by the scene's id and version (`Document::scene_version`), within a session: the nodes
 //! menu and the pick dropdowns will extend it, with a disk cache keyed by an entry's version.
@@ -13,7 +14,7 @@ use super::EditorState;
 use super::driven_simulation::{
     PlotView, bind_texture, fill_authored_tables, first_image, role_values, write_authored_values,
 };
-use crate::document::SceneId;
+use crate::document::{Document, SceneId};
 use crate::preview::BoundTexture;
 use crate::preview_png::PNG_STORAGE;
 use compiler::CompileDebugOptions;
@@ -33,9 +34,19 @@ use tasks::{
 use utils::{Error, ImageSize, Result, internal_error};
 use web_time::Instant;
 
-/// The size a thumbnail is rendered at, a cell's.
-fn thumbnail_size() -> ImageSize {
-    ImageSize::new_clamped(160, 90)
+/// The size a cell shows its thumbnail at, in points.
+pub const THUMBNAIL_SIZE: egui::Vec2 = egui::vec2(128.0, 72.0);
+
+/// The pixels a thumbnail is rendered with per point of [`THUMBNAIL_SIZE`]: sharp on a screen of
+/// two pixels per point, rendered once whatever the screen.
+const PIXELS_PER_POINT: f32 = 2.0;
+
+/// The size a thumbnail is rendered at.
+fn rendered_size() -> ImageSize {
+    ImageSize::new_clamped(
+        (THUMBNAIL_SIZE.x * PIXELS_PER_POINT) as u32,
+        (THUMBNAIL_SIZE.y * PIXELS_PER_POINT) as u32,
+    )
 }
 
 /// The time a thumbnail shows its scene at.
@@ -44,59 +55,103 @@ const SHOWN_AT: Duration = Duration::from_secs(1);
 /// The rate its simulation steps at up to [`SHOWN_AT`]: the preview's nominal one.
 const STEPS_PER_SECOND: u32 = 60;
 
+/// The steps one GPU slice takes at most, so that a render never holds the lane long.
+const STEPS_PER_SLICE: u32 = 8;
+
 /// How long a scene's edits must settle before its thumbnail is rendered again.
 const SETTLE_FOR: Duration = Duration::from_secs(1);
 
+/// How long a thumbnail no cell asks for keeps its texture: scrolling a cell out of view, or
+/// showing another scene for a moment, renders nothing again.
+const KEEP_UNASKED_FOR: Duration = Duration::from_secs(30);
+
 /// What a cell shows of its scene.
-pub enum ThumbnailImage<'a> {
-    Shown(egui::TextureId),
+pub enum ThumbnailImage {
+    /// Its scene is no generator: it shows the placeholder swatch.
+    NotAGenerator,
     /// Nothing rendered yet: its first render is under way.
     Waiting,
-    /// Its scene is no generator: it shows the placeholder swatch.
-    None,
+    Shown(BoundTexture),
     /// Its scene fails to compile or to render: the swatch, with an error mark.
-    Failed(&'a Error),
+    Failed(Error),
 }
 
-/// The thumbnails of the scenes the cells drawn this frame asked for, by scene. The cells ask
-/// while the UI is drawn; the next frame renders those asked for, and drops the others.
+/// The thumbnails of the scenes the cells drew lately, by scene. The cells ask while the UI is
+/// drawn; the next frame renders those asked for, and drops those no cell asked for in
+/// [`KEEP_UNASKED_FOR`].
 #[derive(Default)]
 pub struct Thumbnails {
     requested: BTreeSet<SceneId>,
     thumbnails: BTreeMap<SceneId, Thumbnail>,
+    /// How many times a thumbnail read its scene's version from the document.
+    #[cfg(any(test, feature = "test-support"))]
+    scene_reads: u64,
 }
 
-#[derive(Default)]
 struct Thumbnail {
-    /// The version of its scene its texture or its failure is of: `None` before its first render
-    /// ends.
+    image: ThumbnailImage,
+    /// The document's revision its scene was last read at: read again only once it moved.
+    read_at: Option<u64>,
+    /// The version of its scene read last, while it is a generator, and when it was first read:
+    /// rendered once it settled for [`SETTLE_FOR`].
+    latest: Option<(u64, Instant)>,
+    /// The version of its scene its image is of: `None` before its first render ends.
     shown_version: Option<u64>,
-    /// The version of its scene last seen, and when it was first: rendered once it settled.
-    seen: Option<(u64, Instant)>,
     /// The render under way, and the version it renders.
     rendering: Option<(u64, TaskHandle<Rendered>)>,
-    /// What ends once its scene settled, to run the frame that renders it.
+    /// What ends by the time its scene settled, to run the frame that renders it, or that arms
+    /// it again when an edit came since.
     wake: Option<TaskHandle<()>>,
-    texture: Option<BoundTexture>,
-    failure: Option<Error>,
-    is_generator: bool,
-    /// The time its texture shows its scene at.
+    /// When a cell last asked for it.
+    requested_at: Instant,
+    /// The time its image shows its scene at.
+    #[cfg(any(test, feature = "test-support"))]
     rendered_at: Option<Clock>,
 }
 
-impl Thumbnails {
-    /// Asks for the thumbnail of `scene` for the next frame; returns what the last one gave.
-    pub fn show(&mut self, scene: SceneId) -> ThumbnailImage<'_> {
-        self.requested.insert(scene);
-        let Some(thumbnail) = self.thumbnails.get(&scene) else {
-            return ThumbnailImage::Waiting;
-        };
-        match (&thumbnail.failure, &thumbnail.texture) {
-            _ if !thumbnail.is_generator => ThumbnailImage::None,
-            (Some(error), _) => ThumbnailImage::Failed(error),
-            (None, Some(texture)) => ThumbnailImage::Shown(texture.texture_id),
-            (None, None) => ThumbnailImage::Waiting,
+impl Thumbnail {
+    fn new(requested_at: Instant) -> Self {
+        Self {
+            image: ThumbnailImage::Waiting,
+            read_at: None,
+            latest: None,
+            shown_version: None,
+            rendering: None,
+            wake: None,
+            requested_at,
+            #[cfg(any(test, feature = "test-support"))]
+            rendered_at: None,
         }
+    }
+
+    /// Shows `image`, freeing the texture it replaces.
+    fn show(&mut self, image: ThumbnailImage, egui_renderer: &mut egui_wgpu::Renderer) {
+        let replaced = std::mem::replace(&mut self.image, image);
+        free_texture(replaced, egui_renderer);
+    }
+
+    /// Forgets what it rendered or was about to, until its scene is read again.
+    fn stop(&mut self) {
+        self.latest = None;
+        self.shown_version = None;
+        self.rendering = None;
+        self.wake = None;
+    }
+}
+
+/// Frees the texture `image` shows, if any.
+fn free_texture(image: ThumbnailImage, egui_renderer: &mut egui_wgpu::Renderer) {
+    if let ThumbnailImage::Shown(texture) = image {
+        egui_renderer.free_texture(&texture.texture_id);
+    }
+}
+
+impl Thumbnails {
+    /// Asks for the thumbnail of `scene` for the next frame; returns what the last one gave, or
+    /// `None` before the first frame that asked for it.
+    pub fn request(&mut self, scene: SceneId) -> Option<&ThumbnailImage> {
+        self.requested.insert(scene);
+        Some(&self.thumbnails.get(&scene)?.image)
     }
 
     /// The time the thumbnail of `scene` shows it at, once rendered.
@@ -110,75 +165,115 @@ impl Thumbnails {
     pub fn shown_version(&self, scene: SceneId) -> Option<u64> {
         self.thumbnails.get(&scene)?.shown_version
     }
+
+    /// Whether the thumbnail of `scene` is still kept.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn is_kept(&self, scene: SceneId) -> bool {
+        self.thumbnails.contains_key(&scene)
+    }
+
+    /// How many times a thumbnail read its scene's version from the document.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn scene_reads(&self) -> u64 {
+        self.scene_reads
+    }
 }
 
 impl EditorState {
     /// Renders the thumbnails asked for while the last frame's UI was drawn, once their scene
-    /// changed and settled, and drops the others.
+    /// changed and settled, and drops those no longer asked for, or whose scene is gone.
     pub(super) fn update_thumbnails(&mut self) {
+        let now = self.tasks.now();
         let requested = std::mem::take(&mut self.thumbnails.requested);
-        let hidden: Vec<SceneId> = (self.thumbnails.thumbnails.keys())
-            .filter(|scene| !requested.contains(*scene))
-            .copied()
+        for &scene in &requested {
+            let thumbnail = (self.thumbnails.thumbnails.entry(scene))
+                .or_insert_with(|| Thumbnail::new(now));
+            thumbnail.requested_at = now;
+        }
+        let dropped: Vec<SceneId> = (self.thumbnails.thumbnails.iter())
+            .filter(|(scene, thumbnail)| {
+                !self.document.contains_scene(**scene)
+                    || now.saturating_duration_since(thumbnail.requested_at) > KEEP_UNASKED_FOR
+            })
+            .map(|(scene, _)| *scene)
             .collect();
-        for scene in hidden {
-            if let Some(Thumbnail {
-                texture: Some(texture),
-                ..
-            }) = self.thumbnails.thumbnails.remove(&scene)
-            {
-                self.egui_renderer.free_texture(&texture.texture_id);
+        for scene in dropped {
+            if let Some(thumbnail) = self.thumbnails.thumbnails.remove(&scene) {
+                free_texture(thumbnail.image, &mut self.egui_renderer);
             }
         }
+        let kept: Vec<SceneId> = self.thumbnails.thumbnails.keys().copied().collect();
+        for scene in kept {
+            self.apply_finished_thumbnail(scene);
+        }
         for scene in requested {
-            if self.document.contains_scene(scene) {
-                self.refresh_thumbnail(scene);
-            }
+            self.refresh_thumbnail(scene, now);
         }
     }
 
-    /// Installs the render of `scene`'s thumbnail once ended, and starts another once its scene
-    /// changed and settled.
-    fn refresh_thumbnail(&mut self, scene: SceneId) {
-        self.apply_finished_thumbnail(scene);
-        let is_generator = (self.document.compilable_scenes().get(scene))
-            .ok()
-            .and_then(|scene| scene.interface().ready())
-            .is_some_and(|interface| is_image_generator(interface));
-        let version = self.document.scene_version(scene);
-        let now = self.tasks.now();
-        let thumbnail = self.thumbnails.thumbnails.entry(scene).or_default();
-        thumbnail.is_generator = is_generator;
-        if !is_generator {
+    /// Reads `scene` again once the document moved, and starts rendering its thumbnail once its
+    /// scene changed and settled.
+    fn refresh_thumbnail(&mut self, scene: SceneId, now: Instant) {
+        let Some(thumbnail) = self.thumbnails.thumbnails.get_mut(&scene) else {
             return;
-        }
-        let version = match version {
-            Ok(version) => version,
-            Err(error) => {
-                thumbnail.failure = Some(error);
-                return;
+        };
+        let revision = self.document.revision();
+        if thumbnail.read_at != Some(revision) {
+            thumbnail.read_at = Some(revision);
+            #[cfg(any(test, feature = "test-support"))]
+            {
+                self.thumbnails.scene_reads += 1;
             }
+            match generator_version(&self.document, scene) {
+                None => {
+                    thumbnail.stop();
+                    thumbnail.show(ThumbnailImage::NotAGenerator, &mut self.egui_renderer);
+                }
+                Some(Err(error)) => {
+                    thumbnail.stop();
+                    thumbnail.show(ThumbnailImage::Failed(error), &mut self.egui_renderer);
+                }
+                Some(Ok(version)) => {
+                    if thumbnail.latest.is_none_or(|(latest, _)| latest != version) {
+                        thumbnail.latest = Some((version, now));
+                    }
+                    // Nothing it shows is of a version it could still show.
+                    if thumbnail.shown_version.is_none()
+                        && let ThumbnailImage::NotAGenerator | ThumbnailImage::Failed(_) =
+                            thumbnail.image
+                    {
+                        thumbnail.image = ThumbnailImage::Waiting;
+                    }
+                }
+            }
+        }
+        let Some((version, changed_at)) = thumbnail.latest else {
+            return;
         };
         let rendering = thumbnail.rendering.as_ref().map(|(version, _)| *version);
         if thumbnail.shown_version == Some(version) || rendering == Some(version) {
-            thumbnail.seen = None;
             thumbnail.wake = None;
             return;
         }
         // The first render starts at once; a later one once the edits settled.
-        let settled_at = match thumbnail.seen {
-            Some((seen, at)) if seen == version => at + SETTLE_FOR,
-            _ if thumbnail.shown_version.is_none() && rendering.is_none() => now,
-            _ => {
-                thumbnail.seen = Some((version, now));
-                thumbnail.wake = self.tasks.spawn(WakeAfter { after: SETTLE_FOR }).ok();
-                return;
+        let is_first = thumbnail.shown_version.is_none() && rendering.is_none();
+        let settled_at = changed_at + SETTLE_FOR;
+        if !is_first && settled_at > now {
+            // A wake armed for an earlier edit ended, or is about to: it arms another then.
+            if (thumbnail.wake.as_ref()).is_none_or(TaskHandle::is_finished) {
+                let wake = WakeAfter {
+                    after: settled_at - now,
+                };
+                match self.tasks.spawn(wake) {
+                    Ok(handle) => thumbnail.wake = Some(handle),
+                    Err(error) => {
+                        let error = error.context("could not wait for its scene's edits to settle");
+                        thumbnail.show(ThumbnailImage::Failed(error), &mut self.egui_renderer);
+                    }
+                }
             }
-        };
-        if settled_at > now {
             return;
         }
-        thumbnail.seen = None;
         thumbnail.wake = None;
         let render = RenderThumbnail {
             scene,
@@ -188,7 +283,7 @@ impl EditorState {
         };
         match self.tasks.spawn(render) {
             Ok(handle) => thumbnail.rendering = Some((version, handle)),
-            Err(error) => thumbnail.failure = Some(error),
+            Err(error) => thumbnail.show(ThumbnailImage::Failed(error), &mut self.egui_renderer),
         }
     }
 
@@ -205,22 +300,57 @@ impl EditorState {
         };
         thumbnail.shown_version = Some(version);
         match handle.try_take_end() {
-            Some(TaskEnd::Done(Rendered { image, at })) => {
+            Some(TaskEnd::Done(rendered)) => {
+                #[cfg(any(test, feature = "test-support"))]
+                {
+                    thumbnail.rendered_at = Some(rendered.at);
+                }
+                // The texture it shows, if any, is rebound to the new image.
+                let mut texture = match std::mem::replace(&mut thumbnail.image, ThumbnailImage::Waiting)
+                {
+                    ThumbnailImage::Shown(texture) => Some(texture),
+                    replaced => {
+                        thumbnail.image = replaced;
+                        None
+                    }
+                };
                 let bound = bind_texture(
                     &mut self.egui_renderer,
                     &self.device,
                     &mut self.gpu_lane.runtime,
-                    image,
-                    &mut thumbnail.texture,
+                    rendered.image,
+                    &mut texture,
                 );
-                thumbnail.failure = bound.err();
-                thumbnail.rendered_at = Some(at);
+                let image = match (bound, texture) {
+                    (Ok(()), Some(texture)) => ThumbnailImage::Shown(texture),
+                    (Ok(()), None) => ThumbnailImage::Failed(internal_error!(
+                        "a thumbnail's image was bound to no texture"
+                    )),
+                    (Err(error), texture) => {
+                        if let Some(texture) = texture {
+                            self.egui_renderer.free_texture(&texture.texture_id);
+                        }
+                        ThumbnailImage::Failed(error)
+                    }
+                };
+                thumbnail.show(image, &mut self.egui_renderer);
             }
-            Some(TaskEnd::Failed(error)) => thumbnail.failure = Some(error),
+            Some(TaskEnd::Failed(error)) => {
+                thumbnail.show(ThumbnailImage::Failed(error), &mut self.egui_renderer);
+            }
             // Superseded by a newer version, or dropped: rendered again at the next frame.
             Some(TaskEnd::Cancelled) | None => thumbnail.shown_version = None,
         }
     }
+}
+
+/// The version of `scene` its thumbnail shows, `None` when it is no generator.
+fn generator_version(document: &Document, scene: SceneId) -> Option<Result<u64>> {
+    let is_generator = (document.compilable_scenes().get(scene))
+        .ok()
+        .and_then(|scene| scene.interface().ready())
+        .is_some_and(|interface| is_image_generator(interface));
+    is_generator.then(|| document.scene_version(scene))
 }
 
 /// Whether a scene of `interface` is an image generator, which has a thumbnail: no image input,
@@ -229,15 +359,17 @@ fn is_image_generator(interface: &Interface) -> bool {
     interface.archetype() == Some(Archetype::Generator) && interface.shown_image_output().is_some()
 }
 
+
 /// What a thumbnail's render gives: its image, and the clock it shows its scene at.
 #[derive(Clone)]
 struct Rendered {
     image: ImageData,
+    #[cfg(any(test, feature = "test-support"))]
     at: Clock,
 }
 
 /// Renders a scene's thumbnail: compiles it shown whole, writes in the values the document sets
-/// inside it, steps it to [`SHOWN_AT`] and renders it at [`thumbnail_size`], awaiting the files
+/// inside it, steps it to [`SHOWN_AT`] and renders it at [`rendered_size`], awaiting the files
 /// it loads.
 struct RenderThumbnail {
     scene: SceneId,
@@ -319,24 +451,26 @@ impl Task for RenderThumbnail {
             .await?;
         let mut clock = Clock::starting_at(0, f64::from(STEPS_PER_SECOND));
         let mut steps_left = STEPS_PER_SECOND;
-        // Stepped frame after frame in one slice, until a step awaits a file.
+        // Stepped frame after frame, a few steps a slice, awaiting the files a step loads.
         loop {
             let (returned, stepped) = task
                 .gpu(move |lane: &mut super::GpuLane| {
                     let mut simulation = simulation;
-                    let stepped = step_until(lane, &mut simulation, &mut clock, &mut steps_left);
+                    let stepped =
+                        step_to_shown_time(lane, &mut simulation, &mut clock, &mut steps_left);
                     (
                         simulation,
-                        stepped.map(|pending| (pending, clock, steps_left)),
+                        stepped.map(|stepped| (stepped, clock, steps_left)),
                     )
                 })
                 .await?;
             simulation = returned;
-            let (pending, at, left) = stepped?;
+            let (stepped, at, left) = stepped?;
             (clock, steps_left) = (at, left);
-            match pending {
-                Some(mut jobs) => (&mut jobs).await,
-                None => break,
+            match stepped {
+                Stepped::Awaiting(mut jobs) => (&mut jobs).await,
+                Stepped::Partway => {}
+                Stepped::AtShownTime => break,
             }
         }
         // Held until the render after them, which finds their results.
@@ -362,38 +496,53 @@ impl Task for RenderThumbnail {
         drop((simulation, held_jobs));
         let image =
             image.ok_or_else(|| internal_error!("a generator shown whole shows no image"))?;
-        Ok(Rendered { image, at: clock })
+        Ok(Rendered {
+            image,
+            #[cfg(any(test, feature = "test-support"))]
+            at: clock,
+        })
     }
 }
 
+/// Where [`step_to_shown_time`] stopped.
+enum Stepped {
+    /// A step awaits these jobs: stepped again on the same clock once they end.
+    Awaiting(PendingJobs),
+    /// [`STEPS_PER_SLICE`] steps taken: the next slice goes on.
+    Partway,
+    /// Stepped on the clock it is shown at.
+    AtShownTime,
+}
+
 /// Steps `simulation` on `clock`, then on each frame after, until `steps_left` is 0 - `clock`
-/// then the one it stepped on last - or a step awaits a job, given back.
-fn step_until(
+/// then the one it stepped on last -, a step awaits a job, or it took [`STEPS_PER_SLICE`] steps.
+fn step_to_shown_time(
     lane: &mut super::GpuLane,
     simulation: &mut Simulation,
     clock: &mut Clock,
     steps_left: &mut u32,
-) -> Result<Option<PendingJobs>> {
+) -> Result<Stepped> {
     let frame_delta = SHOWN_AT / STEPS_PER_SECOND;
-    loop {
+    for _ in 0..STEPS_PER_SLICE {
         let stepped = lane
             .runtime
             .step::<runtime::Await>(simulation, &roles(*clock), None)?;
         if let AwaitedEvaluation::Pending(jobs) = stepped {
-            return Ok(Some(jobs));
+            return Ok(Stepped::Awaiting(jobs));
         }
         if *steps_left == 0 {
-            return Ok(None);
+            return Ok(Stepped::AtShownTime);
         }
         *steps_left -= 1;
         *clock = clock.next(frame_delta);
     }
+    Ok(Stepped::Partway)
 }
 
 /// What a thumbnail's root is given for each role, at `clock`: silence for the audio.
 fn roles(clock: Clock) -> impl Fn(runtime::EntryParameter<'_>) -> Result<Vec<runtime::Data>> {
     role_values(
-        thumbnail_size(),
+        rendered_size(),
         PNG_STORAGE,
         runtime::wall_clock_date(),
         clock,
@@ -403,7 +552,9 @@ fn roles(clock: Clock) -> impl Fn(runtime::EntryParameter<'_>) -> Result<Vec<run
 }
 
 /// Sleeps `after`, then ends: its end runs a frame (`Wake::TaskEnded`), the one rendering the
-/// thumbnail of a scene whose edits settled.
+/// thumbnail of a scene whose edits settled, or arming another for an edit since. Not shared with
+/// the controllers' `WakeWhenLearnDecides`: its policies differ (a performance holds it, a user may
+/// cancel it).
 #[derive(Debug)]
 struct WakeAfter {
     after: Duration,

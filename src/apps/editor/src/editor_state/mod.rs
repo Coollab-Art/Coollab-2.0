@@ -42,7 +42,7 @@ mod widget_renders;
 pub use driven_simulation::PlotView;
 pub(crate) use driven_simulation::{first_image, role_values};
 pub use painting::PaintTarget;
-pub use thumbnails::{ThumbnailImage, Thumbnails};
+pub use thumbnails::{THUMBNAIL_SIZE, ThumbnailImage, Thumbnails};
 pub use widget_renders::{WidgetImage, WidgetRenders, WidgetRequest, WidgetSubject};
 
 use compiler::BakeDecisions;
