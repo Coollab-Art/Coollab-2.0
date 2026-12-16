@@ -141,5 +141,4 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 - The defaults and tables of a Switcher's placements do not converge across sessions the way a graph's do.
 - `PreviewSource` grows one method per piece of preview state the commands read (`switchers_shown` the latest).
-- The layer's opacity control finds its blend's input by the id `opacity`, the library's Blends' convention: a blend without it shows none.
 
