@@ -397,7 +397,7 @@ fn assert_copied_with_its_square(editor: &TestEditor, copy: NodeId, square: Node
     assert!(!selection(editor).contains(&copied));
 }
 
-/// What fails in a UiNode another owns - an Along Path picked, nothing wired into its path, a type no
+/// What fails in a placement nested in an input - an Along Path picked, nothing wired into its path, a type no
 /// function stands in for - is shown on its owner, the UiNode the canvas shows it inside.
 #[test]
 fn what_fails_in_a_pick_is_shown_on_its_owner() {
@@ -590,8 +590,7 @@ fn a_pick_is_edited_in_its_owner_s_inspector_and_expanded_into_a_node() {
     click_label(&mut editor, "Expand into a node");
     let expanded = wired_into(&editor, outline, "shape");
     assert!(editor.document().placement(square).is_none());
-    let node = editor.document().node(expanded).unwrap();
-    assert!(node.payload.node.owner().is_none());
+    assert!(editor.document().node(expanded).is_some());
     assert_eq!(slot_value(&editor, expanded, "size"), Some(QUARTER));
     let shape = SlotId::new("shape").unwrap();
     assert!(editor.document().owned_at(outline, &shape).is_none());
@@ -668,16 +667,7 @@ fn a_node_wired_into_a_function_input_collapses_into_it() {
     undo(&mut editor);
     editor.settle();
     assert!(is_wired_from(&editor, square, outline, "shape"));
-    assert!(
-        editor
-            .document()
-            .node(square)
-            .unwrap()
-            .payload
-            .node
-            .owner()
-            .is_none()
-    );
+    assert!(editor.document().node(square).is_some());
     let other = place(
         &mut editor,
         "Bricks/Outline.clbbrick",

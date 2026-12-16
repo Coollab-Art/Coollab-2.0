@@ -62,7 +62,12 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 ///   owner's map as read (`store::nest_flat_owned`). Also the Switcher scene, of the scene kind
 ///   `switcher` - its columns, its layers and its clips - which an older build refuses to open,
 ///   naming the scene.
-pub const DOCUMENT_FORMAT: u32 = 14;
+/// - 15: a particle scene's renderer, while it places none, under `renderer` in its scene's map,
+///   and the steps of a wire's bridge under `bridge` in the wire's map, no UiNode of the canvas:
+///   a format 14 build, reading past both, would place its own beside them and leave what the user
+///   set on them unread. An older project's, UiNodes of the canvas owned by the scene or the wire,
+///   are held off the canvas as read (`store::nest_flat_held`).
+pub const DOCUMENT_FORMAT: u32 = 15;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

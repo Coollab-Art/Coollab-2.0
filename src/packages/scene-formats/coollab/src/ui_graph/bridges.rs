@@ -1,14 +1,13 @@
 //! The wires a bridge routes (`slots::Plug::Bridged`): the user's wire stays one wire, from its
-//! source into its target, and the UiNodes placing its bridge's scenes are hidden, owned by the
-//! wire ([`Owner::Wire`]). Compiling routes it through them ([`routed_through_bridges`]).
+//! source into its target, and the placements of its bridge's scenes are nested in it
+//! ([`super::UiConnection::bridge`]). Compiling routes it through them, in order
+//! (`SceneLowering::canvas_feeds_into`).
 
-use super::{Owner, UiConnection, UiGraph, UiNodeIndex, interface_of};
+use super::{UiConnection, UiGraph, interface_of};
 use crate::ui_graph::NodeId;
-use scene_format::{SceneId, Scenes};
-use slots::{ArchetypePart, Bridge, Interface, PlugEnd, PlugInto, SlotId, SlotPath};
-use std::borrow::Cow;
-use std::collections::BTreeMap;
-use utils::{Result, ResultExt, internal_error};
+use scene_format::{SceneId, ScenePlacementId, Scenes};
+use slots::{ArchetypePart, Bridge, Interface, PlugEnd, PlugInto, SlotId};
+use utils::{Result, internal_error};
 
 /// A wire plugging through a bridge, by its target: the input `input` of the UiNode `node`.
 #[derive(Clone, PartialEq, Debug)]
@@ -18,11 +17,11 @@ pub struct BridgedWire {
     pub bridge: Bridge,
 }
 
-/// The id of the UiNode placing `scene`, the `hop`-th scene of the bridge of the wire into the
-/// input `input` of `node`: derived, so two peers placing it make one UiNode. A wire keeps it
-/// whatever its source: it is keyed by its target, one wire per input.
-pub fn bridge_step_id(node: NodeId, input: &SlotId, hop: u8, scene: SceneId) -> NodeId {
-    node.derived(&format!("{input}/bridge {hop}/{scene}"))
+/// The id of the placement of `scene`, the `hop`-th scene of the bridge of the wire into the
+/// input `input` of `node`: derived, so two peers placing it make one. A wire keeps it whatever
+/// its source: it is keyed by its target, one wire per input.
+pub fn bridge_step_id(node: NodeId, input: &SlotId, hop: u8, scene: SceneId) -> ScenePlacementId {
+    (node.derived(&format!("{input}/bridge {hop}/{scene}"))).of_its_placement()
 }
 
 /// The input and the output of a scene a bridge routes a wire through: those playing
@@ -37,70 +36,6 @@ pub fn bridge_step_pins(interface: &Interface) -> Result<(SlotId, SlotId)> {
             "a scene a wire is routed through plays no modifier.input or no modifier.output"
         )),
     }
-}
-
-/// `ui_graph` with each wire whose UiNodes its bridge places ([`Owner::Wire`]) routed through
-/// them, in order: from its source into the first's input, from each one's output into the next's,
-/// from the last's into its target, with the conversion chosen on it. `ui_graph` itself, borrowed,
-/// when no wire has any.
-pub(crate) fn routed_through_bridges<'a>(
-    ui_graph: &'a UiGraph,
-    scenes: &Scenes,
-) -> Result<Cow<'a, UiGraph>> {
-    let mut hops: BTreeMap<(NodeId, &SlotId), BTreeMap<u8, UiNodeIndex>> = BTreeMap::new();
-    for (at, node) in ui_graph.nodes.iter().enumerate() {
-        if let Some(Owner::Wire {
-            node: to,
-            input,
-            hop,
-        }) = &node.owner
-        {
-            let hops_of_wire = hops.entry((*to, input)).or_default();
-            if hops_of_wire.insert(*hop, UiNodeIndex(at)).is_some() {
-                return Err(internal_error!(
-                    "two UiNodes are the scene {hop} of the bridge into '{input}' of {to}"
-                ));
-            }
-        }
-    }
-    if hops.is_empty() {
-        return Ok(Cow::Borrowed(ui_graph));
-    }
-    let mut routed = ui_graph.clone();
-    let mut connections = Vec::with_capacity(routed.connections.len());
-    for wire in std::mem::take(&mut routed.connections) {
-        let target = (ui_graph.nodes.get(wire.to.0)).map(|node| (node.id(), &wire.to_input.slot));
-        let hops_of_wire = (wire.to_input.member.is_root())
-            .then_some(target)
-            .flatten()
-            .and_then(|target| hops.get(&target));
-        let Some(hops_of_wire) = hops_of_wire else {
-            connections.push(wire);
-            continue;
-        };
-        let (mut from_node, mut from_output) = (wire.from, wire.from_output.clone());
-        for &step_node in hops_of_wire.values() {
-            let node = &ui_graph.nodes[step_node.0];
-            let interface = interface_of(&node.kind, scenes)?;
-            let (input, output) = bridge_step_pins(&interface)
-                .with_context(|| format!("routing a wire through '{}'", node.label()))?;
-            connections.push(UiConnection {
-                from: from_node,
-                from_output,
-                to: step_node,
-                to_input: SlotPath::of_slot(input),
-                conversion: None,
-            });
-            (from_node, from_output) = (step_node, SlotPath::of_slot(output));
-        }
-        connections.push(UiConnection {
-            from: from_node,
-            from_output,
-            ..wire
-        });
-    }
-    routed.connections = connections;
-    Ok(Cow::Owned(routed))
 }
 
 /// The wires of `ui_graph` plugging through a bridge, its target's placement bound with the wire,

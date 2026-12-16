@@ -4,9 +4,8 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{NodeId, PortableNode, input_id};
+use crate::document::{HeldAt, NodeId, PlacementAt, PortableNode, input_id};
 use coollab_formats::places_a_function;
-use coollab_formats::ui_graph;
 use egui::Vec2;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -51,13 +50,17 @@ impl Command for ExpandIntoNode {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if let Some(node) = ctx.document.node(self.node) {
-            if let Some(ui_graph::Owner::Wire { node, input, .. }) = node.payload.node.owner() {
-                return Availability::unavailable(format!(
-                    "node {} is one a wire goes through: expand the wire into '{input}' of node {node} with `graph.expand_bridge`",
-                    self.node
-                ));
-            }
+        if let Some(PlacementAt::Held {
+            at: HeldAt::BridgeStep { wire, .. },
+            ..
+        }) = ctx.document.placement(self.node).map(|view| view.at)
+        {
+            return Availability::unavailable(format!(
+                "node {} is one a wire goes through: expand the wire into node {} with `graph.expand_bridge`",
+                self.node, wire.node
+            ));
+        }
+        if ctx.document.node(self.node).is_some() {
             return Availability::unavailable(format!(
                 "node {} is already a node of its own",
                 self.node
@@ -70,7 +73,7 @@ impl Command for ExpandIntoNode {
             .holder
             .node()
             .and_then(|holder| ctx.document.node(holder)))
-        .is_none_or(|holder| holder.payload.node.owner().is_some());
+        .is_none();
         if shown_inside_another {
             return Availability::unavailable(
                 "the node it feeds is shown inside another: expand that one first",

@@ -3,10 +3,10 @@ use super::interface::{
 };
 use super::system_ui_nodes::{Member, MemberKind, Pack, ParticleSystemUiNodes, at_member, at_pack};
 use super::{IMAGE_OUTPUT, MIN_RATE_INPUT, PARTICLES_OUTPUT, ParticleSceneParts};
-use crate::AuthoredSceneKind;
 use crate::ui_graph::place::{SceneLowering, verify_functions_wired};
-use crate::ui_graph::{InputsFrom, Owner, UiConnection, UiNodeIndex, at_node};
+use crate::ui_graph::{InputsFrom, UiNodeIndex};
 use crate::ui_node_kind::graph_ui_node_pin_id;
+use crate::{AuthoredSceneKind, Placement};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::image::HirAddedImages;
@@ -27,6 +27,7 @@ use scene_format::{
 use slots::prelude::Value;
 use slots::{Dimension, Interface, LiftedAlpha, SlotId, SlotPath, refused_wire_into_value_only};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 use utils::{Error, OptionExt, Result, internal_error, user_error};
 
 /// What lowering a particle scene built: the graph, each output by id, and
@@ -153,10 +154,10 @@ fn lower_particles(
 /// The renderers of `system_nodes` into `graph`, each drawing the particle Table of
 /// `system_outputs` it draws - the one of `drawn_ids` its filter numbers, or all of them - and
 /// their images added; with none, the implicit renderer's image. Also their warnings.
-fn renderers_image(
-    system_nodes: &ParticleSystemUiNodes,
+fn renderers_image<'a>(
+    system_nodes: &ParticleSystemUiNodes<'a>,
     graph: &mut HirGraph,
-    scenes: &mut LoweredScenes,
+    scenes: &mut LoweredScenes<'a>,
     system_outputs: &OutputPins,
     drawn_ids: &[SlotId],
 ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
@@ -182,18 +183,14 @@ fn renderers_image(
         images.push(image);
     }
     let image = if images.is_empty() {
-        let index = (compiled.nodes.iter())
-            .position(|node| node.owner == Some(Owner::Scene))
-            .ok_or_else(|| {
-                user_error!("nothing draws the particles")
-                    .fix("place a renderer, such as Sprites, in the particle scene")
-            })?;
+        let renderer = (compiled.renderer.as_ref()).ok_or_else(|| {
+            user_error!("nothing draws the particles")
+                .fix("place a renderer, such as Sprites, in the particle scene")
+        })?;
         let root = (scenes.get_mut(&[][..]))
             .internal_context("the particle scene compiled was not lowered")?;
-        let located = at_node(&compiled.nodes[index]);
-        let (image, warned) =
-            place_renderer(root, UiNodeIndex(index), graph, particles).map_err(&located)?;
-        warnings.extend(warned.into_iter().map(&located));
+        let (image, warned) = place_implicit_renderer(root, renderer, graph, particles)?;
+        warnings.extend(warned);
         image
     } else {
         added_images(graph, images)?
@@ -257,19 +254,8 @@ fn lower_scene<'a>(
     inputs: InputsFrom,
 ) -> Result<(SceneLowering<'a>, Vec<Error>)> {
     let read: HashSet<UiNodeIndex> = (system_nodes.ui_nodes_read(&enclosing).into_iter()).collect();
-    // A UiNode owned by a scene is placed by it, inheriting from it: a renderer's sprite the
-    // shape of the particles it draws. A rule's are lowered for its kernels to read.
-    let node = |index: UiNodeIndex| parts.ui_graph.nodes.get(index.0);
-    // A wire's own are routed through, placed by nobody.
-    // TODO(Particles) route a wire through the scenes of its bridge (`routed_through_bridges`), as
-    // a graph scene's are: its compile refuses one meanwhile.
-    let placed_by_its_owner = |wire: &&UiConnection| {
-        node(wire.from)
-            .is_some_and(|from| (from.owner.as_ref()).is_some_and(Owner::is_placed_by_its_owner))
-            && node(wire.to).is_some_and(|to| to.kind.places_a_scene())
-    };
     let wanted: Vec<UiNodeIndex> = (parts.ui_graph.connections.iter())
-        .filter(|wire| read.contains(&wire.to) && !placed_by_its_owner(wire))
+        .filter(|wire| read.contains(&wire.to))
         .map(|wire| wire.from)
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -546,22 +532,45 @@ fn place_renderer(
     let ui_node = scene.ui_node(index)?;
     let placed = (ui_node.kind.scene()).internal_context("a renderer places no scene")?;
     let interface = scene.scenes.get(placed)?.interface().ready_or_error()?;
-    let particles_id = &interface
-        .rendered_table_input()
-        .internal_context("a renderer draws no particles")?
-        .contract
-        .id;
-    let implicit = ImplicitInput {
-        id: particles_id,
+    let (placed, warnings) =
+        scene.place_scene(graph, index, Some(drawing(interface, particles)?))?;
+    Ok((image_of(interface, &placed.outputs)?, warnings))
+}
+
+/// The renderer `renderer` the scene `scene` holds, drawing with it while it places none of its
+/// own (`UiGraph::renderer`), into the graph, drawing `particles`: its image, and its scene's
+/// warnings, each naming it.
+fn place_implicit_renderer<'a>(
+    scene: &mut SceneLowering<'a>,
+    renderer: &'a Placement,
+    graph: &mut HirGraph,
+    particles: OutputPin<TypedAtConstruction>,
+) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
+    let interface = Arc::clone(renderer.scene(scene.scenes)?.interface().ready_or_error()?);
+    let implicit = drawing(&interface, particles)?;
+    let (outputs, warnings) =
+        scene.place_apart(graph, renderer, Some(implicit), BTreeMap::new())?;
+    Ok((image_of(&interface, &outputs)?, warnings))
+}
+
+/// What feeds the Table input of a renderer of `interface` drawing `particles`.
+fn drawing(
+    interface: &Interface,
+    particles: OutputPin<TypedAtConstruction>,
+) -> Result<ImplicitInput<'_>> {
+    let table =
+        (interface.rendered_table_input()).internal_context("a renderer draws no particles")?;
+    Ok(ImplicitInput {
+        id: &table.contract.id,
         producer: particles,
-    };
-    let (placed, warnings) = scene.place_scene(graph, index, Some(implicit))?;
+    })
+}
+
+/// The image a renderer of `interface` gives, of its outputs `outputs`.
+fn image_of(interface: &Interface, outputs: &OutputPins) -> Result<OutputPin<TypedAtConstruction>> {
     let (_, image) = function_of_a_position_2d_output(interface)
         .internal_context("a renderer outputs no image")?;
-    Ok((
-        (placed.outputs).output_pin_named(image.contract.id.as_str())?,
-        warnings,
-    ))
+    outputs.output_pin_named(image.contract.id.as_str())
 }
 
 /// The light of `images`, renderers' images, added into one.

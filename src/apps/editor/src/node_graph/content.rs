@@ -92,12 +92,6 @@ impl NodeContent for GraphContent<'_> {
     type Node = ProjectedNode;
     type Id = NodeId;
 
-    /// A UiNode another owns - a particle scene's renderer, a step of a bridge - is hidden; what
-    /// is nested in an input is no UiNode of the canvas, shown in the Inspector of its holder.
-    fn is_shown(&mut self, node: &ProjectedNode) -> bool {
-        node.node.owner().is_none()
-    }
-
     /// A split input's own pin is its rest, which its members' pins
     /// override. An inherited input's is dimmed: it takes what the graph
     /// holding the UiNode inherits, unless a wire overrides it. An input

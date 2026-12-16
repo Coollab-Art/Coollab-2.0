@@ -129,7 +129,7 @@ fn bridge_inspector(
         graph::ExpandBridge { to: wire.to },
     )
     .on_hover_text("Shows them on the canvas as nodes of their own, the wire going through them.");
-    for step in context.document().bridge_nodes(wire.to) {
+    for step in context.document().bridge_steps(wire.to) {
         owned_inspector(ui, context, step, widget_renders, commands, |_, _| {});
     }
 }

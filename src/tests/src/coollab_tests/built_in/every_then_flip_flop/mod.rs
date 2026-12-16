@@ -40,6 +40,7 @@ pub fn test() -> Result<Project> {
                 to: UiNodeIndex(1),
                 to_input: SlotPath::parse("event")?,
                 conversion: None,
+                bridge: Vec::new(),
             }],
         ),
         shown: UiNodeIndex(1),

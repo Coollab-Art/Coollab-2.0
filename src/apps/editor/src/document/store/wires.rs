@@ -7,6 +7,7 @@ use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, LoroDoc, LoroMap, ValueOrContainer};
 use serde::Deserialize;
 use slots::Conversion;
+use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// A wire as its map holds it: where it comes from, and the conversion the
@@ -18,6 +19,10 @@ pub(super) struct WireFields {
     node: NodeId,
     output: String,
     conversion: Conversion,
+    /// The steps of its bridge, by id (`BRIDGE`). Not written before format 15, nor for a wire
+    /// plugging without one.
+    #[serde(default)]
+    pub bridge: BTreeMap<String, serde_json::Value>,
 }
 
 /// A map of its source, and one of its conversion made with it, so two
@@ -69,7 +74,7 @@ pub(in crate::document) fn set_wire_conversion(
 }
 
 /// The map of the wire into `to`.
-fn wire_map(doc: &LoroDoc, scene: SceneId, to: InPin<NodeId>) -> Result<LoroMap> {
+pub(super) fn wire_map(doc: &LoroDoc, scene: SceneId, to: InPin<NodeId>) -> Result<LoroMap> {
     let key = wire_key(to);
     match scene_child(doc, scene, WIRES)?.get(&key) {
         Some(ValueOrContainer::Container(Container::Map(map))) => Ok(map),

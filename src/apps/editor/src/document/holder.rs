@@ -4,7 +4,7 @@
 use super::store::{HolderKind, StoredAt};
 use super::switcher::ProjectedLayer;
 use super::{
-    Derived, DerivedEntries, Document, InputValues, NestedPlacement, NodeId, PlacementAt,
+    Derived, DerivedEntries, Document, HeldAt, InputValues, NestedPlacement, NodeId, PlacementAt,
     PlacementView, ProjectedNode, SceneId,
 };
 use coollab_formats::LayerId;
@@ -99,7 +99,8 @@ impl fmt::Display for HolderId {
 pub enum Holder<'a> {
     /// A UiNode of a canvas: placing a scene, or intrinsic to its own.
     Node(&'a Node<ProjectedNode>),
-    /// A placement off any canvas: a clip, or one nested in an input.
+    /// A placement off any canvas: a clip, one nested in an input, or one a graph holds (its
+    /// renderer, a step of a bridge).
     Placement(PlacementView<'a>),
     Layer(&'a ProjectedLayer),
 }
@@ -172,14 +173,26 @@ impl Document {
             HolderId::Layer(_) => return Ok((scene, StoredAt::root(HolderKind::Layer, id))),
         };
         // The input of each placement down to it, innermost first, up to one stored on its own: a
-        // canvas UiNode, a clip, a layer, or one nested as a document of format 13 or older
-        // stored it, a UiNode beside its holder.
+        // canvas UiNode, a clip, a layer, one its graph holds off its canvas, or one nested or held
+        // as a document of format 14 or older stored it, a UiNode beside its holder.
         let mut inputs = Vec::new();
         let mut at = node;
         let root = loop {
             let Some(nested) = self.nested_at(at) else {
                 break match self.placement(at).map(|view| view.at) {
                     Some(PlacementAt::InCell { .. }) => StoredAt::root(HolderKind::Clip, at.into()),
+                    Some(PlacementAt::Held { at: held_at, .. }) => {
+                        let older = (self.graph_source_of(at).and_then(|graph| graph.held(at)))
+                            .is_some_and(|held| held.of_an_older_format);
+                        let kind = match (older, held_at) {
+                            (true, _) => HolderKind::Node,
+                            (false, HeldAt::Renderer) => HolderKind::Renderer,
+                            (false, HeldAt::BridgeStep { wire, .. }) => {
+                                HolderKind::BridgeStep { wire }
+                            }
+                        };
+                        StoredAt::root(kind, at.into())
+                    }
                     Some(PlacementAt::OnCanvas { .. }) | None => {
                         StoredAt::root(HolderKind::Node, at.into())
                     }

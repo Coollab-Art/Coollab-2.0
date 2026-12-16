@@ -17,7 +17,8 @@ use std::sync::Arc;
 use utils::{OptionExt, Result};
 
 /// Turn the nodes a wire goes through - the scenes it is drawn or graphed through, shown in the
-/// wire's Inspector - into nodes of their own on the canvas, the wire split through them.
+/// wire's Inspector - into nodes of their own on the canvas, the wire split through them, its
+/// conversion kept on the last.
 #[derive(Deserialize, JsonSchema, Clone, Hash)]
 #[serde(deny_unknown_fields)]
 pub struct ExpandBridge {
@@ -38,7 +39,7 @@ impl Command for ExpandBridge {
         let target_pos = (ctx.document.node(self.to.node))
             .with_internal_context(|| format!("node {} is gone", self.to.node))?
             .pos;
-        let steps = (ctx.document.bridge_nodes(self.to).into_iter())
+        let steps = (ctx.document.bridge_steps(self.to).into_iter())
             .map(|node| {
                 let interface = (ctx.document.entry_interface(node))
                     .with_internal_context(|| {
@@ -46,10 +47,8 @@ impl Command for ExpandBridge {
                     })?
                     .clone();
                 let (input, output) = bridge_step_pins(&interface)?;
-                let dimension = (ctx.document.node(node))
+                let dimension = (ctx.document.derived(node))
                     .with_internal_context(|| format!("node {node} is gone"))?
-                    .payload
-                    .derived()
                     .dimension();
                 Ok(ExpandedStep {
                     node,
@@ -60,7 +59,8 @@ impl Command for ExpandBridge {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        ctx.apply(Edit::RemoveWire(wire))?;
+        // Each moved out of the wire's bridge before the wire goes, its bridge with it.
+        let mut wires = Vec::new();
         let mut from = wire.from;
         let count = steps.len();
         for (hop, step) in steps.into_iter().enumerate() {
@@ -79,20 +79,24 @@ impl Command for ExpandBridge {
                 node.pos = target_pos + offset;
                 write_values_set_by_owner_onto_slots(node, Some(&interface), dimension);
             })?;
-            ctx.apply(Edit::AddWire {
-                wire: Wire {
-                    from,
-                    to: InPin {
-                        node: id,
-                        input: input_id(input.as_str()),
-                    },
+            wires.push(Wire {
+                from,
+                to: InPin {
+                    node: id,
+                    input: input_id(input.as_str()),
                 },
-                conversion: None,
-            })?;
+            });
             from = OutPin {
                 node: id,
                 output: output_id(output.as_str()),
             };
+        }
+        ctx.apply(Edit::RemoveWire(wire))?;
+        for wire in wires {
+            ctx.apply(Edit::AddWire {
+                wire,
+                conversion: None,
+            })?;
         }
         ctx.apply(Edit::AddWire {
             wire: Wire { from, to: self.to },
@@ -106,7 +110,7 @@ impl Command for ExpandBridge {
         {
             return unavailable;
         }
-        let steps = ctx.document.bridge_nodes(self.to);
+        let steps = ctx.document.bridge_steps(self.to);
         if steps.is_empty() {
             return Availability::unavailable("the wire into that input goes through no node");
         }

@@ -384,9 +384,15 @@ impl Document {
     /// scene.
     pub fn placements_in(&self, scene: SceneId) -> impl Iterator<Item = (NodeId, &Placement)> {
         let entry = self.scenes.get(&scene);
-        let of_graph = (entry.and_then(|entry| entry.graph_source()).into_iter())
-            .flat_map(|source| source.nodes())
-            .flat_map(|(_, node)| projection::placements_of(&node.payload.node));
+        let of_graph =
+            (entry.and_then(|entry| entry.graph_source()).into_iter()).flat_map(|source| {
+                let canvas = (source.nodes())
+                    .flat_map(|(_, node)| projection::placements_of(&node.payload.node));
+                let held = (source.held.values())
+                    .flat_map(|held| held.placement.placements())
+                    .map(|placement| (NodeId::placing(placement.id), placement));
+                canvas.chain(held)
+            });
         let of_switcher = (entry.and_then(|entry| entry.switcher_source()).into_iter())
             .flat_map(SwitcherSource::placements);
         of_graph.chain(of_switcher)
@@ -972,6 +978,15 @@ impl Document {
                 placement: node.payload.node.kind().placement()?,
                 at: PlacementAt::OnCanvas {
                     scene: self.scene_of(id)?,
+                },
+            });
+        }
+        if let Some(held) = source.held(id) {
+            return Some(PlacementView {
+                placement: &held.placement,
+                at: PlacementAt::Held {
+                    scene: self.scene_of(id)?,
+                    at: held.at,
                 },
             });
         }

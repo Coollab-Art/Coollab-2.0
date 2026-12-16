@@ -274,12 +274,9 @@ fn rendered_ui_node(editor: &TestEditor) -> Option<NodeId> {
     editor.node_graph().rendered_ui_node(editor.document())
 }
 
-/// The UiNodes the canvas shows of the shown scene: not those a bridge owns.
+/// The UiNodes the canvas shows of the shown scene.
 fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
-    (editor.shown_graph().nodes())
-        .filter(|(_, node)| node.payload.node.owner().is_none())
-        .map(|(id, _)| id)
-        .collect()
+    (editor.shown_graph().nodes()).map(|(id, _)| id).collect()
 }
 
 /// Every UiNode of the shown scene and every placement nested in their inputs: what an undo must
@@ -297,24 +294,16 @@ fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
     editor.node_graph().canvas.selection().nodes.clone()
 }
 
-/// The wires the canvas shows of every scene: not those of a UiNode a bridge owns.
+/// The wires the canvas shows of every scene.
 fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
     editor
         .document()
         .authored_scenes()
-        .flat_map(|(_, _, scene)| {
-            let graph = scene.graph();
-            let is_shown = move |node: NodeId| {
-                (graph.node(node)).is_some_and(|ui_node| ui_node.payload.node.owner().is_none())
-            };
-            (graph.wires().iter().copied())
-                .filter(move |wire| is_shown(wire.from.node) && is_shown(wire.to.node))
-        })
+        .flat_map(|(_, _, scene)| scene.graph().wires().iter().copied())
         .collect()
 }
 
-/// Every wire of every scene, those of a UiNode another owns included: what an undo must restore
-/// whole.
+/// Every wire of every scene: what an undo must restore whole.
 fn all_wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
     (editor.document().authored_scenes())
         .flat_map(|(_, _, scene)| scene.graph().wires().to_vec())

@@ -9,7 +9,7 @@ use super::{
     GridCell, HolderId, MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
     StoredKind, TableAt, store,
 };
-use crate::document::Owner;
+use crate::document::HeldAt;
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
@@ -196,8 +196,17 @@ pub enum Edit {
         kind: StoredKind,
         values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     },
-    /// With those it owns, and every wire touching it, those the graph hides included - into an
-    /// input the UiNode lost. A Switcher's clip, or a placement nested in a clip or a layer, goes
+    /// A placement the graph `scene` holds off its canvas, `at`: the renderer of its particle
+    /// scene, or a step of a wire's bridge, which goes with the wire. Its scene's defaults copied
+    /// as `AddNode` copies them. Recompiles.
+    AddHeld {
+        id: NodeId,
+        scene: SceneId,
+        at: HeldAt,
+        kind: StoredKind,
+    },
+    /// With what is nested in it, and every wire touching it, those the graph hides included -
+    /// into an input the UiNode lost. A Switcher's clip, or a placement nested in a clip or a layer, goes
     /// with what is nested in it, and the mappings onto them.
     RemoveNode(NodeId),
     /// The wire's input must be free. `conversion` is stored on it: the one of the wire it copies,
@@ -252,12 +261,11 @@ pub enum Edit {
         id: NodeId,
         enabled: bool,
     },
-    /// The input of another UiNode it feeds as the function placed there, and the values that
-    /// function's default sets on its inputs (`ui_graph::UiNode::nested`): set when it is placed
-    /// for its owner, `None` once it is a UiNode of its own. Recompiles.
-    SetOwner {
+    /// The values the default of the input a placement feeds sets on its inputs
+    /// (`scene_format::ScenePlacement::values_set_by_owner`), which a UiNode pasted keeps.
+    /// Recompiles.
+    SetValuesSetByOwner {
         id: NodeId,
-        owner: Option<Owner>,
         values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     },
     /// Which particles a rule's stages run on, or a renderer draws.
@@ -727,6 +735,25 @@ impl Edit {
                     Ok(owner.nested_in(&input))
                 })?;
             }
+            Edit::AddHeld {
+                id,
+                scene,
+                at,
+                kind,
+            } => {
+                let graph = verify_graph(scene, "holding a node in")?;
+                if let HeldAt::BridgeStep { wire, .. } = at
+                    && !graph.stored_wires.iter().any(|stored| stored.to == wire)
+                {
+                    return Err(internal_error!(
+                        "adding a step to the bridge of the wire into node {}, which holds none",
+                        wire.node
+                    ));
+                }
+                add_placing(document, (scene, id), &kind, || {
+                    store::insert_held(loro, scene, id, at, &kind)
+                })?;
+            }
             Edit::RemoveNode(id) if document.switcher_source_of(id).is_some() => {
                 let (scene, at) = document.stored_at(id)?;
                 document.remove_mappings_onto(&document.nested_in(id))?;
@@ -860,20 +887,12 @@ impl Edit {
                 let (scene, at) = document.stored_at(id)?;
                 store::set_bake(loro, scene, &at, bake)?;
             }
-            Edit::SetOwner {
+            Edit::SetValuesSetByOwner {
                 id,
-                owner,
                 values_set_by_owner,
             } => {
                 let (scene, at) = document.stored_at(id)?;
-                if let Some(owner) = owner.as_ref().and_then(Owner::node)
-                    && document.makes_a_cycle_of_owners(id, owner)
-                {
-                    return Err(internal_error!(
-                        "node {owner} would own node {id}, which owns it in turn"
-                    ));
-                }
-                store::set_owner(loro, scene, &at, owner.as_ref(), &values_set_by_owner)?;
+                store::set_values_set_by_owner(loro, scene, &at, &values_set_by_owner)?;
             }
             Edit::SetSplit { id, pin, split } => {
                 let (scene, at) = document.stored_at(id)?;
@@ -1651,6 +1670,60 @@ mod tests {
                 Some(&floor),
                 "the choice holds"
             );
+        }
+    }
+
+    /// One person setting a value on a step of a wire's bridge while another chooses the wire's
+    /// conversion: both keep theirs, the step held in the wire's map.
+    #[test]
+    fn two_peers_editing_a_wire_s_bridge_and_its_conversion_both_keep_theirs() {
+        let mut minter = AuthoredIdMinter::new().unwrap();
+        let mut first = Document::new();
+        let a = place(&mut first, &mut minter, "generator.fs");
+        let post = place(&mut first, &mut minter, "post.fs");
+        add_wire(&mut first, wire(a, post, "input_image"));
+        let to = input(post, "input_image");
+        let step: NodeId = minter.mint();
+        let scene = first.scene_of(post).unwrap();
+        Edit::AddHeld {
+            id: step,
+            scene,
+            at: HeldAt::BridgeStep { wire: to, hop: 0 },
+            kind: scene_kind(&mut first, "post.fs"),
+        }
+        .apply(&mut first)
+        .unwrap();
+        let mut second = Document::new();
+        second.import(&[first.export()]).unwrap();
+
+        let value = Value::Number(NumberValue(2.0));
+        let set_on = input_id("amount");
+        Edit::SetSlotValue {
+            id: step.into(),
+            input: set_on,
+            value: Some(value.clone()),
+        }
+        .apply(&mut first)
+        .unwrap();
+        let floor = Conversion {
+            read_in: Some(slots::ReadIn::Rounded(slots::Rounding::Floor)),
+            ..Conversion::default()
+        };
+        Edit::SetWireConversion {
+            to,
+            conversion: Some(floor.clone()),
+        }
+        .apply(&mut second)
+        .unwrap();
+        let (from_first, from_second) = (first.export(), second.export());
+        first.import(&[from_second]).unwrap();
+        second.import(&[from_first]).unwrap();
+
+        for document in [&first, &second] {
+            assert_eq!(document.bridge_steps(to), [step]);
+            let values = document.input_values(step).unwrap();
+            assert_eq!(values.slot_value(set_on), Some(&value));
+            assert_eq!(document.wire_conversion(to), Some(&floor));
         }
     }
 

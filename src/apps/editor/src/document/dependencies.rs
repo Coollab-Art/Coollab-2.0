@@ -27,7 +27,7 @@ use utils::{Result, session_hash_with};
 )]
 #[serde(deny_unknown_fields)]
 pub struct Dependencies {
-    /// The copy of each library entry its nested placements and owned UiNodes place, by that
+    /// The copy of each library entry its nested and held placements place, by that
     /// entry: `"coollab::Disk"`.
     /// Those the default functions its inputs - or its image Inputs - name
     /// (`slots::InputSlot::default_function`), and the scenes its wires' bridges route them
@@ -195,11 +195,11 @@ impl Document {
         used
     }
 
-    /// The UiNodes `node` owns and the placements nested in it, and in them in turn, at any
-    /// depth, outermost first: what runs inside it.
+    /// The placements nested in `node`, the steps of the bridges of the wires into it, and the
+    /// placements nested in them, at any depth, outermost first: what runs inside it.
     pub fn held_by(&self, node: NodeId) -> Vec<NodeId> {
         let mut held = Vec::new();
-        for holder in std::iter::once(node).chain(self.owned_descendants(node)) {
+        for holder in std::iter::once(node).chain(self.bridge_steps_into(node)) {
             if holder != node {
                 held.push(holder);
             }
@@ -277,10 +277,9 @@ impl Document {
     }
 
     /// The UiNodes running one of `entries` ([`Self::entries_used_by`]): those an update of them
-    /// changes. A UiNode another owns counts as its outermost owner, which runs it.
+    /// changes. What a UiNode holds counts as it, which runs it.
     pub fn nodes_using_any(&self, entries: &[SceneId]) -> Vec<NodeId> {
         (self.nodes())
-            .filter(|(_, node)| node.payload.node.owner().is_none())
             .map(|(id, _)| id)
             .filter(|id| {
                 let used = self.entries_used_by(*id);

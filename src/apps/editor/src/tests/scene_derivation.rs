@@ -98,11 +98,11 @@ fn the_defaults_placed_when_an_isf_lands_follow_the_undo_and_redo_of_their_owner
     reload_library_file(&mut editor, FLOAT_THEN_IMAGE, WITH_A_SECOND_IMAGE);
     editor.settle();
     let placed = nodes(&editor);
-    let owned_by_node = |editor: &TestEditor| {
+    let nested_in_node = |editor: &TestEditor| {
         let nested = editor.document().nested_in_inputs_of(node);
         nested.map_or(0, |nested| nested.len())
     };
-    assert_eq!(owned_by_node(&editor), 2, "each image places its default");
+    assert_eq!(nested_in_node(&editor), 2, "each image places its default");
 
     undo(&mut editor);
     editor.settle();

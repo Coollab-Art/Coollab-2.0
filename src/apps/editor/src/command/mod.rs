@@ -845,7 +845,7 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
     let executed = ctx
         .execute_in_current_history_entry(command)
         .and_then(|outcome| {
-            // First, so the owned UiNodes it places in particle scenes are settled with it.
+            // First, so the renderers it holds in particle scenes are settled with it.
             ctx.converge_owned_nodes_and_tables()?;
             ctx.settle_particle_changes()?;
             Ok(outcome)

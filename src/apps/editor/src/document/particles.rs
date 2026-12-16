@@ -85,6 +85,9 @@ impl Document {
                 changes.scenes.insert(*scene);
             }
             Edit::AddOwned { owner, .. } => changes.scenes.extend(self.scene_of(*owner)),
+            Edit::AddHeld { scene, .. } => {
+                changes.scenes.insert(*scene);
+            }
             // A filter changed may reach other births: its UiNode wins.
             Edit::SetEnabled { id, enabled: true } | Edit::SetFilter { id, .. } => {
                 changes.winners.insert(*id);
@@ -168,7 +171,7 @@ impl Document {
             | Edit::SetMetadata { .. }
             | Edit::SetDependencies { .. }
             | Edit::SetParticleShape { .. }
-            | Edit::SetOwner { .. }
+            | Edit::SetValuesSetByOwner { .. }
             | Edit::MoveNode { .. } => {}
         }
     }

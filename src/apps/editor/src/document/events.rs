@@ -3,8 +3,8 @@
 //! those. See `242-Projection from Change Events.md`.
 
 use super::store::{
-    ASSETS, AUDIO, CLIPS, CONTROL_READINGS, CONTROLLER_MAPPINGS, GRID_COLUMNS, HolderKind, LAYERS,
-    MISSING, NODES, PLAYBACK, SCENES, SESSIONS, WIRES, wire_key_input,
+    ASSETS, AUDIO, BRIDGE, CLIPS, CONTROL_READINGS, CONTROLLER_MAPPINGS, GRID_COLUMNS, HolderKind,
+    LAYERS, MISSING, NODES, PLAYBACK, RENDERER, SCENES, SESSIONS, WIRES, wire_key_input,
 };
 use super::{HolderId, NodeId, SceneId};
 use egui_noodle::InPin;
@@ -28,6 +28,9 @@ pub(super) struct Touched {
     /// By scene, the wires added, removed or changed, by the input they go
     /// into.
     pub wires: BTreeMap<SceneId, BTreeSet<InPin<NodeId>>>,
+    /// The graphs whose placements held off their canvas changed: a renderer, or a step of a
+    /// wire's bridge. A wire's own change may add or remove its bridge too.
+    pub held: BTreeSet<SceneId>,
     /// By Switcher, what of its grid changed.
     pub switchers: BTreeMap<SceneId, TouchedSwitcher>,
     /// The authored tables whose rows - their cells, their order - changed.
@@ -59,6 +62,7 @@ impl Touched {
             scenes,
             nodes: _,
             wires,
+            held,
             switchers,
             table_rows,
             metadata,
@@ -73,6 +77,7 @@ impl Touched {
         } = self;
         scenes.is_empty()
             && wires.is_empty()
+            && held.is_empty()
             && switchers.is_empty()
             && table_rows.is_empty()
             && metadata.is_empty()
@@ -154,6 +159,9 @@ impl Touched {
             [SCENES, scene, NODES, node, ..] => {
                 let node = parse(node)?;
                 self.nodes.entry(parse(scene)?).or_default().insert(node);
+            }
+            [SCENES, scene, RENDERER, ..] | [SCENES, scene, WIRES, _, BRIDGE, ..] => {
+                self.held.insert(parse(scene)?);
             }
             [SCENES, scene, WIRES] => {
                 let inputs = updated()?

@@ -10,7 +10,9 @@
 //! values and one of its split pins, keyed by `PinAddress::key`. What it is
 //! (`StoredKind`) is a map of its variant's name, under `kind`, and of each
 //! of the variant's fields, which an edit writes only when they change, so
-//! two peers editing two fields of one UiNode both keep theirs. An Audio
+//! two peers editing two fields of one UiNode both keep theirs. What a graph holds off its
+//! canvas is held as a UiNode is, by what holds it: a particle scene's renderer in a map of the
+//! scene's, a step of a wire's bridge in a map of the wire's. An Audio
 //! Levels UiNode's bands are held as a table's rows are, below. A format
 //! scene holds its source, with its files located at assets, as one value,
 //! which an update replaces whole. An authored table holds a map of its
@@ -52,10 +54,10 @@ pub(super) use controller_mappings::{
     set_controller_mapping,
 };
 pub(super) use nodes::{
-    HolderKind, StoredAt, StoredNode, StoredOwned, fed_owner, insert_node, insert_owned,
-    kind_with_field, node_read, parse_node, remove_node, set_bake, set_enabled, set_filter,
-    set_kind, set_owner, set_pos, set_resolution_scale, set_slot_value, set_split,
-    switcher_holder_read,
+    HolderKind, StoredAt, StoredNode, StoredOwned, insert_held, insert_node, insert_owned,
+    kind_with_field, node_read, owner_of, parse_node, remove_node, set_bake, set_enabled,
+    set_filter, set_kind, set_pos, set_resolution_scale, set_slot_value, set_split,
+    set_values_set_by_owner, switcher_holder_read,
 };
 pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
 pub(super) use switcher::{
@@ -74,8 +76,8 @@ pub(super) use wires::{
 };
 
 use super::{
-    AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, HolderId, NodeId,
-    Origin, Person, PinAddress, PortableScene, SceneId,
+    AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, HeldAt, HolderId,
+    NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
 };
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
@@ -131,10 +133,18 @@ const ENABLED: &str = "enabled";
 const FILTER: &str = "filter";
 const RESOLUTION_SCALE: &str = "resolution_scale";
 const BAKE_SETTING: &str = "bake_setting";
-/// What placed a UiNode the graph owns (`Owner`); in a document of format 13 or older, the
-/// input of another UiNode it feeds as its function too.
+/// What holds a placement a document of format 14 or older stores beside it, a UiNode of its own
+/// (`Owner`): never written since.
 const OWNER: &str = "owner";
-/// The values its owner's default sets on the inputs of an owned UiNode or a nested placement.
+/// A particle scene's renderer while it places none of its own, in a map of its scene's keyed by
+/// its id, holding a UiNode's keys but its position, plus [`OWNED`].
+pub(in crate::document) const RENDERER: &str = "renderer";
+/// The steps of a wire's bridge, in a map of its wire's keyed by their ids, each holding a
+/// UiNode's keys but its position, plus [`OWNED`] and [`HOP`]: gone with the wire.
+pub(in crate::document) const BRIDGE: &str = "bridge";
+/// Which step of its wire's bridge a placement is, from the wire's source.
+const HOP: &str = "hop";
+/// The values its holder's default sets on the inputs of a nested placement.
 const VALUES_SET_BY_OWNER: &str = "values_set_by_owner";
 /// The placements nested in the inputs of a UiNode or of a placement nested in turn, as the
 /// functions of those inputs, by input: each a map of a UiNode's keys, but its position and
@@ -192,6 +202,19 @@ pub(super) struct StoredGraph {
     pub wires: BTreeSet<Wire<NodeId>>,
     /// The conversion chosen on each wire that has one, by its input.
     pub conversions: BTreeMap<InPin<NodeId>, Conversion>,
+    /// What it holds off its canvas, by id.
+    pub held: BTreeMap<NodeId, StoredHeld>,
+}
+
+/// A placement a graph holds off its canvas, as the document stores it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct StoredHeld {
+    pub at: HeldAt,
+    /// Its map, a UiNode's.
+    pub raw: serde_json::Value,
+    /// Whether the document stores it as a document of format 14 or older did: a UiNode of its
+    /// own, on the canvas, with its owner ([`nodes::nest_flat_held`]).
+    pub of_an_older_format: bool,
 }
 
 /// A scene's fields, as the Loro map holds them: what its creation writes,
@@ -222,6 +245,9 @@ enum SourceFields {
         resolution_scale: ResolutionScale,
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
+        /// Not written before format 15, nor while the scene draws with none.
+        #[serde(default)]
+        renderer: BTreeMap<String, serde_json::Value>,
     },
     Particles {
         order: f64,
@@ -230,6 +256,9 @@ enum SourceFields {
         resolution_scale: ResolutionScale,
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
+        /// Not written before format 15, nor while the scene draws with none.
+        #[serde(default)]
+        renderer: BTreeMap<String, serde_json::Value>,
         dimension: Dimension,
         shape: ParticleShape,
     },
@@ -502,15 +531,23 @@ pub(super) fn field_at(doc: &LoroDoc, path: &[Index]) -> Result<Field> {
         }
         _ => {}
     }
-    let [SCENES, _, map, root, ..] = keys.as_slice() else {
-        return Ok(Field::Other(path_text));
-    };
-    let Some(kind) = HolderKind::of_key(map) else {
-        return Ok(Field::Other(path_text));
-    };
-    // One nested in its holder ([`OWNED`]) is named by the id its map holds, not by its path:
     // `path[..end]` is the map of `holder`.
-    let (mut end, mut holder) = (4, kind.holder(root)?);
+    let (mut end, kind, mut holder) = match keys.as_slice() {
+        [SCENES, _, WIRES, wire, BRIDGE, step, ..] => {
+            let wire = wire_key_input(wire)?;
+            (
+                6,
+                HolderKind::BridgeStep { wire },
+                HolderId::Node(step.parse()?),
+            )
+        }
+        [SCENES, _, map, root, ..] => match HolderKind::of_key(map) {
+            Some(kind) => (4, kind, kind.holder(root)?),
+            None => return Ok(Field::Other(path_text)),
+        },
+        _ => return Ok(Field::Other(path_text)),
+    };
+    // One nested in its holder ([`OWNED`]) is named by the id its map holds, not by its path.
     while keys.get(end) == Some(&OWNED) && end + 1 < keys.len() {
         let id_path = [&path[..end + 2], &[Index::Key(OWNED_ID.into())]].concat();
         let Some(ValueOrContainer::Value(LoroValue::String(id))) = doc.get_by_path(&id_path) else {
@@ -590,16 +627,24 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 resolution_scale,
                 nodes,
                 wires,
-            } => EntrySource::Graph(stored_graph(order, resolution_scale, nodes, wires)?),
+                renderer,
+            } => EntrySource::Graph(stored_graph(
+                order,
+                resolution_scale,
+                nodes,
+                wires,
+                renderer,
+            )?),
             SourceFields::Particles {
                 order,
                 resolution_scale,
                 nodes,
                 wires,
+                renderer,
                 dimension,
                 shape,
             } => EntrySource::Particles {
-                graph: stored_graph(order, resolution_scale, nodes, wires)?,
+                graph: stored_graph(order, resolution_scale, nodes, wires, renderer)?,
                 settings: ParticleSceneSettings { dimension, shape },
             },
             SourceFields::Switcher(switcher) => EntrySource::Switcher(switcher.read()?),
@@ -648,7 +693,9 @@ fn stored_graph(
     resolution_scale: ResolutionScale,
     nodes: BTreeMap<String, serde_json::Value>,
     wires: BTreeMap<String, WireFields>,
+    renderer: BTreeMap<String, serde_json::Value>,
 ) -> Result<StoredGraph> {
+    let mut held = held_of(renderer, &wires)?;
     let mut stored_wires = BTreeSet::new();
     let mut conversions = BTreeMap::new();
     for (key, fields) in wires {
@@ -658,13 +705,75 @@ fn stored_graph(
     }
     let mut nodes = parse_keys(nodes)?;
     nodes::nest_flat_owned(&mut nodes, &stored_wires);
+    // Held anew since, by a newer build: the newer is kept.
+    for (id, flat) in nodes::nest_flat_held(&mut nodes) {
+        held.entry(id).or_insert(flat);
+    }
     Ok(StoredGraph {
         order,
         resolution_scale,
         nodes,
         wires: stored_wires,
         conversions,
+        held,
     })
+}
+
+/// What the graph `scene` holds off its canvas, as a document of format 15 or newer stores it:
+/// what a document of format 14 or older stores on its canvas is read with the whole graph.
+pub(super) fn held_read(doc: &LoroDoc, scene: SceneId) -> Result<BTreeMap<NodeId, StoredHeld>> {
+    let renderer = match self::scene(doc, scene)?.get(RENDERER) {
+        Some(ValueOrContainer::Container(Container::Map(map))) => from_loro(map.get_deep_value())?,
+        Some(_) => {
+            return Err(internal_error!(
+                "the renderer of scene {scene} is not a map"
+            ));
+        }
+        None => BTreeMap::new(),
+    };
+    let wires: BTreeMap<String, WireFields> =
+        from_loro(scene_child(doc, scene, WIRES)?.get_deep_value())?;
+    held_of(renderer, &wires)
+}
+
+/// What a graph holds off its canvas: its renderer, held in `renderer`, and the steps of the
+/// bridge of each of `wires`.
+fn held_of(
+    renderer: BTreeMap<String, serde_json::Value>,
+    wires: &BTreeMap<String, WireFields>,
+) -> Result<BTreeMap<NodeId, StoredHeld>> {
+    let mut held = BTreeMap::new();
+    for (id, raw) in renderer {
+        let at = HeldAt::Renderer;
+        let of_an_older_format = false;
+        held.insert(
+            id.parse()?,
+            StoredHeld {
+                at,
+                raw,
+                of_an_older_format,
+            },
+        );
+    }
+    for (key, fields) in wires {
+        let wire = wire_key_input(key)?;
+        for (id, raw) in &fields.bridge {
+            let hop = (raw.get(HOP).and_then(serde_json::Value::as_u64))
+                .and_then(|hop| u8::try_from(hop).ok())
+                .with_internal_context(|| format!("step {id} of a bridge holds no hop"))?;
+            let at = HeldAt::BridgeStep { wire, hop };
+            let (raw, of_an_older_format) = (raw.clone(), false);
+            held.insert(
+                id.parse()?,
+                StoredHeld {
+                    at,
+                    raw,
+                    of_an_older_format,
+                },
+            );
+        }
+    }
+    Ok(held)
 }
 
 fn scene(doc: &LoroDoc, id: SceneId) -> Result<LoroMap> {
@@ -748,8 +857,11 @@ pub(super) fn from_loro<T: DeserializeOwned>(value: LoroValue) -> Result<T> {
 mod tests {
     use super::nodes::node;
     use super::*;
-    use crate::document::{QualityTrade, StoredKind};
+    use crate::document::{Owner, QualityTrade, StoredKind, input_id};
     use egui::Pos2;
+    use egui_noodle::{OutPin, OutputId};
+    use slots::SlotId;
+    use slots::prelude::{BoolValue, Value};
 
     /// Never left out: the files it reads would then look unused, and a
     /// cleanup would remove them.
@@ -807,6 +919,83 @@ mod tests {
         assert!(graph.resolution_scale.is_one());
         let node = parse_node(node_read(&doc, id, node_id).unwrap().unwrap()).unwrap();
         assert_eq!(node.quality, QualityTrade::default());
+    }
+
+    /// A particle scene's renderer and a step of a wire's bridge as a document of format 14 stored
+    /// them - UiNodes of the canvas, each with its owner - are read held off the canvas, what is
+    /// set on them kept, stored where they are.
+    #[test]
+    fn what_a_document_of_format_14_held_on_its_canvas_is_read_held_off_it() {
+        let doc = LoroDoc::new();
+        let id = SceneId::from_raw(1);
+        insert_scene(
+            &doc,
+            id,
+            "Scene 1",
+            &EntryMetadata::default(),
+            0.0,
+            AuthoredSceneSpec::Graph,
+        )
+        .unwrap();
+        let [source, target, renderer, step] =
+            ["1:1", "1:2", "1:3", "1:4"].map(|id| id.parse::<NodeId>().unwrap());
+        let kind = StoredKind::placing_scene(SceneId::from_raw(2));
+        for node_id in [source, target, renderer, step] {
+            insert_node(&doc, id, node_id, &kind, Pos2::ZERO).unwrap();
+        }
+        let wire = Wire {
+            from: OutPin {
+                node: source,
+                output: OutputId(0),
+            },
+            to: InPin {
+                node: target,
+                input: input_id("shape"),
+            },
+        };
+        add_wire(&doc, id, wire).unwrap();
+        let owners = [
+            (renderer, Owner::Scene),
+            (
+                step,
+                Owner::Wire {
+                    node: target,
+                    input: SlotId::new("shape").unwrap(),
+                    hop: 0,
+                },
+            ),
+        ];
+        let set = Value::Bool(BoolValue(true));
+        for (node_id, owner) in owners {
+            let at = StoredAt::root(HolderKind::Node, node_id.into());
+            let stored = node(&doc, id, &at).unwrap();
+            stored
+                .insert(OWNER, to_loro(&Some(owner)).unwrap())
+                .unwrap();
+            set_slot_value(&doc, id, &at, InputId(7), Some(&set)).unwrap();
+        }
+
+        let scenes = scenes(&doc).unwrap();
+        let EntrySource::Graph(graph) = &scenes[&id].source else {
+            panic!("a graph scene reads as a graph");
+        };
+        assert_eq!(
+            graph.nodes.keys().copied().collect::<Vec<_>>(),
+            [source, target]
+        );
+        assert_eq!(graph.held[&renderer].at, HeldAt::Renderer);
+        assert_eq!(
+            graph.held[&step].at,
+            HeldAt::BridgeStep {
+                wire: wire.to,
+                hop: 0
+            }
+        );
+        for held in graph.held.values() {
+            assert!(held.of_an_older_format);
+            let node = parse_node(held.raw.clone()).unwrap();
+            assert_eq!(node.slot_values.get(&InputId(7)), Some(&set));
+        }
     }
 
     /// A copy says what it depends on, and names its modules by paths an import could spell:

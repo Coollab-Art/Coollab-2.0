@@ -90,6 +90,7 @@ fn root() -> Result<UiGraph> {
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new(GRAPH_UI_NODE_PIN)?),
             conversion: None,
+            bridge: Vec::new(),
         }],
     ))
 }

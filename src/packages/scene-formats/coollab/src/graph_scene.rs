@@ -152,12 +152,7 @@ fn decide_argument_uses(
     inputs: &mut [InputSlot],
 ) -> Result<()> {
     let wires = GraphIndex::of(ui_graph);
-    let mut built: HashSet<UiNodeIndex> = upstream.iter().copied().collect();
-    for (index, node) in ui_graph.nodes.iter().enumerate() {
-        if node.owner.is_some() {
-            built.insert(UiNodeIndex(index));
-        }
-    }
+    let built: HashSet<UiNodeIndex> = upstream.iter().copied().collect();
     for (index, node) in ui_graph.nodes.iter().enumerate() {
         let UiNodeKind::Input(input) = &node.kind() else {
             continue;

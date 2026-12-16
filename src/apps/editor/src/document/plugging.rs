@@ -378,9 +378,6 @@ impl GraphSource {
         let sources: BTreeMap<InPin<NodeId>, OutPin<NodeId>> = (self.graph.wires().iter())
             .map(|wire| (wire.to, wire.from))
             .collect();
-        let is_owned = |node: NodeId| {
-            (self.node(node)).is_some_and(|node| node.payload.node.owner().is_some())
-        };
         let user_wires: Vec<(NodeId, UserWires)> = (self.nodes())
             .filter_map(|(node, placed)| {
                 let interface = placed.payload.derived().interface()?;
@@ -388,7 +385,6 @@ impl GraphSource {
                     let id = &input.contract.id;
                     let input = input_id(id.as_str());
                     let from = *sources.get(&InPin { node, input })?;
-                    (!is_owned(from.node)).then_some(())?;
                     Some((id.clone(), self.output_type(from)?))
                 });
                 Some((node, UserWires::new(wired)))

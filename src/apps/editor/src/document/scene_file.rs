@@ -6,8 +6,8 @@
 //! UiNode fresh ids, so the same ones can be added twice.
 
 use super::{
-    Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, HolderId, NodeId, Origin, PinAddress,
-    PortableScene, QualityTrade, SceneId, StoredKind, input_id,
+    Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, HeldAt, HolderId, NodeId, Origin,
+    PinAddress, PlacementAt, PortableScene, QualityTrade, SceneId, StoredKind, input_id,
 };
 use crate::document::Owner;
 use compiler::particles::ParticleFilter;
@@ -124,7 +124,13 @@ impl SceneFile {
                 "exporting scene {scene}, which is not an authored scene"
             ));
         };
-        let nodes: BTreeSet<NodeId> = graph.graph.nodes().map(|(id, _)| id).collect();
+        // Its renderer goes with it; the steps of its wires' bridges go with their wires.
+        let renderer = (graph.held.iter())
+            .filter(|(_, held)| held.at == HeldAt::Renderer)
+            .map(|(id, _)| *id);
+        let nodes: BTreeSet<NodeId> = (graph.graph.nodes().map(|(id, _)| id))
+            .chain(renderer)
+            .collect();
         Ok(Self {
             name: projected.name.clone(),
             spec,
@@ -136,21 +142,31 @@ impl SceneFile {
 }
 
 impl PortableNodes {
-    /// The UiNodes `nodes` of `document` - those still in it - and those they own, with the wires
-    /// between them, hidden ones included. Each placement nested in an input of one of them goes
-    /// as a UiNode of its own, owned by the placement whose input it feeds, with a wire into that
-    /// input, as a document of format 13 or older stored it. The files they use are in the project
-    /// at `folder`.
+    /// The UiNodes `nodes` of `document` - those still in it -, and the placements its graph holds
+    /// off its canvas among them, with the wires between them. The steps of the bridges of those
+    /// wires go with them. Each placement held off the canvas goes as a UiNode of its own, owned by
+    /// the scene or the wire holding it, and each placement nested in an input of one of them as a
+    /// UiNode of its own, owned by the placement whose input it feeds, with a wire into that input,
+    /// as a document of format 14 or older stored them. The files they use are in the project at
+    /// `folder`.
     pub fn of(document: &Document, nodes: &BTreeSet<NodeId>, folder: Option<&Path>) -> Self {
         let mut nodes = nodes.clone();
         for node in nodes.clone() {
-            nodes.extend(document.owned_descendants(node));
+            let steps = (document.bridge_steps_into(node).into_iter()).filter(|step| {
+                (document.placement(*step).map(|view| view.at)).is_some_and(|at| {
+                    matches!(at, PlacementAt::Held { at: HeldAt::BridgeStep { wire, .. }, .. }
+                        if (document.wire_into(wire)).is_some_and(|wire| nodes.contains(&wire.from.node)))
+                })
+            });
+            nodes.extend(steps.collect::<Vec<_>>());
         }
         let nodes = &nodes;
         let mut portable: Vec<PortableNode> = nodes
             .iter()
             .filter_map(|id| {
-                let node = document.node(*id)?;
+                let Some(node) = document.node(*id) else {
+                    return held_portable(document, *id);
+                };
                 Some(PortableNode {
                     id: *id,
                     kind: node.payload.node.kind.to_stored(),
@@ -160,7 +176,7 @@ impl PortableNodes {
                     tables: node.payload.node.tables().clone(),
                     enabled: node.payload.node.enabled,
                     filter: node.payload.node.filter.clone(),
-                    owner: node.payload.node.owner.clone().map(Owner::from),
+                    owner: None,
                     values_set_by_owner: node.payload.node.values_set_by_owner().clone(),
                     quality: node.payload.node.quality(),
                 })
@@ -181,12 +197,9 @@ impl PortableNodes {
             let Some(holder) = at.holder.node() else {
                 continue;
             };
-            let Some(pos) = (document.outermost_owner(nested_id).node())
-                .and_then(|owner| document.node(owner))
-                .map(|it| it.pos)
-            else {
-                continue;
-            };
+            let pos = (document.outermost_holder(nested_id).node())
+                .and_then(|holder| document.node(holder))
+                .map_or(Pos2::ZERO, |it| it.pos);
             {
                 let nested = nested_id;
                 let placement = placed.placement;
@@ -312,4 +325,31 @@ impl PortableNodes {
             .map(|node| node.pos)
             .reduce(|a, b| a.min(b))
     }
+}
+
+/// The placement `id` its graph holds off its canvas, as a UiNode of its own owned by what holds
+/// it, where the UiNode a wire's bridge goes into is; `None` for any other.
+fn held_portable(document: &Document, id: NodeId) -> Option<PortableNode> {
+    let held = document.graph_source_of(id)?.held(id)?;
+    let owner = held.at.owner(|wire| {
+        let pin = document.derived(wire.node)?.input_pin(wire.input)?;
+        Some(pin.path.slot.clone())
+    })?;
+    let pos = (owner.node())
+        .and_then(|node| document.node(node))
+        .map_or(Pos2::ZERO, |node| node.pos);
+    let placement = &held.placement;
+    Some(PortableNode {
+        id,
+        kind: StoredKind::Placement(placement.placed.clone()),
+        pos,
+        slot_values: placement.values.values.slot_values.clone(),
+        split_pins: BTreeSet::new(),
+        tables: placement.values.values.tables.clone(),
+        enabled: true,
+        filter: ParticleFilter::default(),
+        owner: Some(owner),
+        values_set_by_owner: placement.values_set_by_owner.clone(),
+        quality: placement.quality,
+    })
 }

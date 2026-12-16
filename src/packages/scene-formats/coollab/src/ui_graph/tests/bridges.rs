@@ -120,21 +120,22 @@ fn into_a_stroke(source: SceneId) -> Previewed {
     previewed
 }
 
-/// The ids of the UiNodes a wire owns in `graph`.
-fn wire_owned_ids(graph: &UiGraph) -> Vec<NodeId> {
-    (graph.nodes.iter())
-        .filter(|node| matches!(node.owner, Some(Owner::Wire { .. })))
-        .map(|node| node.id())
-        .collect()
+/// The ids of the placements nested in the one wire of `graph`, its bridge's steps.
+fn wire_owned_ids(graph: &UiGraph) -> Vec<ScenePlacementId> {
+    let [wire] = &graph.connections[..] else {
+        return Vec::new();
+    };
+    wire.bridge.iter().map(|step| step.id).collect()
 }
 
-/// The scenes the UiNodes a wire owns place, by their hop in its bridge.
+/// The scenes of the steps of the bridge of the one wire of `graph`, by their hop in it.
 fn wire_owned(graph: &UiGraph) -> BTreeMap<u8, SceneId> {
-    (graph.nodes.iter())
-        .filter_map(|node| match &node.owner {
-            Some(Owner::Wire { hop, .. }) => Some((*hop, node.kind.scene()?)),
-            _ => None,
-        })
+    let [wire] = &graph.connections[..] else {
+        return BTreeMap::new();
+    };
+    (0..)
+        .zip(&wire.bridge)
+        .filter_map(|(hop, step)| Some((hop, step.placed.scene()?)))
         .collect()
 }
 
@@ -167,7 +168,7 @@ fn each_bridge_step_is_what_its_shipped_entry_declares() {
 }
 
 /// A function of a number wired straight into a shape is routed through Function to Curve, then
-/// Curve to Shape, placed as UiNodes its wire owns: the graph compiles.
+/// Curve to Shape, placed nested in its wire: the graph compiles.
 #[test]
 fn a_function_of_a_number_into_a_shape_compiles_through_both_scenes() {
     let scenes = bridge_scenes();
@@ -179,6 +180,18 @@ fn a_function_of_a_number_into_a_shape_compiles_through_both_scenes() {
         BTreeMap::from([(0, FUNCTION_TO_CURVE_ID), (1, CURVE_TO_SHAPE_ID)])
     );
     compile_against(&previewed, &scenes).unwrap();
+}
+
+/// The steps nested in a wire are part of what its graph compiles: a change of one recompiles it.
+#[test]
+fn a_wire_s_bridge_steps_are_compiled_with_its_graph() {
+    let scenes = bridge_scenes();
+    let mut graph = into_a_stroke(LISSAJOUS_ID).graph;
+    place_owned_defaults(&mut graph, &scenes, None).unwrap();
+    let before = graph.compile_hash();
+    let step = &mut graph.connections[0].bridge[0];
+    step.placed = Placed::Scene(FUNCTION_TO_CURVE_ID, PlacedAs::Scene);
+    assert_ne!(graph.compile_hash(), before);
 }
 
 /// Without the UiNodes of its bridge, a bridged wire is refused.

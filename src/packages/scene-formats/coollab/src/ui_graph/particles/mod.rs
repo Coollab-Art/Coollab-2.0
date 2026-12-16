@@ -5,7 +5,7 @@
 //! pack's too - fed the system's particle Table - or a filtered renderer, its
 //! Table of the particles passing its filter - their renderer input left
 //! unwired and filled implicitly, their images added; or with no renderer
-//! placed, the renderer the scene owns (`Owner::Scene`), placed by its document.
+//! placed, the renderer the scene holds (`UiGraph::renderer`), placed by its document.
 
 mod interface;
 mod lowering;

@@ -595,8 +595,9 @@ impl<'a> SceneLowering<'a> {
     /// What arrives at the inputs of `to_place`, placing `scene` of `interface`: the wires of the
     /// canvas, or what its holder `passed` it, then the placements nested in it, placed first,
     /// drawing the particles it draws, else `particles`, and the shape of those particles; which
-    /// of them the user wired none of; what that binds it to; and the warnings of what is nested.
-    /// `implicit` is fed into it, and read to bind it.
+    /// of them the user wired none of; what that binds it to; and the warnings of what is nested,
+    /// and of the scenes its wires are routed through. `implicit` is fed into it, and read to bind
+    /// it.
     fn arrivals_of(
         &mut self,
         graph: &mut HirGraph,
@@ -609,13 +610,14 @@ impl<'a> SceneLowering<'a> {
         let placement = to_place.placement;
         // The wires of the UiNodes of the canvas first: a renderer's Table of particles is one,
         // which what is nested in it reads the shape of.
-        let mut wired = match to_place.ui_node {
+        let (mut wired, mut warnings) = match to_place.ui_node {
             Some(index) => self.canvas_feeds_into(graph, index, Some(interface))?,
-            None => passed,
+            None => (passed, Vec::new()),
         };
         let particles = drawn_particles(interface, &wired, implicit).or_else(|| particles.cloned());
-        let (nested, warnings) =
+        let (nested, nested_warnings) =
             self.nested_feeds(graph, placement, Some(interface), particles.as_ref())?;
+        warnings.extend(nested_warnings);
         let mut not_by_user: BTreeSet<SlotPath> = nested.keys().cloned().collect();
         wired.extend(nested);
         if let Some(particles) = &particles {
@@ -715,8 +717,8 @@ impl<'a> SceneLowering<'a> {
     }
 
     /// The placement `placement`, held on no canvas (a Switcher's clip, what one of its layers
-    /// nests, a scene shown whole), into the graph, fed `passed` by its holder: what its output `output` gives, read as
-    /// what feeds `into`, and its warnings, each naming it.
+    /// nests, a scene shown whole), into the graph, fed `passed` by its holder: what its output
+    /// `output` gives, read as what feeds `into`, and its warnings, each naming it.
     pub(crate) fn place_held(
         &mut self,
         graph: &mut HirGraph,
@@ -724,17 +726,40 @@ impl<'a> SceneLowering<'a> {
         (output, into): (&SlotPath, &SlotPath),
         passed: BTreeMap<SlotPath, Wire>,
     ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
-        let label = &placement.label;
+        let (_, warnings) = self.place_apart(graph, placement, None, passed)?;
         let id = placement.id;
-        let located = |error: Error| (error.context(format!("'{label}'"))).attach(id.as_authored());
-        let to_place = ToPlace::nested(placement);
-        let (placed, warnings) = (self.place_placement(graph, to_place, None, None, passed))
-            .map_err(|error| located(error.context("placing it")))?;
-        self.producers.insert(Producer::Placement(id), placed);
         let producer = (self.read_feed(graph, Producer::Placement(id), output, None, into))
-            .map_err(located)?;
-        Ok((producer, warnings.into_iter().map(located).collect()))
+            .map_err(|error| located_on(placement, error))?;
+        Ok((producer, warnings))
     }
+
+    /// The placement `placement`, held on no canvas and in no input - a Switcher's clip, a wire's
+    /// bridge step, a particle scene's renderer -, into the graph, fed `implicit` and `passed` by
+    /// its holder, what it gives recorded as its own: its outputs, and its warnings, each naming
+    /// it.
+    pub(super) fn place_apart(
+        &mut self,
+        graph: &mut HirGraph,
+        placement: &'a Placement,
+        implicit: Option<ImplicitInput>,
+        passed: BTreeMap<SlotPath, Wire>,
+    ) -> Result<(OutputPins, Vec<Error>)> {
+        let to_place = ToPlace::nested(placement);
+        let (placed, warnings) = (self.place_placement(graph, to_place, implicit, None, passed))
+            .map_err(|error| located_on(placement, error.context("placing it")))?;
+        let outputs = placed.outputs.clone();
+        self.producers
+            .insert(Producer::Placement(placement.id), placed);
+        let warnings = (warnings.into_iter())
+            .map(|warning| located_on(placement, warning))
+            .collect();
+        Ok((outputs, warnings))
+    }
+}
+
+/// `error`, which placing `placement` held apart met, naming it and pointing at it.
+fn located_on(placement: &Placement, error: Error) -> Error {
+    (error.context(format!("'{}'", placement.label))).attach(placement.id.as_authored())
 }
 
 /// Where a placement of `host` is placed: in it, inlined by the packs `enclosing` it, at
@@ -987,6 +1012,6 @@ struct WhatArrives {
     not_by_user: BTreeSet<SlotPath>,
     /// What those wires bind it to.
     bound: BoundSlots,
-    /// The warnings of what is nested.
+    /// The warnings of what is nested, and of the scenes its wires are routed through.
     warnings: Vec<Error>,
 }

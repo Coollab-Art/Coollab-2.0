@@ -146,10 +146,7 @@ fn a_copy_of_a_node_playing_a_part_plays_none() {
         })
         .unwrap();
     assert_eq!(played_parts(&editor, scene).len(), 2);
-    // Those the canvas shows.
-    let node_count = (editor.document().scene_graph(scene).unwrap().nodes())
-        .filter(|(_, node)| node.payload.node.owner().is_none())
-        .count();
+    let node_count = (editor.document().scene_graph(scene).unwrap().nodes()).count();
     assert_eq!(node_count, 4);
 }
 

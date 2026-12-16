@@ -6,7 +6,7 @@ use crate::command::{
 };
 use crate::document::Owner;
 use crate::document::owned_node_id;
-use crate::document::{Document, NodeId};
+use crate::document::{Document, NodeId, PlacementAt};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::{OptionExt, Result, user_error};
@@ -55,13 +55,15 @@ impl StaticRisk for CollapseIntoInput {
 /// The input the UiNode `id` would be owned by, collapsed: the one input it is wired into, which
 /// takes or places a function. A user error saying why it can't be collapsed otherwise.
 fn collapsed_into(document: &Document, id: NodeId) -> Result<Owner> {
-    let nested = document.nested_at(id).is_some();
-    let node = document.node(id);
-    if nested || node.is_some_and(|node| node.payload.node.owner().is_some()) {
+    let held = matches!(
+        document.placement(id).map(|view| view.at),
+        Some(PlacementAt::Held { .. })
+    );
+    if document.nested_at(id).is_some() || held {
         return Err(user_error!("it is already shown inside the input it feeds")
             .fix("edit it in the inspector of the node it feeds"));
     }
-    let node = node.with_internal_context(|| format!("node {id} is gone"))?;
+    let node = (document.node(id)).with_internal_context(|| format!("node {id} is gone"))?;
     if node.payload.node.kind().scene().is_none() {
         return Err(
             user_error!("only a node placing a scene can be shown inside an input")

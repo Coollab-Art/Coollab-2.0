@@ -1,14 +1,13 @@
 //! A curve, or a function of a number, wired straight into a shape or an image goes through the
-//! scenes of its bridge (`slots::Bridge`): placed as UiNodes the wire owns, hidden, their inputs
-//! edited in the wire's Inspector, gone with the wire, and expanded into nodes of their own on
-//! demand.
+//! scenes of its bridge (`slots::Bridge`): placements its graph holds in the wire, no UiNode of
+//! the canvas, their inputs edited in the wire's Inspector, gone with the wire, and expanded into
+//! nodes of their own on demand.
 
 use super::{all_nodes, load_shipped_entries, nodes, place, render_output, undo, wires};
 use crate::command::commands::graph::{Connect, Delete, Duplicate, ExpandBridge, SetSlotValue};
 use crate::document::test_support::{input, location};
-use crate::document::{NodeId, WirePlug, output_id};
+use crate::document::{HeldAt, NodeId, PlacementAt, WirePlug, input_id, output_id};
 use crate::test_harness::TestEditor;
-use coollab_formats::ui_graph;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use slots::prelude::{LengthValue, Value};
@@ -51,8 +50,26 @@ fn lissajous_into_a_soft_shape(editor: &mut TestEditor) -> Wire<NodeId> {
     wire
 }
 
-fn bridge_nodes(editor: &TestEditor, to: InPin<NodeId>) -> Vec<NodeId> {
-    editor.document().bridge_nodes(to)
+fn bridge_steps(editor: &TestEditor, to: InPin<NodeId>) -> Vec<NodeId> {
+    editor.document().bridge_steps(to)
+}
+
+/// The thickness set on the Curve to Shape `step`.
+fn thickness(editor: &TestEditor, step: NodeId) -> Option<Value> {
+    let values = editor.document().input_values(step)?;
+    values.slot_value(input_id("thickness")).cloned()
+}
+
+/// Sets the thickness of the Curve to Shape `step`.
+fn set_thickness(editor: &mut TestEditor, step: NodeId, thickness: Value) {
+    editor
+        .run_command(SetSlotValue {
+            holder: step.into(),
+            slot: SlotId::new("thickness").unwrap(),
+            value: Some(thickness),
+        })
+        .unwrap();
+    editor.settle();
 }
 
 #[test]
@@ -70,21 +87,20 @@ fn a_curve_wired_into_a_shape_goes_through_curve_to_shape() {
         ),
         "{plug:?}"
     );
-    let steps = bridge_nodes(&editor, wire.to);
+    let steps = bridge_steps(&editor, wire.to);
     assert_eq!(steps.len(), 1);
-    let owner = editor
-        .document()
-        .node(steps[0])
-        .unwrap()
-        .payload
-        .node
-        .owner()
-        .cloned();
+    let at = editor.document().placement(steps[0]).map(|view| view.at);
     assert!(
-        matches!(owner, Some(ui_graph::Owner::Wire { hop: 0, .. })),
-        "{owner:?}"
+        matches!(
+            at,
+            Some(PlacementAt::Held {
+                at: HeldAt::BridgeStep { wire: into, hop: 0 },
+                ..
+            }) if into == wire.to
+        ),
+        "{at:?}"
     );
-    // Hidden: the canvas shows the user's one wire.
+    // No UiNode: the canvas shows the user's one wire.
     assert!(!nodes(&editor).contains(&steps[0]));
     assert!(wires(&editor).contains(&wire));
     render_output(&mut editor);
@@ -92,27 +108,22 @@ fn a_curve_wired_into_a_shape_goes_through_curve_to_shape() {
     // Placed with the wire, in its undo entry.
     undo(&mut editor);
     editor.settle();
-    assert!(bridge_nodes(&editor, wire.to).is_empty());
+    assert!(bridge_steps(&editor, wire.to).is_empty());
+    assert!(editor.document().placement(steps[0]).is_none());
     assert!(!all_nodes(&editor).contains(&steps[0]));
 }
 
 /// The thickness of the Curve to Shape a wire goes through is an input of its own, set as any
-/// UiNode's; removing the wire removes it.
+/// UiNode's; removing the wire removes it, and undoing that brings both back.
 #[test]
 fn the_scenes_a_wire_goes_through_are_set_and_removed_with_it() {
     let mut editor = TestEditor::new();
     let wire = lissajous_into_a_soft_shape(&mut editor);
-    let [step] = bridge_nodes(&editor, wire.to)[..] else {
+    let [step] = bridge_steps(&editor, wire.to)[..] else {
         panic!("not one scene");
     };
-    editor
-        .run_command(SetSlotValue {
-            holder: step.into(),
-            slot: SlotId::new("thickness").unwrap(),
-            value: Some(Value::Length(LengthValue(0.05))),
-        })
-        .unwrap();
-    editor.settle();
+    let thick = Value::Length(LengthValue(0.05));
+    set_thickness(&mut editor, step, thick.clone());
     editor
         .run_command(Delete {
             nodes: Vec::new(),
@@ -121,7 +132,12 @@ fn the_scenes_a_wire_goes_through_are_set_and_removed_with_it() {
         })
         .unwrap();
     editor.settle();
-    assert!(editor.document().node(step).is_none());
+    assert!(editor.document().placement(step).is_none());
+
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(bridge_steps(&editor, wire.to), [step]);
+    assert_eq!(thickness(&editor, step), Some(thick));
 }
 
 /// Expanded, the scene a wire goes through is a node of its own, the wire split through it, and
@@ -130,20 +146,34 @@ fn the_scenes_a_wire_goes_through_are_set_and_removed_with_it() {
 fn a_bridge_expanded_splits_the_wire_through_nodes_of_their_own() {
     let mut editor = TestEditor::new();
     let wire = lissajous_into_a_soft_shape(&mut editor);
+    let [step] = bridge_steps(&editor, wire.to)[..] else {
+        panic!("not one scene");
+    };
+    let thick = Value::Length(LengthValue(0.05));
+    set_thickness(&mut editor, step, thick.clone());
     editor.run_command(ExpandBridge { to: wire.to }).unwrap();
     editor.settle();
-    assert!(bridge_nodes(&editor, wire.to).is_empty());
+    assert!(bridge_steps(&editor, wire.to).is_empty());
     let shown = wires(&editor);
     assert!(!shown.contains(&wire));
     let into_target = (shown.iter()).find(|shown| shown.to == wire.to).unwrap();
     let expanded = into_target.from.node;
     assert!(nodes(&editor).contains(&expanded));
+    assert_eq!(thickness(&editor, expanded), Some(thick.clone()));
     assert!(
         shown
             .iter()
             .any(|shown| shown.from == wire.from && shown.to.node == expanded)
     );
     render_output(&mut editor);
+
+    // One undo entry: the wire goes through its step again, as it was set.
+    undo(&mut editor);
+    editor.settle();
+    assert!(!nodes(&editor).contains(&expanded));
+    assert!(wires(&editor).contains(&wire));
+    assert_eq!(bridge_steps(&editor, wire.to), [step]);
+    assert_eq!(thickness(&editor, step), Some(thick));
 }
 
 /// Duplicated with both its ends, a wire goes through scenes of its own.
@@ -170,7 +200,7 @@ fn a_bridged_wire_duplicated_goes_through_scenes_of_its_own() {
         node: copied_soft_shape,
         input: wire.to.input,
     };
-    let copied_steps = bridge_nodes(&editor, copied_to);
+    let copied_steps = bridge_steps(&editor, copied_to);
     assert_eq!(copied_steps.len(), 1);
-    assert_ne!(copied_steps, bridge_nodes(&editor, wire.to));
+    assert_ne!(copied_steps, bridge_steps(&editor, wire.to));
 }

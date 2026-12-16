@@ -1,14 +1,17 @@
-//! What feeds the inputs of a placement - a wire from a UiNode placed before it, or the placement
-//! nested in the input - read once, as a value, as a function of some of its inputs, or called on
-//! each row.
+//! What feeds the inputs of a placement - a wire from a UiNode placed before it, through the
+//! scenes of its bridge, or the placement nested in the input - read once, as a value, as a
+//! function of some of its inputs, or called on each row.
 
 use super::place::SceneLowering;
 use super::place::placing_in;
-use super::{Producer, UiNodeIndex, interface_of};
+use super::{Producer, UiConnection, UiNodeIndex, bridge_step_pins, interface_of};
 use compiler::hir_graph::HirGraph;
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
 use scene_format::{Wire, read_member};
-use slots::{InputSlotContract, Interface, PassableScene, SlotPath, SlotType, refusal_error};
+use slots::{
+    InputSlotContract, Interface, OutputSlotContract, PassableScene, SlotPath, SlotType,
+    refusal_error,
+};
 use std::collections::BTreeMap;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
@@ -17,30 +20,33 @@ impl<'a> SceneLowering<'a> {
     /// wire into it, and each placement nested in its own, placed here
     /// ([`Self::nested_feeds`]), read as [`Self::read_feed`] says. `reader` is the UiNode's
     /// interface, `None` for one whose inputs read no function. Also the warnings of what is
-    /// nested in it.
+    /// nested in it, and of the scenes its wires are routed through.
     pub(super) fn feeds_into(
         &mut self,
         graph: &mut HirGraph,
         index: UiNodeIndex,
         reader: Option<&Interface>,
     ) -> Result<(BTreeMap<SlotPath, Wire>, Vec<Error>)> {
-        let mut wired = self.canvas_feeds_into(graph, index, reader)?;
+        let (mut wired, mut warnings) = self.canvas_feeds_into(graph, index, reader)?;
         let Some(placement) = self.ui_node(index)?.placement() else {
-            return Ok((wired, Vec::new()));
+            return Ok((wired, warnings));
         };
-        let (nested, warnings) = self.nested_feeds(graph, placement, reader, None)?;
+        let (nested, nested_warnings) = self.nested_feeds(graph, placement, reader, None)?;
         wired.extend(nested);
+        warnings.extend(nested_warnings);
         Ok((wired, warnings))
     }
 
-    /// [`Self::feeds_into`], of the wires of the canvas alone.
+    /// [`Self::feeds_into`], of the wires of the canvas alone, each routed through the scenes of
+    /// its bridge ([`UiConnection::bridge`]), placed here.
     pub(super) fn canvas_feeds_into(
         &mut self,
         graph: &mut HirGraph,
         index: UiNodeIndex,
         reader: Option<&Interface>,
-    ) -> Result<BTreeMap<SlotPath, Wire>> {
+    ) -> Result<(BTreeMap<SlotPath, Wire>, Vec<Error>)> {
         let mut wired = BTreeMap::new();
+        let mut warnings = Vec::new();
         for connection in self.connections_into(index).to_vec() {
             let reads = reader.and_then(|reader| reader.input_contract_at(&connection.to_input));
             // A scene wired into an input calling it on each row is compiled into its reader's
@@ -48,25 +54,56 @@ impl<'a> SceneLowering<'a> {
             if reads.is_some_and(InputSlotContract::is_called_on_rows) {
                 continue;
             }
-            let from = Producer::UiNode(self.ui_node(connection.from)?.id());
-            let producer = self.read_feed(
-                graph,
-                from,
-                &connection.from_output,
-                reads,
-                &connection.to_input,
-            )?;
+            let source = Producer::UiNode(self.ui_node(connection.from)?.id());
             let from_interface = interface_of(&self.ui_node(connection.from)?.kind, self.scenes)?;
+            let source_contract = from_interface.output_contract_at(&connection.from_output);
+            let (from, output, contract) = self.routed_through_bridge(
+                graph,
+                connection,
+                (
+                    source,
+                    connection.from_output.clone(),
+                    source_contract.cloned(),
+                ),
+                &mut warnings,
+            )?;
+            let producer = self.read_feed(graph, from, &output, reads, &connection.to_input)?;
             wired.insert(
                 connection.to_input.clone(),
-                Wire::new(
-                    producer,
-                    (from_interface.output_contract_at(&connection.from_output)).cloned(),
-                    connection.conversion.clone(),
-                ),
+                Wire::new(producer, contract, connection.conversion.clone()),
             );
         }
-        Ok(wired)
+        Ok((wired, warnings))
+    }
+
+    /// The scenes of the bridge of `connection` into the graph, in order: its source `from`, the
+    /// output `output` of what is placed before, of `contract`, wired into the first's input,
+    /// each one's output into the next's, their warnings onto `warnings`. Returns what then feeds
+    /// its target: the last's output, or `from` itself for a wire through no bridge.
+    fn routed_through_bridge(
+        &mut self,
+        graph: &mut HirGraph,
+        connection: &'a UiConnection,
+        from: (Producer, SlotPath, Option<OutputSlotContract>),
+        warnings: &mut Vec<Error>,
+    ) -> Result<(Producer, SlotPath, Option<OutputSlotContract>)> {
+        let (mut from, mut output, mut contract) = from;
+        for step in &connection.bridge {
+            let scene = step.scene(self.scenes)?;
+            let interface = scene.interface().ready_or_error()?;
+            let (input, step_output) = bridge_step_pins(interface)
+                .with_context(|| format!("routing a wire through '{}'", step.label))?;
+            let into = SlotPath::of_slot(input);
+            let reads = interface.input_contract_at(&into);
+            let producer = self.read_feed(graph, from, &output, reads, &into)?;
+            let passed = BTreeMap::from([(into, Wire::new(producer, contract, None))]);
+            output = SlotPath::of_slot(step_output);
+            contract = interface.output_contract_at(&output).cloned();
+            let (_, warned) = self.place_apart(graph, step, None, passed)?;
+            warnings.extend(warned);
+            from = Producer::Placement(step.id);
+        }
+        Ok((from, output, contract))
     }
 
     /// What the output `output` of the UiNode, or the placement nested in one, `from`, placed

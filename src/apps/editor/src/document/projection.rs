@@ -3,14 +3,15 @@
 //! touched. See `242-Projection from Change Events.md`.
 
 use super::compilable::refresh_derived_entries;
-use super::derived::refresh_one_placement;
+use super::derived::{refresh_one_placement, refresh_placement};
 use super::events::{Touched, TouchedSwitcher};
-use super::store::{StoredGraph, StoredNode, StoredOwned};
+use super::store::{StoredGraph, StoredHeld, StoredNode, StoredOwned};
 use super::switcher::{SwitcherRead, SwitcherSource};
 use super::{
     AuthoredSceneSpec, AuthoredUiNode, Changes, Derived, DerivedEntries, Document, EntryInProject,
-    EntrySource, GraphSource, HolderId, NestedAt, NestedPath, NestedPlacement, NodeId, Placement,
-    ProjectedNode, SceneId, TableAt, UiNode, UiNodeKind, output_id, own_value_input, store,
+    EntrySource, GraphSource, HeldAt, HeldPlacement, HolderId, NestedAt, NestedPath,
+    NestedPlacement, NodeId, Placement, PlacementValues, ProjectedNode, SceneId, TableAt, UiNode,
+    UiNodeKind, output_id, own_value_input, store,
 };
 use coollab_formats::Placing;
 use egui::Pos2;
@@ -135,6 +136,38 @@ impl Document {
             }
             scenes_to_rewire.insert(scene);
             changes.note_wires(scene);
+        }
+        // A wire added or removed adds or removes its bridge.
+        let held_scenes: BTreeSet<SceneId> =
+            (touched.held.iter().chain(touched.wires.keys()).copied()).collect();
+        for scene in held_scenes {
+            let mut stored = store::held_read(&self.loro, scene)?;
+            // What a document of format 14 or older holds on its canvas is read where it is: one
+            // gone is a UiNode touched, which projects the whole document.
+            let older: Vec<(NodeId, HeldAt)> = (self.graph_source_mut(scene)?.held.iter())
+                .filter(|(_, held)| held.of_an_older_format)
+                .map(|(id, held)| (*id, held.at))
+                .collect();
+            for (id, at) in older {
+                if let Some(raw) = store::node_read(&self.loro, scene, id)? {
+                    let of_an_older_format = true;
+                    let held = StoredHeld {
+                        at,
+                        raw,
+                        of_an_older_format,
+                    };
+                    stored.entry(id).or_insert(held);
+                }
+            }
+            match self.project_held(scene, stored, &BTreeSet::new(), &mut changes)? {
+                NodeChange::Pins => {
+                    scenes_to_rewire.insert(scene);
+                }
+                NodeChange::Graph => {
+                    scenes_to_derive.insert(scene);
+                }
+                NodeChange::Values | NodeChange::Layout => {}
+            }
         }
         // TODO(Serialization) rewire only the touched UiNodes and inputs: this
         // walks every wire of the scene at each commit - each edit of a
@@ -275,7 +308,8 @@ impl Document {
 
     /// Whether the UiNode `id` the document stores as `raw` in `scene` takes the whole document
     /// read again to project: what a document of format 13 or older stores of a placement nested
-    /// in an input is read whole (`store::nest_flat_owned`).
+    /// in an input, or of format 14 or older of one held off the canvas, is read whole
+    /// (`store::nest_flat_owned`, `store::nest_flat_held`).
     fn needs_whole_projection(
         &self,
         scene: SceneId,
@@ -284,8 +318,59 @@ impl Document {
     ) -> bool {
         let older_nesting = (self.scenes.get(&scene))
             .and_then(|scene| scene.graph_source())
-            .is_some_and(|graph| graph.holds_an_older_nesting() || graph.nested_at(id).is_some());
-        older_nesting || raw.and_then(store::fed_owner).is_some()
+            .is_some_and(|graph| {
+                graph.holds_an_older_nesting()
+                    || graph.nested_at(id).is_some()
+                    || graph.held(id).is_some()
+            });
+        older_nesting || raw.and_then(store::owner_of).is_some()
+    }
+
+    /// What the graph `scene` holds off its canvas brought in line with `stored`, what the
+    /// document stores of it ([`GraphSource::set_held`]). Returns what of the scene changed.
+    fn project_held(
+        &mut self,
+        scene: SceneId,
+        stored: BTreeMap<NodeId, StoredHeld>,
+        changed_scenes: &BTreeSet<SceneId>,
+        changes: &mut Changes,
+    ) -> Result<NodeChange> {
+        let entries = &self.entries;
+        let Some((placed_in, graph)) = (self.scenes.get_mut(&scene)).and_then(|projected| {
+            let placed_in = projected.authored_spec()?;
+            Some((placed_in, projected.source.graph_source_mut()?))
+        }) else {
+            return Err(internal_error!(
+                "scene {scene} holds placements, but is no graph"
+            ));
+        };
+        let outcome = graph.set_held(stored, (entries, placed_in), changed_scenes)?;
+        Ok(self.note_held_outcome(scene, outcome, changes))
+    }
+
+    /// Notes in `changes`, and in what the document derives, what [`GraphSource::set_held`] did
+    /// in `scene`. Returns what of the scene changed.
+    fn note_held_outcome(
+        &mut self,
+        scene: SceneId,
+        outcome: HeldOutcome,
+        changes: &mut Changes,
+    ) -> NodeChange {
+        for node in outcome.gone {
+            self.forget_holder(node, scene);
+            changes.note_node(scene, node);
+        }
+        for &node in &outcome.held {
+            self.scene_of.insert(node.into(), scene);
+            if outcome.change != NodeChange::Layout {
+                changes.note_node(scene, node);
+            }
+        }
+        self.interfaces_read.extend(outcome.read_anew);
+        for (node, tables) in outcome.tables {
+            self.note_node_tables(node, tables);
+        }
+        outcome.change
     }
 
     /// The authored table `scene` read again, its rows edited: its columns
@@ -522,6 +607,8 @@ impl Document {
             self.interfaces_read
                 .extend(nested.map(|(nested, _)| *nested));
         }
+        let held = scene.set_held(stored.held, (&self.entries, spec), changed_scenes)?;
+        self.note_held_outcome(id, held, changes);
         if scene.stored_wires != stored.wires || scene.conversions != stored.conversions {
             changes.note_wires(id);
         }
@@ -535,7 +622,8 @@ impl Document {
     /// placements nested in them, if it was a Switcher.
     fn forget_graph(&mut self, id: SceneId, scene: &EntryInProject) {
         if let Some(graph) = scene.graph_source() {
-            for (node, _) in graph.graph.nodes() {
+            let held = graph.held.keys().chain(graph.nested.keys()).copied();
+            for node in (graph.graph.nodes().map(|(node, _)| node)).chain(held) {
                 self.forget_holder(node, id);
             }
         }
@@ -690,6 +778,28 @@ impl Document {
                 .collect()
         };
         assert_eq!(nodes(self), nodes(&fresh), "graph nodes differ");
+        let held = |document: &Document| -> Vec<String> {
+            (document.scenes.values())
+                .filter_map(|scene| scene.graph_source())
+                .flat_map(|graph| &graph.held)
+                .map(|(id, held)| {
+                    let placements: Vec<_> = (held.placement.placements().into_iter())
+                        .map(|placement| {
+                            let derived = &placement.values.derived;
+                            (
+                                placement.id,
+                                &placement.placed,
+                                &placement.values.values,
+                                derived.binding(),
+                                derived.interface().is_some(),
+                            )
+                        })
+                        .collect();
+                    format!("{id} {:?} {placements:?}", held.at)
+                })
+                .collect()
+        };
+        assert_eq!(held(self), held(&fresh), "held placements differ");
         let scenes = |document: &Document| -> Vec<SceneFields> {
             document
                 .scenes
@@ -803,8 +913,6 @@ pub(super) fn authored(mut node: StoredNode) -> Result<(AuthoredUiNode, Pos2)> {
         enabled: node.enabled,
         filter: node.filter,
         quality: node.quality,
-        // One fed is nested in its owner, never on the canvas (`store::nest_flat_owned`).
-        owner: node.owner.and_then(|owner| owner.compiled().cloned()),
         values_set_by_owner: node.values_set_by_owner,
     };
     Ok((authored, node.pos))
@@ -1009,6 +1117,129 @@ impl GraphSource {
         self.nested.values().any(|at| at.of_an_older_format)
     }
 
+    /// What it holds off its canvas set to `stored`, what the document stores of it, the
+    /// placements nested in each with it: what is derived of each carried over from what it held,
+    /// where it places the same scene - but for one placing one of `changed_scenes` -, else read
+    /// from `entries`, as placed in a scene such as `placed_in`.
+    fn set_held(
+        &mut self,
+        stored: BTreeMap<NodeId, StoredHeld>,
+        (entries, placed_in): (&DerivedEntries, AuthoredSceneSpec),
+        changed_scenes: &BTreeSet<SceneId>,
+    ) -> Result<HeldOutcome> {
+        let (old_compiled, old_values) = held_summary(&self.held);
+        let mut old = std::mem::take(&mut self.held);
+        let is_held_by = |held: &BTreeMap<NodeId, HeldPlacement>, at: &NestedAt| {
+            at.path
+                .root
+                .node()
+                .is_some_and(|root| held.contains_key(&root))
+        };
+        let old_at: BTreeMap<NodeId, NestedAt> = (self.nested.iter())
+            .filter(|(_, at)| is_held_by(&old, at))
+            .map(|(id, at)| (*id, at.clone()))
+            .collect();
+        self.nested.retain(|_, at| !is_held_by(&old, at));
+        let mut at = Vec::new();
+        let mut read_anew = Vec::new();
+        for (id, stored) in stored {
+            let StoredHeld {
+                at: held_at,
+                raw,
+                of_an_older_format,
+            } = stored;
+            let mut node = store::parse_node(raw)?;
+            let nested = take_nested(&mut node)?;
+            let mut placement = stored_placement(node, id)?;
+            let path = NestedPath {
+                root: id.into(),
+                inputs: Vec::new(),
+            };
+            placement.nested = nested_tree(nested, id.into(), &path, &mut at)?;
+            let places_a_changed_scene = (placement.placements().iter()).any(|placement| {
+                (placement.placed.scene()).is_some_and(|scene| changed_scenes.contains(&scene))
+            });
+            let kept = match old.get_mut(&id) {
+                Some(previous) if !places_a_changed_scene => carry_placement_derived(
+                    &mut previous.placement,
+                    &mut placement,
+                    entries,
+                    placed_in,
+                ),
+                Some(_) | None => {
+                    refresh_placement(&mut placement, entries, placed_in);
+                    false
+                }
+            };
+            if !kept {
+                read_anew.extend(
+                    placement
+                        .placements()
+                        .iter()
+                        .map(|it| NodeId::placing(it.id)),
+                );
+            }
+            self.held.insert(
+                id,
+                HeldPlacement {
+                    placement,
+                    at: held_at,
+                    of_an_older_format,
+                },
+            );
+        }
+        self.nested.extend(at);
+        let GraphSource { held, nested, .. } = self;
+        for held in held.values_mut() {
+            resolve_outputs(&mut held.placement.nested, nested);
+        }
+        let new_at: BTreeMap<NodeId, NestedAt> = (self.nested.iter())
+            .filter(|(_, at)| is_held_by(&self.held, at))
+            .map(|(id, at)| (*id, at.clone()))
+            .collect();
+        let (new_compiled, new_values) = held_summary(&self.held);
+        let shape_changed = old.keys().ne(self.held.keys())
+            || (old.iter()).any(|(id, old)| self.held.get(id).is_some_and(|new| new.at != old.at))
+            || old_at != new_at;
+        let none = PlacementValues::default();
+        let tables: Vec<(NodeId, BTreeSet<SlotPath>)> =
+            (old_values.keys().chain(new_values.keys()))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .filter_map(|id| {
+                    let old = &old_values.get(id).unwrap_or(&none).tables;
+                    let new = &new_values.get(id).unwrap_or(&none).tables;
+                    let changed: BTreeSet<SlotPath> = (old.keys().chain(new.keys()))
+                        .filter(|slot| old.get(*slot) != new.get(*slot))
+                        .cloned()
+                        .collect();
+                    (!changed.is_empty()).then_some((*id, changed))
+                })
+                .collect();
+        let change = if shape_changed || !read_anew.is_empty() {
+            NodeChange::Pins
+        } else if old_compiled != new_compiled {
+            NodeChange::Graph
+        } else if old_values != new_values {
+            NodeChange::Values
+        } else {
+            NodeChange::Layout
+        };
+        let now: Vec<NodeId> = (self.held.keys().copied())
+            .chain(new_at.keys().copied())
+            .collect();
+        let gone = (old.keys().copied().chain(old_at.into_keys()))
+            .filter(|gone| !now.contains(gone))
+            .collect();
+        Ok(HeldOutcome {
+            change,
+            tables,
+            held: now,
+            gone,
+            read_anew,
+        })
+    }
+
     /// The canvas UiNode `id` read again from what `entries` now derives
     /// (`ProjectedNode::refresh_from_entries`), the placements nested in it with it.
     pub(super) fn refresh_from_entries(
@@ -1022,6 +1253,37 @@ impl GraphSource {
             resolve_outputs(node.payload.node.nested_mut(), &self.nested);
         }
     }
+}
+
+/// What [`GraphSource::set_held`] did: what of its scene changed, the tables that changed, by the
+/// placement holding them, the placements it holds off its canvas and those nested in them, now
+/// and gone, and those whose pins were read anew.
+pub(super) struct HeldOutcome {
+    change: NodeChange,
+    tables: Vec<(NodeId, BTreeSet<SlotPath>)>,
+    held: Vec<NodeId>,
+    gone: Vec<NodeId>,
+    read_anew: Vec<NodeId>,
+}
+
+/// What [`GraphSource::set_held`] compares of the placements a graph holds off its canvas: what
+/// they compile to, and what is set on each of them and on those nested in them, by id.
+fn held_summary(
+    held: &BTreeMap<NodeId, HeldPlacement>,
+) -> (u64, BTreeMap<NodeId, PlacementValues>) {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut values = BTreeMap::new();
+    for (id, held) in held {
+        (id, held.at).hash(&mut hasher);
+        held.placement.hash_compiled(&mut hasher);
+        for placement in held.placement.placements() {
+            values.insert(
+                NodeId::placing(placement.id),
+                placement.values.values.clone(),
+            );
+        }
+    }
+    (hasher.finish(), values)
 }
 
 /// What of an authored scene a UiNode, or a Switcher's clip or layer, the projection set changed,
@@ -1151,8 +1413,7 @@ impl GraphSource {
                 != derived.compile_time_values_of(&new.own_values);
         }
         let held_compiled = (held.kind.compile_hash(), nested_compile_hash(held));
-        let others_changed =
-            held.enabled != new.enabled || held.filter != new.filter || held.owner != new.owner;
+        let others_changed = held.enabled != new.enabled || held.filter != new.filter;
         // What is derived of what kept its pins goes on, until the projection derives it again.
         let held = &mut existing.payload.node;
         if !pins_changed
@@ -1199,8 +1460,12 @@ impl GraphSource {
     /// [`Self::project_wires`], then each UiNode's placement derived from
     /// what is wired into it, again until both settle: a wire from a member
     /// of a generic output only shows once its UiNode is bound. Then what
-    /// each wire takes to plug.
+    /// each wire takes to plug. What the graph holds off its canvas is bound first, once: nothing
+    /// of the user's is wired into it.
     pub(super) fn project_wires_and_bindings(&mut self) -> Result<()> {
+        for held in self.held.values_mut() {
+            bind_placement(&mut held.placement);
+        }
         self.project_wires()?;
         let order = self.dependency_order();
         // Each round settles at least one more UiNode down a chain.

@@ -1,13 +1,15 @@
 use super::bands::{read_bands, write_bands};
 use super::switcher::{CLIPS, LAYERS};
+use super::wires::wire_map;
 use super::{
-    BAKE_SETTING, BAND_ORDER, BANDS, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNED,
-    OWNED_ID, OWNED_OUTPUT, OWNER, POS, RESOLUTION_SCALE, SLOT_VALUES, SPLIT_PINS, TABLES,
-    TableFields, VALUES_SET_BY_OWNER, child_map, child_map_or_inserted, child_of, from_loro,
-    insert_child, remove_child, scene_child, to_loro,
+    BAKE_SETTING, BAND_ORDER, BANDS, BRIDGE, ENABLED, FILTER, HOP, KIND_VARIANT, NODE_KIND, NODES,
+    OWNED, OWNED_ID, OWNED_OUTPUT, OWNER, POS, RENDERER, RESOLUTION_SCALE, SLOT_VALUES, SPLIT_PINS,
+    StoredHeld, TABLES, TableFields, VALUES_SET_BY_OWNER, child_map, child_map_or_inserted,
+    from_loro, insert_child, scene as scene_map, scene_child, to_loro,
 };
-use crate::document::Owner;
-use crate::document::{HolderId, NodeId, PinAddress, QualityTrade, SceneId, StoredKind, input_id};
+use crate::document::{
+    HeldAt, HolderId, NodeId, Owner, PinAddress, QualityTrade, SceneId, StoredKind, input_id,
+};
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use coollab_formats::InlineScene;
@@ -39,7 +41,6 @@ pub(in crate::document) struct StoredNode {
     tables: BTreeMap<String, TableFields>,
     pub enabled: bool,
     pub filter: ParticleFilter<NodeId>,
-    pub owner: Option<Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     /// Under the keys [`RESOLUTION_SCALE`] and [`BAKE_SETTING`], each written alone.
     #[serde(flatten)]
@@ -145,12 +146,56 @@ pub(in crate::document) fn nest_flat_owned(
     }
 }
 
+/// `nodes`, the UiNodes of a graph as the document stores them by id, less each a document of
+/// format 14 or older stores there for its graph to hold off its canvas - a particle scene's
+/// renderer, its owner `Owner::Scene`, or a step of a wire's bridge, its owner `Owner::Wire`: they
+/// are returned as a newer document stores them ([`RENDERER`], [`BRIDGE`]), marked
+/// [`StoredHeld::of_an_older_format`], stored where they are.
+pub(in crate::document) fn nest_flat_held(
+    nodes: &mut BTreeMap<NodeId, serde_json::Value>,
+) -> BTreeMap<NodeId, StoredHeld> {
+    let flat: Vec<(NodeId, HeldAt)> = (nodes.iter())
+        .filter_map(|(id, raw)| {
+            let at = match owner_of(raw)? {
+                Owner::Scene => HeldAt::Renderer,
+                Owner::Wire { node, input, hop } => HeldAt::BridgeStep {
+                    wire: InPin {
+                        node,
+                        input: input_id(input.as_str()),
+                    },
+                    hop,
+                },
+                Owner::Input { .. } => return None,
+            };
+            Some((*id, at))
+        })
+        .collect();
+    (flat.into_iter())
+        .filter_map(|(id, at)| {
+            let raw = nodes.remove(&id)?;
+            let held = StoredHeld {
+                at,
+                raw,
+                of_an_older_format: true,
+            };
+            Some((id, held))
+        })
+        .collect()
+}
+
 /// The UiNode `raw`, a UiNode as [`node_read`] gives it, feeds as the function of its input, and
 /// that input, for one a document of format 13 or older stores beside its owner; `None` for any
 /// other.
 pub(in crate::document) fn fed_owner(raw: &serde_json::Value) -> Option<(NodeId, SlotId)> {
-    let owner = serde_json::from_value::<Option<Owner>>(raw.get(OWNER)?.clone()).ok()??;
-    owner.fed().map(|(node, input)| (node, input.clone()))
+    owner_of(raw)?
+        .fed()
+        .map(|(node, input)| (node, input.clone()))
+}
+
+/// What a document of format 14 or older stores as the owner of the UiNode `raw`, a UiNode as
+/// [`node_read`] gives it: one it stores beside what holds it; `None` for any other.
+pub(in crate::document) fn owner_of(raw: &serde_json::Value) -> Option<Owner> {
+    serde_json::from_value::<Option<Owner>>(raw.get(OWNER)?.clone()).ok()?
 }
 
 impl StoredNode {
@@ -180,7 +225,39 @@ pub(in crate::document) fn insert_node(
     let node = insert_child(doc, scene, NODES, &id.to_string())?;
     write_fresh_node_fields(&node, kind)?;
     write_pos(&node, pos)?;
-    write_owner(&node, None, &BTreeMap::new())
+    write_values_set_by_owner(&node, &BTreeMap::new())
+}
+
+/// Adds the placement `id`, of `kind`, which the graph `scene` holds off its canvas `at`: under
+/// [`RENDERER`] in its scene's map, or under [`BRIDGE`] in the map of the wire whose step it is,
+/// which it goes with. Returns where it is stored.
+pub(in crate::document) fn insert_held(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: NodeId,
+    at: HeldAt,
+    kind: &StoredKind,
+) -> Result<StoredAt> {
+    let (holders, kind_of_holder) = match at {
+        HeldAt::Renderer => (
+            child_map_or_inserted(&scene_map(doc, scene)?, RENDERER)?,
+            HolderKind::Renderer,
+        ),
+        HeldAt::BridgeStep { wire, .. } => (
+            child_map_or_inserted(&wire_map(doc, scene, wire)?, BRIDGE)?,
+            HolderKind::BridgeStep { wire },
+        ),
+    };
+    let node = holders
+        .insert_container(&id.to_string(), LoroMap::new())
+        .internal_context("could not add a held node to the document")?;
+    write_fresh_node_fields(&node, kind)?;
+    write_values_set_by_owner(&node, &BTreeMap::new())?;
+    if let HeldAt::BridgeStep { hop, .. } = at {
+        node.insert(HOP, i64::from(hop))
+            .internal_context("could not write the step of a bridge")?;
+    }
+    Ok(StoredAt::root(kind_of_holder, id.into()))
 }
 
 /// Adds the placement `id`, of `kind`, as the function of the input `input` of `owner`, a
@@ -249,14 +326,13 @@ pub(in crate::document) fn set_bake(
     write_bake(&node(doc, scene, at)?, bake)
 }
 
-pub(in crate::document) fn set_owner(
+pub(in crate::document) fn set_values_set_by_owner(
     doc: &LoroDoc,
     scene: SceneId,
     at: &StoredAt,
-    owner: Option<&Owner>,
     values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
 ) -> Result<()> {
-    write_owner(&node(doc, scene, at)?, owner, values_set_by_owner)
+    write_values_set_by_owner(&node(doc, scene, at)?, values_set_by_owner)
 }
 
 pub(in crate::document) fn set_enabled(
@@ -278,10 +354,13 @@ pub(in crate::document) fn set_filter(
 }
 
 /// Removes what is stored `at`, with what is nested in it: a UiNode on the canvas or nested in
-/// its owner, a Switcher's clip or layer, or a placement nested in one.
+/// its owner, a Switcher's clip or layer, a placement held off a graph's canvas, or a placement
+/// nested in one.
 pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, at: &StoredAt) -> Result<()> {
     let Some((input, holder)) = at.inputs.split_last() else {
-        return remove_child(doc, scene, at.kind.key(), &at.root_key());
+        return holders_map(doc, scene, at.kind)?
+            .delete(&at.root_key())
+            .with_internal_context(|| format!("could not remove {} from the document", at.root));
     };
     let holder = StoredAt {
         inputs: holder.to_vec(),
@@ -388,9 +467,12 @@ pub(in crate::document) fn parse_node(node: serde_json::Value) -> Result<StoredN
 }
 
 /// The map stored `at`, holding a UiNode's fields: a canvas UiNode, a Switcher's clip or layer
-/// (which holds its values and what is nested in it), or a placement nested in one ([`OWNED`]).
+/// (which holds its values and what is nested in it), a placement held off a graph's canvas, or a
+/// placement nested in one ([`OWNED`]).
 pub(super) fn node(doc: &LoroDoc, scene: SceneId, at: &StoredAt) -> Result<LoroMap> {
-    let mut map = child_of(doc, scene, at.kind.key(), &at.root_key())?;
+    let key = at.root_key();
+    let mut map = child_map(&holders_map(doc, scene, at.kind)?, &key)
+        .with_internal_context(|| format!("{} is not in scene {scene}", at.root))?;
     for input in &at.inputs {
         map = (child_map(&map, OWNED))
             .and_then(|owned| child_map(&owned, input.as_str()))
@@ -399,41 +481,70 @@ pub(super) fn node(doc: &LoroDoc, scene: SceneId, at: &StoredAt) -> Result<LoroM
     Ok(map)
 }
 
-/// The maps of a scene holding what holds inputs, each keyed by id: the one table of them, which
-/// the writers ([`StoredAt`]) and the merge review (`field_at`) read.
+/// The maps holding what holds inputs, each keyed by id - a scene's, and a wire's bridge -: the
+/// one table of them, which the writers ([`StoredAt`]) and the merge review (`field_at`) read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::document) enum HolderKind {
-    /// A graph's UiNodes, and a document of format 13 or older's placements nested in an input.
+    /// A graph's UiNodes, and a document of format 14 or older's placements nested in an input or
+    /// held off its canvas.
     Node,
     /// A Switcher's clips.
     Clip,
     /// A Switcher's layers.
     Layer,
+    /// A particle scene's renderer, while it places none of its own: at most one.
+    Renderer,
+    /// The steps of the bridge of the wire into `wire`, in its map.
+    BridgeStep { wire: InPin<NodeId> },
 }
 
 impl HolderKind {
-    const ALL: [HolderKind; 3] = [HolderKind::Node, HolderKind::Clip, HolderKind::Layer];
+    /// Those whose map is a scene's.
+    const OF_A_SCENE: [HolderKind; 4] = [
+        HolderKind::Node,
+        HolderKind::Clip,
+        HolderKind::Layer,
+        HolderKind::Renderer,
+    ];
 
-    /// The key of its map in its scene's.
+    /// The key of its map in its scene's, or for a bridge's steps in its wire's.
     pub fn key(self) -> &'static str {
         match self {
             HolderKind::Node => NODES,
             HolderKind::Clip => CLIPS,
             HolderKind::Layer => LAYERS,
+            HolderKind::Renderer => RENDERER,
+            HolderKind::BridgeStep { .. } => BRIDGE,
         }
     }
 
     /// The kind whose map is keyed `key` in a scene's; `None` for any other key.
     pub fn of_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.key() == key)
+        Self::OF_A_SCENE.into_iter().find(|kind| kind.key() == key)
     }
 
     /// What holds inputs keyed `key` in its map.
     pub fn holder(self, key: &str) -> Result<HolderId> {
         Ok(match self {
-            HolderKind::Node | HolderKind::Clip => HolderId::Node(key.parse()?),
+            HolderKind::Node
+            | HolderKind::Clip
+            | HolderKind::Renderer
+            | HolderKind::BridgeStep { .. } => HolderId::Node(key.parse()?),
             HolderKind::Layer => HolderId::Layer(key.parse()?),
         })
+    }
+}
+
+/// The map of `kind` of the scene `scene`, its holders keyed by id.
+fn holders_map(doc: &LoroDoc, scene: SceneId, kind: HolderKind) -> Result<LoroMap> {
+    match kind {
+        HolderKind::BridgeStep { wire } => child_map(&wire_map(doc, scene, wire)?, BRIDGE)
+            .with_internal_context(|| {
+                format!("the wire into {wire:?} in scene {scene} holds no bridge")
+            }),
+        HolderKind::Node | HolderKind::Clip | HolderKind::Layer | HolderKind::Renderer => {
+            scene_child(doc, scene, kind.key())
+        }
     }
 }
 
@@ -604,15 +715,11 @@ fn write_bake(node: &LoroMap, bake: BakeSetting) -> Result<()> {
         .internal_context("could not write a node's bake switch")
 }
 
-/// Written whole, with the values it declares: set together, when the UiNode is placed for its
-/// owner, or taken from it.
-pub(super) fn write_owner(
+/// Written whole: set when the placement is placed for its holder, or taken from it.
+pub(super) fn write_values_set_by_owner(
     node: &LoroMap,
-    owner: Option<&Owner>,
     values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
 ) -> Result<()> {
-    node.insert(OWNER, to_loro(&owner)?)
-        .internal_context("could not write a node's owner")?;
     node.insert(VALUES_SET_BY_OWNER, to_loro(values_set_by_owner)?)
         .internal_context("could not write the values a node's owner declares")
 }

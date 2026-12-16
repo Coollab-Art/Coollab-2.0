@@ -124,6 +124,7 @@ fn fountain_graph() -> Result<UiGraph> {
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new("origin")?),
             conversion: None,
+            bridge: Vec::new(),
         }]
         .into_iter()
         .chain(SoftDisk::wires(5, 3)?)
@@ -154,6 +155,7 @@ fn root() -> Result<UiGraph> {
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new(GRAPH_UI_NODE_PIN)?),
             conversion: None,
+            bridge: Vec::new(),
         }],
     ))
 }

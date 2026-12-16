@@ -5,7 +5,7 @@ use crate::TableUse;
 use crate::graph_scene::wired_type;
 use crate::particle_scene::{ParticleScene, RuleReflection, reflected_in_scene_of};
 use crate::ui_graph::NodeId;
-use crate::ui_graph::{Owner, UiGraph, UiNode, UiNodeIndex, at_node};
+use crate::ui_graph::{UiGraph, UiNode, UiNodeIndex, at_node};
 use compiler::particles::{
     Conflict, DeclaredInstance, DeclaredSources, HirParticleSystem, ParticleFilter,
     ParticlePopulation, ParticleRule, ParticleRuleInstance, ParticleSources, ParticleTableSpawner,
@@ -231,9 +231,8 @@ impl<'a> ParticleSystemUiNodes<'a> {
         let mut authored: Vec<(usize, ParticleFilter<NodeId>)> = Vec::new();
         let mut packs: Vec<(usize, usize, ParticleFilter<NodeId>)> = Vec::new();
         for (index, node) in parts.ui_graph.nodes.iter().enumerate() {
-            // Left out, kept with its wiring, whatever it is. The renderer the scene owns draws
-            // only when no other does, which the lowering decides.
-            if !node.enabled || node.owner == Some(Owner::Scene) {
+            // Left out, kept with its wiring, whatever it is.
+            if !node.enabled {
                 continue;
             }
             let index = UiNodeIndex(index);
@@ -610,7 +609,7 @@ impl<'a> ParticleSystemUiNodes<'a> {
     }
 
     /// The renderers drawing its particles. With none, the renderer the scene owns draws them
-    /// (`Owner::Scene`, placed by its document).
+    /// (`UiGraph::renderer`, placed by its document).
     // TODO(Particles) alpha blending composed in any order, once step 11's forward pass brings
     // order-independent transparency: the images' light is added, which only additive renderers
     // draw, and their alphas combine as coverage (`HirAddedImages`).

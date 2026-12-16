@@ -2,8 +2,8 @@
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
 use super::{
-    Document, HolderId, InputValues, NestedPlacement, NodeId, Placement, ProjectedNode, SceneId,
-    UiNodeKind, output_id,
+    Document, HeldAt, HolderId, InputValues, NestedPlacement, NodeId, Placement, ProjectedNode,
+    SceneId, UiNodeKind, output_id,
 };
 use coollab_formats::NestedUiPlacement;
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
@@ -107,13 +107,20 @@ impl Document {
                 to: index_of(wire.to.node)?,
                 to_input: input.path.clone(),
                 conversion: source.conversion(wire.to).cloned(),
+                bridge: (source.bridge_steps(wire.to).into_iter())
+                    .map(|(_, step)| compiled_placement(&step.placement))
+                    .collect(),
             });
         }
+        let renderer = (source.held.values())
+            .find(|held| held.at == HeldAt::Renderer)
+            .map(|held| compiled_placement(&held.placement));
 
         Ok(UiGraph {
             scene,
             nodes: ui_nodes,
             connections,
+            renderer,
             resolution_scale: source.resolution_scale(),
             owned_entry_copies: entry.dependencies().owned_entry_copies.clone(),
         })
@@ -121,21 +128,15 @@ impl Document {
 
     /// The UiNode `node` of the authored scene `scene` alone in its graph, unwired but for what is
     /// nested in it, at the scene's resolution scale: what it shows is what the scene computes of
-    /// it. Owned by none, even one nested in an input: its owner, left out, would place it, so a
-    /// UiNode read from it would find it built by nobody.
+    /// it. A placement nested in an input, or held off the canvas, is a UiNode of its own there.
     pub fn ui_graph_of_node_alone(&self, scene: SceneId, node: NodeId) -> Result<UiGraph> {
         #[cfg(any(test, feature = "test-support"))]
         (self.scenes_translated).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let source = (self.scene(scene).and_then(|scene| scene.graph_source()))
             .with_internal_context(|| format!("scene {scene} is no graph"))?;
-        let alone = match (source.node(node), source.nested_placement_of(node)) {
-            (Some(placed), _) => {
-                let mut alone = ui_node(node, &placed.payload);
-                alone.owner = None;
-                alone
-            }
-            // A placement nested in an input, as a UiNode of its own.
-            (None, Some(nested)) => ui_graph::UiNode::placing(compiled_placement(nested)),
+        let alone = match (source.node(node), source.placement_off_canvas(node)) {
+            (Some(placed), _) => ui_node(node, &placed.payload),
+            (None, Some(placement)) => ui_graph::UiNode::placing(compiled_placement(placement)),
             (None, None) => {
                 return Err(internal_error!(
                     "node {node} is not in the graph of its scene"
@@ -178,7 +179,6 @@ fn ui_node(id: NodeId, node: &ProjectedNode) -> ui_graph::UiNode {
     };
     ui_node.enabled = node.node.enabled();
     ui_node.filter = node.node.filter().clone();
-    ui_node.owner = node.node.owner().cloned();
     ui_node
 }
 

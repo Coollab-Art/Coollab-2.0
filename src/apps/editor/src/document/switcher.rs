@@ -912,7 +912,7 @@ mod tests {
             }
             .apply(&mut document)
             .unwrap();
-            assert_eq!(document.outermost_owner(nested), owner);
+            assert_eq!(document.outermost_holder(nested), owner);
         }
     }
 

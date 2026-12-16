@@ -6,7 +6,7 @@
 //! and what it does while hidden. Two sessions adding a column at once each add their own; two
 //! filling one cell: the document keeps both clips, the merge review moves one.
 
-use super::nodes::{StoredAt, node, write_fresh_node_fields, write_owner};
+use super::nodes::{StoredAt, node, write_fresh_node_fields, write_values_set_by_owner};
 use super::{
     NAME, ORDER, OWNED, SLOT_VALUES, child_of, from_loro, insert_child, parse_keys, remove_child,
     scene, to_loro,
@@ -147,7 +147,7 @@ pub(in crate::document) fn insert_clip(
 ) -> Result<()> {
     let clip = insert_child(doc, scene, CLIPS, &id.to_string())?;
     write_fresh_node_fields(&clip, kind)?;
-    write_owner(&clip, None, &BTreeMap::new())?;
+    write_values_set_by_owner(&clip, &BTreeMap::new())?;
     clip.insert_container(OWNED, LoroMap::new())
         .internal_context("could not add a clip to the document")?;
     write_cell(&clip, cell)

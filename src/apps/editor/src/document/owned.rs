@@ -1,25 +1,25 @@
-//! What a graph places itself, which the canvas hides: the functions placed into inputs nothing
-//! else is wired into - their defaults, or the scenes the user picks -, each a placement nested in
-//! the one whose input it feeds (`scene_format::ScenePlacement::nested`), and the UiNodes the graph
-//! owns ([`ui_graph::Owner`]), the renderer of a particle scene placing none and the steps of a
-//! bridge. The document converges to holding them, and the tables of its placements' inputs, after
-//! each command, and after what changes it off the history
+//! What a graph places itself, which the canvas hides, none of it a UiNode: the functions placed
+//! into inputs nothing else is wired into - their defaults, or the scenes the user picks -, each a
+//! placement nested in the one whose input it feeds (`scene_format::ScenePlacement::nested`), and
+//! what it holds off its canvas ([`HeldAt`]): the renderer of a particle scene placing none, and
+//! the steps of a wire's bridge. The document converges to holding them, and the tables of its
+//! placements' inputs, after each command, and after what changes it off the history
 //! ([`Document::converge_owned_nodes_and_tables`]).
 
 use super::scene::{GraphSource, NestedAt};
-use super::{Document, Edit, HolderId, NodeId, StoredKind, input_id, output_id};
+use super::{Document, Edit, HeldAt, HolderId, NodeId, StoredKind, input_id, output_id};
 use coollab_formats::UiNodeKind;
 use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{
-    self, BridgedWire, ImplicitRenderer, NestedToPlace, OwnedNodesView, OwnedPlan, Producer,
+    BridgedWire, HeldBy, ImplicitRenderer, NestedToPlace, OwnedNodesView, OwnedPlan, Producer,
     UiNodeView, owned_id, places_a_renderer, plan_owned_nodes,
 };
 use coollab_scenes::SceneLibrary;
-use egui::Pos2;
 use egui_noodle::InPin;
 use scene_format::{SceneId, Scenes};
 use slots::{BoundTypes, Dimension, InputSlot, Interface, SlotId, SlotPath};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, internal_error};
@@ -58,26 +58,28 @@ impl Document {
         Some(NodeId::placing(nested.placement.id))
     }
 
-    /// The UiNodes the wire into `to` goes through, owned by it, in order
-    /// (`ui_graph::Owner::Wire`).
-    pub fn bridge_nodes(&self, to: InPin<NodeId>) -> Vec<NodeId> {
+    /// The steps of the bridge the wire into `to` goes through, in order
+    /// ([`HeldAt::BridgeStep`]).
+    pub fn bridge_steps(&self, to: InPin<NodeId>) -> Vec<NodeId> {
         let Some(source) = self.graph_source_of(to.node) else {
             return Vec::new();
         };
-        let Some(slot) = (source.node(to.node))
-            .and_then(|node| node.payload.derived().input_pin(to.input))
-            .map(|pin| pin.path.slot.clone())
-        else {
+        (source.bridge_steps(to).into_iter())
+            .map(|(step, _)| step)
+            .collect()
+    }
+
+    /// The steps of the bridges of the wires into `node` ([`HeldAt::BridgeStep`]).
+    pub fn bridge_steps_into(&self, node: NodeId) -> Vec<NodeId> {
+        let Some(source) = self.graph_source_of(node) else {
             return Vec::new();
         };
-        let mut steps: Vec<(u8, NodeId)> = (source.owned_by.get(&to.node).into_iter().flatten())
-            .filter_map(|owned| match source.node(*owned)?.payload.node.owner()? {
-                ui_graph::Owner::Wire { input, hop, .. } if *input == slot => Some((*hop, *owned)),
-                ui_graph::Owner::Wire { .. } | ui_graph::Owner::Scene => None,
-            })
-            .collect();
-        steps.sort();
-        steps.into_iter().map(|(_, step)| step).collect()
+        (source.held.iter())
+            .filter(
+                |(_, held)| matches!(held.at, HeldAt::BridgeStep { wire, .. } if wire.node == node),
+            )
+            .map(|(step, _)| *step)
+            .collect()
     }
 
     /// The interface of the entry `node` places, as a scene ([`coollab_formats::UiNodeKind::placed_entry`]):
@@ -127,23 +129,6 @@ impl Document {
         (self.function_inputs(node).into_iter()).find(|input| input.id() == slot)
     }
 
-    /// The UiNodes `owner` owns, and those they own in turn, outermost first. A cycle of owners
-    /// is refused where an owner is set (`Edit::SetOwner`), so the walk ends.
-    pub fn owned_descendants(&self, owner: NodeId) -> Vec<NodeId> {
-        let Some(source) = self.graph_source_of(owner) else {
-            return Vec::new();
-        };
-        let mut descendants = Vec::new();
-        let mut owners = vec![owner];
-        while let Some(owner) = owners.pop() {
-            for owned in source.owned_by.get(&owner).into_iter().flatten() {
-                descendants.push(*owned);
-                owners.push(*owned);
-            }
-        }
-        descendants
-    }
-
     /// `holder`, and the placements nested in it at any depth, as the functions of their inputs:
     /// what removing it removes with it.
     pub fn nested_in(&self, holder: impl Into<HolderId>) -> BTreeSet<HolderId> {
@@ -161,24 +146,17 @@ impl Document {
             .collect()
     }
 
-    /// What shows `node`: for a placement nested in an input, the canvas UiNode, or the
-    /// Switcher's clip or layer, holding it; then the owner of a canvas UiNode's owner, up to one
-    /// no UiNode owns; `node` itself when none owns it, or its scene does (a renderer it places).
-    pub fn outermost_owner(&self, node: NodeId) -> HolderId {
-        let mut outermost = (self.nested_at(node)).map_or(HolderId::Node(node), |at| at.path.root);
-        while let Some(owner) = (outermost.node())
-            .and_then(|node| self.node(node))
-            .and_then(|it| it.payload.node.owner())
-            .and_then(ui_graph::Owner::node)
-        {
-            outermost = HolderId::Node(owner);
+    /// What shows `node`: for a placement nested in an input, what holds it off any other - the
+    /// canvas UiNode, the Switcher's clip or layer, or a placement its graph holds off its canvas;
+    /// for a step of a wire's bridge, the UiNode the wire goes into; else `node` itself, a scene's
+    /// renderer among them, which no UiNode shows.
+    pub fn outermost_holder(&self, node: NodeId) -> HolderId {
+        let root = (self.nested_at(node)).map_or(HolderId::Node(node), |at| at.path.root);
+        let held = (root.node()).and_then(|root| Some(self.graph_source_of(root)?.held(root)?.at));
+        match held {
+            Some(HeldAt::BridgeStep { wire, .. }) => HolderId::Node(wire.node),
+            Some(HeldAt::Renderer) | None => root,
         }
-        outermost
-    }
-
-    /// Whether setting `owner` as the UiNode owning `owned` would make a cycle of owners.
-    pub(super) fn makes_a_cycle_of_owners(&self, owned: NodeId, owner: NodeId) -> bool {
-        owner == owned || self.owned_descendants(owned).contains(&owner)
     }
 
     /// Why each UiNode's defaults cannot be placed, as the convergence found since the last
@@ -188,11 +166,11 @@ impl Document {
     }
 
     /// Makes the document hold what each graph places itself, and nothing else, and the table of
-    /// each Table input of its placements, through `apply`: each owned UiNode or nested placement
-    /// whose owner is gone or no longer reads it, or whose scene is gone, removed with what it
-    /// holds - its owner then places its default, or says nothing is picked -, then the defaults
-    /// of each input nothing feeds, and a particle scene's renderer while it places none
-    /// (`ui_graph::plan_owned_nodes`). With `library`, a project lacking the renderer's copy gets
+    /// each Table input of its placements, through `apply`: each held or nested placement whose
+    /// holder is gone or no longer reads it, or whose scene is gone, removed with what it holds -
+    /// its holder then places its default, or says nothing is picked -, then the defaults of each
+    /// input nothing feeds, a particle scene's renderer while it places none, and the steps of
+    /// each wire's bridge (`ui_graph::plan_owned_nodes`). With `library`, a project lacking the renderer's copy gets
     /// it first, and an authored scene the copies its image Inputs' default functions resolve to
     /// (`Self::owned_entry_copy_edits`). Run after every command, in its undo entry, and after
     /// what changes the document off the history. A UiNode whose interface is not ready yet gets
@@ -281,7 +259,7 @@ pub fn nesting_edit(owner: HolderId, input: SlotId, nested: NestedToPlace) -> Ed
 }
 
 /// What applies `plan`, of the graph `source` of the scene `scene`: each function of an input
-/// nested in its owner, each owned UiNode placed at its owner.
+/// nested in its holder, each placement the graph holds off its canvas held where it goes.
 fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<Vec<Edit>> {
     // One nested in another removed goes with it.
     let removed: BTreeSet<NodeId> = plan.removed.iter().copied().map(node_of).collect();
@@ -299,26 +277,22 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
         .filter(|node| !nested_in_removed(*node))
         .map(Edit::RemoveNode)
         .collect();
-    let mut positions = BTreeMap::new();
-    for owned in plan.placed {
-        let kind = StoredKind::placing_scene(owned.scene);
-        let pos = match owned.owner.node() {
-            Some(owner) => (positions.get(&owner).copied())
-                .or_else(|| Some(source.node(owner)?.pos))
-                .with_internal_context(|| format!("placing a node for node {owner}, gone"))?,
-            None => Pos2::ZERO,
+    for held in plan.held {
+        let at = match held.held_by {
+            HeldBy::Scene => HeldAt::Renderer,
+            HeldBy::Wire { node, input, hop } => HeldAt::BridgeStep {
+                wire: InPin {
+                    node,
+                    input: input_id(input.as_str()),
+                },
+                hop,
+            },
         };
-        positions.insert(owned.id, pos);
-        edits.push(Edit::AddNode {
-            id: owned.id,
+        edits.push(Edit::AddHeld {
+            id: NodeId::placing(held.id),
             scene,
-            kind,
-            pos,
-        });
-        edits.push(Edit::SetOwner {
-            id: owned.id,
-            owner: Some(owned.owner.into()),
-            values_set_by_owner: BTreeMap::new(),
+            at,
+            kind: StoredKind::placing_scene(held.scene),
         });
     }
     for (owner, input, nested) in plan.nested {
@@ -348,12 +322,38 @@ pub fn owned_node_id(owner: NodeId, input: &SlotId, scene: SceneId) -> NodeId {
 }
 
 impl GraphSource {
-    /// What the planner reads `id` as: a placement nested in an input, else a UiNode.
+    /// What the planner reads `id` as: a placement nested in an input or held off the canvas,
+    /// else a UiNode.
     fn producer_of(&self, id: NodeId) -> Producer {
-        match self.nested_at(id) {
-            Some(_) => Producer::Placement(id.of_its_placement()),
-            None => Producer::UiNode(id),
+        match self.node(id) {
+            Some(_) => Producer::UiNode(id),
+            None => Producer::Placement(id.of_its_placement()),
         }
+    }
+
+    /// What is held off its canvas as the placement `id`, or nested in an input as it.
+    pub(super) fn placement_off_canvas(&self, id: NodeId) -> Option<&super::Placement> {
+        match self.held(id) {
+            Some(held) => Some(&held.placement),
+            None => self.nested_placement_of(id),
+        }
+    }
+
+    /// What holds the placement it holds off its canvas `at`, as the planner reads it: `None` for
+    /// a step of a wire into an input its UiNode does not draw yet.
+    fn held_by(&self, at: HeldAt) -> Option<HeldBy> {
+        Some(match at {
+            HeldAt::Renderer => HeldBy::Scene,
+            HeldAt::BridgeStep { wire, hop } => HeldBy::Wire {
+                node: wire.node,
+                input: (self.node(wire.node)?.payload.derived())
+                    .input_pin(wire.input)?
+                    .path
+                    .slot
+                    .clone(),
+                hop,
+            },
+        })
     }
 }
 
@@ -374,18 +374,18 @@ pub(super) fn nested_under(
     })
 }
 
-/// What [`plan_owned_nodes`] reads of a graph: its canvas UiNodes and the placements nested in
-/// them, each kind setting no values - the planner reads none.
+/// What [`plan_owned_nodes`] reads of a graph: its canvas UiNodes, what it holds off its canvas,
+/// and the placements nested in them, each kind setting no values - the planner reads none.
 struct PlanView<'a> {
     source: &'a GraphSource,
     placed: Vec<Placed>,
 }
 
-/// A canvas UiNode or a nested placement, as [`PlanView`] holds it.
+/// A canvas UiNode, a held or a nested placement, as [`PlanView`] holds it.
 struct Placed {
     id: Producer,
     kind: UiNodeKind<()>,
-    owner: Option<ui_graph::Owner>,
+    held_by: Option<HeldBy>,
     nested_in: Option<(Producer, SlotId)>,
     enabled: bool,
 }
@@ -395,23 +395,32 @@ impl<'a> PlanView<'a> {
         let canvas = (source.nodes()).map(|(id, node)| Placed {
             id: Producer::UiNode(id),
             kind: node.payload.node.kind().with_values(()),
-            owner: node.payload.node.owner().cloned(),
+            held_by: None,
             nested_in: None,
             enabled: node.payload.node.enabled(),
+        });
+        let held = (source.held.iter()).filter_map(|(id, held)| {
+            Some(Placed {
+                id: Producer::Placement(id.of_its_placement()),
+                kind: UiNodeKind::Placement(held.placement.with_values(())),
+                held_by: Some(source.held_by(held.at)?),
+                nested_in: None,
+                enabled: true,
+            })
         });
         let nested = (source.nested.iter()).filter_map(|(id, at)| {
             let placement = source.nested_placement(&at.path)?;
             Some(Placed {
                 id: Producer::Placement(id.of_its_placement()),
                 kind: UiNodeKind::Placement(placement.with_values(())),
-                owner: None,
+                held_by: None,
                 nested_in: Some((source.producer_of(at.holder.node()?), at.input.clone())),
                 enabled: true,
             })
         });
         Self {
             source,
-            placed: canvas.chain(nested).collect(),
+            placed: canvas.chain(held).chain(nested).collect(),
         }
     }
 }
@@ -423,8 +432,8 @@ impl OwnedNodesView for PlanView<'_> {
         (self.placed.iter())
             .map(|placed| UiNodeView {
                 id: placed.id,
-                kind: &placed.kind,
-                owner: placed.owner.clone(),
+                kind: Cow::Borrowed(&placed.kind),
+                held_by: placed.held_by.clone(),
                 nested_in: (placed.nested_in.as_ref()).map(|(holder, input)| (*holder, input)),
                 enabled: placed.enabled,
             })
@@ -449,7 +458,7 @@ impl OwnedNodesView for PlanView<'_> {
         let id = node_of(node);
         match source.node(id) {
             Some(node) => node.payload.node.tables().contains_key(slot),
-            None => (source.nested_placement_of(id))
+            None => (source.placement_off_canvas(id))
                 .is_some_and(|placement| placement.values.values.tables.contains_key(slot)),
         }
     }
@@ -459,7 +468,7 @@ impl OwnedNodesView for PlanView<'_> {
         let id = node_of(node);
         let derived = match source.node(id) {
             Some(node) => Some(node.payload.derived()),
-            None => (source.nested_placement_of(id)).map(|placement| &placement.values.derived),
+            None => (source.placement_off_canvas(id)).map(|placement| &placement.values.derived),
         };
         derived.is_some_and(|derived| derived.is_function_argument(input))
     }

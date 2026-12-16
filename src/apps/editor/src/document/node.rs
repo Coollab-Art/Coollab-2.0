@@ -70,10 +70,10 @@ pub type Placement = coollab_formats::Placement<ProjectedValues>;
 /// A placement nested in an input of another, as the function placed there.
 pub type NestedPlacement = coollab_formats::NestedUiPlacement<ProjectedValues>;
 
-/// What placed an owned UiNode, or a placement nested in an input, as the document and the
-/// clipboard store it: the stored shape of each variant of [`ui_graph::Owner`] is its own,
-/// untagged. In memory, a canvas UiNode's is a [`ui_graph::Owner`] ([`UiNode::owner`]), and a
-/// placement nested in an input is held by its owner's ([`NestedPlacement`]).
+/// What holds a placement off its scene's canvas, as the clipboard carries it, beside its
+/// holder, and as a document of format 14 or older stored it, a UiNode of its own. In memory, a
+/// placement nested in an input is held by its holder ([`NestedPlacement`]), a renderer or a step
+/// of a bridge by its graph ([`HeldAt`]).
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
@@ -82,54 +82,75 @@ pub enum Owner {
     /// The placement `node`, whose input `input` it feeds: the input's default function, or one
     /// the user picked or collapsed into it, alike, nested in it
     /// (`scene_format::ScenePlacement::nested`). Never a wire of the user's: a wire reading its
-    /// owner as a function takes the input as an argument, ignoring it. A document of format 13
-    /// or older stores it as a UiNode of its own, beside its owner, with a wire into its input.
+    /// holder as a function takes the input as an argument, ignoring it. A document of format 13
+    /// or older stores it as a UiNode of its own, beside its holder, with a wire into its input.
     Input { node: NodeId, input: SlotId },
-    /// What owns a UiNode where it compiles.
-    #[serde(untagged)]
-    Compiled(ui_graph::Owner),
+    /// The particle scene, which draws its particles with it while it places no renderer of its
+    /// own ([`HeldAt::Renderer`]).
+    Scene,
+    /// The wire into the input `input` of `node`, whose bridge it is the step `hop` of
+    /// ([`HeldAt::BridgeStep`]).
+    Wire {
+        node: NodeId,
+        input: SlotId,
+        hop: u8,
+    },
 }
 
 impl Owner {
-    /// The placement whose input it feeds, and that input; `None` for one owning a UiNode where
-    /// it compiles.
+    /// The placement whose input it feeds, and that input; `None` for a renderer or a step of a
+    /// bridge.
     pub fn fed(&self) -> Option<(NodeId, &SlotId)> {
         match self {
             Owner::Input { node, input } => Some((*node, input)),
-            Owner::Compiled(_) => None,
+            Owner::Scene | Owner::Wire { .. } => None,
         }
     }
 
-    /// The UiNode its id is derived from: its owner, or the target of the wire owning it; `None`
-    /// for the scene's own.
+    /// The UiNode its id is derived from: its holder, or the target of the wire whose bridge it
+    /// is a step of; `None` for the scene's renderer.
     pub fn node(&self) -> Option<NodeId> {
         match self {
-            Owner::Input { node, .. } => Some(*node),
-            Owner::Compiled(owner) => owner.node(),
+            Owner::Input { node, .. } | Owner::Wire { node, .. } => Some(*node),
+            Owner::Scene => None,
         }
     }
 
-    /// The id of the UiNode placing `scene` it owns, were [`Self::node`] `node`; `None` for the
-    /// scene's own, which is no derived id.
+    /// The id of the placement of `scene` it holds, were [`Self::node`] `node`; `None` for the
+    /// scene's renderer, whose id derives from its scene ([`ui_graph::implicit_renderer_id`]).
     pub fn derived_id(&self, node: NodeId, scene: SceneId) -> Option<NodeId> {
         match self {
             Owner::Input { input, .. } => Some(super::owned_node_id(node, input, scene)),
-            Owner::Compiled(owner) => owner.derived_id(node, scene),
-        }
-    }
-
-    /// It, owning a UiNode where it compiles; `None` for one nested in an input.
-    pub fn compiled(&self) -> Option<&ui_graph::Owner> {
-        match self {
-            Owner::Input { .. } => None,
-            Owner::Compiled(owner) => Some(owner),
+            Owner::Wire { input, hop, .. } => Some(NodeId::placing(ui_graph::bridge_step_id(
+                node, input, *hop, scene,
+            ))),
+            Owner::Scene => None,
         }
     }
 }
 
-impl From<ui_graph::Owner> for Owner {
-    fn from(owner: ui_graph::Owner) -> Self {
-        Owner::Compiled(owner)
+/// Where a placement its graph holds off its canvas is (`GraphSource::held`): nothing the user
+/// placed, the graph places it, and it goes with what holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum HeldAt {
+    /// The renderer drawing its particle scene's particles while it places none of its own
+    /// (`ui_graph::UiGraph::renderer`).
+    Renderer,
+    /// The step `hop` of the bridge of the wire into `wire` (`ui_graph::UiConnection::bridge`).
+    BridgeStep { wire: InPin<NodeId>, hop: u8 },
+}
+
+impl HeldAt {
+    /// What [`Owner`] it is, the wire into `wire` going into the input `input` of its UiNode.
+    pub fn owner(self, input: impl FnOnce(InPin<NodeId>) -> Option<SlotId>) -> Option<Owner> {
+        match self {
+            HeldAt::Renderer => Some(Owner::Scene),
+            HeldAt::BridgeStep { wire, hop } => Some(Owner::Wire {
+                node: wire.node,
+                input: input(wire)?,
+                hop,
+            }),
+        }
     }
 }
 
@@ -144,6 +165,8 @@ pub enum PlacementAt {
     Nested { owner: HolderId, input: SlotId },
     /// A clip, in the cell `cell` of the Switcher scene `scene`.
     InCell { scene: SceneId, cell: GridCell },
+    /// Held off the canvas of the authored scene `scene`, `at`.
+    Held { scene: SceneId, at: HeldAt },
 }
 
 /// The way to a placement nested in an input: what holds it off any other - a canvas UiNode, a
@@ -186,10 +209,6 @@ pub struct UiNode {
     /// particle for any other UiNode. Beside `kind`, like `enabled`.
     /// Recompiles when it changes.
     pub(super) filter: ParticleFilter<NodeId>,
-    /// What placed it, which the canvas hides it inside: the particle scene for the renderer it
-    /// draws with, or the wire whose bridge it is a step of; `None` for a UiNode the user placed.
-    /// Recompiles when it changes.
-    pub(super) owner: Option<ui_graph::Owner>,
 }
 
 /// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
@@ -282,7 +301,6 @@ pub struct AuthoredUiNode {
     pub enabled: bool,
     pub filter: ParticleFilter<NodeId>,
     pub quality: QualityTrade,
-    pub owner: Option<ui_graph::Owner>,
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
 }
 
@@ -298,7 +316,6 @@ impl AuthoredUiNode {
             enabled: true,
             filter: ParticleFilter::default(),
             quality: QualityTrade::default(),
-            owner: None,
             values_set_by_owner: BTreeMap::new(),
         }
     }
@@ -315,7 +332,6 @@ impl AuthoredUiNode {
             enabled,
             filter,
             quality,
-            owner,
             values_set_by_owner,
         } = self;
         let places_a_scene = kind.intrinsic::<PlacementValues>().is_none();
@@ -346,7 +362,6 @@ impl AuthoredUiNode {
             split_pins,
             enabled,
             filter,
-            owner,
         }
     }
 }
@@ -443,11 +458,6 @@ impl UiNode {
     /// The project's scene it places, as a scene or a pack: see [`UiNodeKind::scene`].
     pub fn scene(&self) -> Option<SceneId> {
         self.kind.scene()
-    }
-
-    /// What placed it, hiding it inside; `None` for a UiNode the user placed.
-    pub fn owner(&self) -> Option<&ui_graph::Owner> {
-        self.owner.as_ref()
     }
 
     /// The values its owner's default sets on its inputs.
@@ -548,12 +558,12 @@ mod tests {
                 node,
                 input: input.clone(),
             },
-            Owner::Compiled(ui_graph::Owner::Scene),
-            Owner::Compiled(ui_graph::Owner::Wire {
+            Owner::Scene,
+            Owner::Wire {
                 node,
                 input,
                 hop: 1,
-            }),
+            },
         ];
         let stored = owners
             .each_ref()

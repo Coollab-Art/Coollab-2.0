@@ -36,8 +36,8 @@
 //! subtype (`insert_conversions`), a plug with several readings through the conversion the user
 //! chose on the wire (`UiConnection::conversion`), or each part's default, made an explicit
 //! conversion HirNode here. A wire `plug` refuses is an error naming the UiNodes that could be
-//! inserted between its ends. A wire `plug` routes through a bridge goes through the hidden UiNodes
-//! it owns (`bridges.rs`).
+//! inserted between its ends. A wire `plug` routes through a bridge goes through the placements of
+//! its bridge's scenes nested in it (`UiConnection::bridge`, `bridges.rs`).
 
 mod bridges;
 mod owned;
@@ -50,7 +50,7 @@ mod wiring;
 pub use bridges::{BridgedWire, bridge_step_id, bridge_step_pins};
 pub use compiler::particles::ColumnOverride;
 pub use owned::{
-    DefaultToPlace, ImplicitRenderer, NestedToPlace, OwnedNode, OwnedNodesView, OwnedPlan,
+    DefaultToPlace, HeldToPlace, ImplicitRenderer, NestedToPlace, OwnedNodesView, OwnedPlan,
     UiNodeView, defaults_to_place, implicit_renderer_id, output_feeding, owned_id,
     place_owned_defaults, placed_table, places_a_renderer, plan_owned_nodes,
 };
@@ -69,7 +69,6 @@ use crate::{
     AuthoredSceneKind, CompileTimeValues, InputDeclaration, NestedUiPlacement, OutputDeclaration,
     Placement, StoredKind, UiNodeKind,
 };
-use bridges::routed_through_bridges;
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::HirValueFunction;
@@ -173,10 +172,6 @@ pub struct UiNode {
     /// Which particles a rule's stages run on, or a renderer draws, its sources by the UiNode
     /// placing each in its particle scene: every particle for any other UiNode.
     pub filter: ParticleFilter<NodeId>,
-    /// What placed it, hidden from the canvas; `None` for a UiNode the user placed. The function
-    /// placed into an input is no UiNode, but a placement nested in its owner's
-    /// ([`scene_format::ScenePlacement::nested`]).
-    pub owner: Option<Owner>,
 }
 
 /// What a UiNode intrinsic to its scene holds that a placement holds itself ([`UiNode::intrinsic`]).
@@ -186,17 +181,16 @@ struct Intrinsic {
     nested: BTreeMap<SlotId, NestedUiPlacement>,
 }
 
-/// What placed an owned UiNode ([`UiNode::owner`]).
-#[derive(
-    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum Owner {
-    /// The particle scene holding it: the renderer drawing its particles while it places none
-    /// of its own ([`implicit_renderer_id`]).
+/// What holds a placement apart from the canvas and from any input: the particle scene drawing
+/// with it, or the wire its bridge routes through it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum HeldBy {
+    /// The particle scene: the renderer drawing its particles while it places none of its own
+    /// ([`UiGraph::renderer`]).
     Scene,
-    /// The wire into the input `input` of the UiNode `node`, which a bridge routes through it, its
-    /// `hop`-th scene ([`BridgedWire`]): a wire is keyed by its target, one per input.
+    /// The wire into the input `input` of the UiNode `node`, its bridge routing it through the
+    /// placement, its `hop`-th scene ([`UiConnection::bridge`]): a wire is keyed by its target, one
+    /// per input.
     Wire {
         node: NodeId,
         input: SlotId,
@@ -204,38 +198,9 @@ pub enum Owner {
     },
 }
 
-impl Owner {
-    /// The UiNode its id is derived from: the target of the wire owning it; `None` for the
-    /// scene's own.
-    pub fn node(&self) -> Option<NodeId> {
-        match self {
-            Owner::Wire { node, .. } => Some(*node),
-            Owner::Scene => None,
-        }
-    }
-
-    /// The id of the UiNode placing `scene` it owns, were [`Self::node`] `node`; `None` for the
-    /// scene's own, which is no derived id.
-    pub fn derived_id(&self, node: NodeId, scene: SceneId) -> Option<NodeId> {
-        match self {
-            Owner::Wire { input, hop, .. } => Some(bridge_step_id(node, input, *hop, scene)),
-            Owner::Scene => None,
-        }
-    }
-
-    /// Whether lowering its owner places it: the scene's own renderer; never one a wire is routed
-    /// through, placed as any other UiNode.
-    pub fn is_placed_by_its_owner(&self) -> bool {
-        match self {
-            Owner::Scene => true,
-            Owner::Wire { .. } => false,
-        }
-    }
-}
-
 impl UiNode {
     /// The UiNode `id` of `kind`, labelled `label` where it places a scene, as placed: stepped
-    /// every frame, enabled, nothing split nor set on it, owned by no UiNode.
+    /// every frame, enabled, nothing split nor set on it.
     pub fn new(id: NodeId, label: impl Into<String>, kind: StoredKind) -> Self {
         Self::of_kind(
             id,
@@ -275,7 +240,6 @@ impl UiNode {
             input_default: None,
             enabled: true,
             filter: ParticleFilter::default(),
-            owner: None,
         }
     }
 
@@ -365,10 +329,9 @@ impl UiNode {
             input_default,
             enabled,
             filter,
-            owner,
         } = self;
         (self.id(), split_inputs).hash(compiled);
-        (enabled, filter, owner).hash(compiled);
+        (enabled, filter).hash(compiled);
         for (input, function) in (intrinsic.iter()).flat_map(|intrinsic| &intrinsic.nested) {
             (input, &function.output).hash(compiled);
             function.placement.hash_compiled(compiled);
@@ -386,7 +349,7 @@ impl UiNode {
 /// and the input by `SlotPath`, never by position: an index breaks as soon
 /// as the scene gains a pin, silently re-pointing every wire after it
 /// (`173-Editor Graph Preview.md`).
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone)]
 pub struct UiConnection {
     pub from: UiNodeIndex,
     pub from_output: SlotPath,
@@ -396,6 +359,28 @@ pub struct UiConnection {
     /// made); `None` for each part's default. One no longer offered - the
     /// types changed - falls back to the default, with a warning.
     pub conversion: Option<Conversion>,
+    /// The placements of the scenes its bridge routes it through, in order (`slots::Bridge`): its
+    /// source wired into the first's input, each one's output into the next's, the last's into its
+    /// target, with `conversion`. Empty for a wire plugging as it is. Nested in it: gone with it.
+    pub bridge: Vec<Placement>,
+}
+
+impl Hash for UiConnection {
+    fn hash<H: Hasher>(&self, compiled: &mut H) {
+        let UiConnection {
+            from,
+            from_output,
+            to,
+            to_input,
+            conversion,
+            bridge,
+        } = self;
+        (from, from_output, to, to_input, conversion).hash(compiled);
+        for step in bridge {
+            step.hash_compiled(compiled);
+            step.hash_values(compiled);
+        }
+    }
 }
 
 impl UiConnection {
@@ -409,6 +394,7 @@ impl UiConnection {
             to,
             to_input: SlotPath::parse(input)?,
             conversion: None,
+            bridge: Vec::new(),
         })
     }
 }
@@ -431,6 +417,9 @@ pub struct UiGraph {
     /// to (`scene_format::Scene::with_owned_entry_copies`). Also the copies of the scenes
     /// its wires' bridges route them through (`slots::BridgeStep::entry`).
     pub owned_entry_copies: BTreeMap<LibraryEntryId, SceneId>,
+    /// The renderer a particle scene draws its particles with while it places none of its own
+    /// ([`implicit_renderer_id`]); `None` for any other scene.
+    pub renderer: Option<Placement>,
 }
 
 impl UiGraph {
@@ -442,7 +431,13 @@ impl UiGraph {
             connections,
             resolution_scale: ResolutionScale::ONE,
             owned_entry_copies: BTreeMap::new(),
+            renderer: None,
         }
+    }
+
+    /// The placements it holds off its canvas: its renderer, then each step of its wires' bridges.
+    pub fn held(&self) -> impl Iterator<Item = &Placement> {
+        (self.renderer.iter()).chain(self.connections.iter().flat_map(|wire| &wire.bridge))
     }
 }
 
@@ -486,9 +481,14 @@ impl UiGraph {
             connections,
             resolution_scale,
             owned_entry_copies,
+            renderer,
         } = self;
         split_hashes(|compiled, interface_only| {
             (scene, connections, resolution_scale).hash(compiled);
+            if let Some(renderer) = renderer {
+                renderer.hash_compiled(compiled);
+                renderer.hash_values(compiled);
+            }
             // What its scene resolves them to: the UiNodes placing it place them.
             owned_entry_copies.hash(interface_only);
             for node in nodes {
@@ -570,9 +570,8 @@ pub fn build_scene_graph(
             .fix("add an Output node, and wire what the scene makes into it"));
     }
     let wanted: Vec<UiNodeIndex> = outputs.values().map(|(index, _)| *index).collect();
-    let routed = routed_through_bridges(ui_graph, scenes)?;
     let mut lowering = SceneLowering::new(
-        &routed,
+        ui_graph,
         scenes,
         AuthoredSceneKind::Graph,
         Vec::new(),
@@ -656,9 +655,8 @@ pub fn build_preview_graph(
     scenes: &Scenes,
 ) -> Result<(HirGraph, Vec<Error>)> {
     let mut graph = HirGraph::new();
-    let routed = routed_through_bridges(ui_graph, scenes)?;
     let mut lowering = SceneLowering::new(
-        &routed,
+        ui_graph,
         scenes,
         AuthoredSceneKind::Graph,
         Vec::new(),
@@ -754,31 +752,13 @@ pub(crate) fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode>
 }
 
 /// The UiNodes `wanted` depend on, dependency-first (a post-order walk up
-/// the wires). Errors on a cycle, which a `HirGraph` cannot express. A UiNode
-/// its owner places ([`Owner::is_placed_by_its_owner`]) is left out, unless
-/// wanted, and its producers count as its owner's: a function nested in an input is no UiNode.
+/// the wires). Errors on a cycle, which a `HirGraph` cannot express.
 pub(crate) fn upstream_of(ui_graph: &UiGraph, wanted: &[UiNodeIndex]) -> Result<Vec<UiNodeIndex>> {
     let (order, cycle_at) = utils::producers_first(wanted.iter().copied(), |index| {
-        let mut producers = Vec::new();
-        let mut to_visit = vec![index];
-        let mut visited = BTreeSet::new();
-        while let Some(reader) = to_visit.pop() {
-            if !visited.insert(reader) {
-                continue;
-            }
-            for connection in (ui_graph.connections.iter()).filter(|wire| wire.to == reader) {
-                let placed_by_its_owner =
-                    node_at(ui_graph, connection.from).is_ok_and(|producer| {
-                        (producer.owner.as_ref()).is_some_and(Owner::is_placed_by_its_owner)
-                    });
-                if placed_by_its_owner {
-                    to_visit.push(connection.from);
-                } else {
-                    producers.push(connection.from);
-                }
-            }
-        }
-        producers
+        (ui_graph.connections.iter())
+            .filter(|wire| wire.to == index)
+            .map(|wire| wire.from)
+            .collect()
     });
     if let Some(index) = cycle_at {
         let name = node_at(ui_graph, index).map_or(Cow::Borrowed("?"), UiNode::label);

@@ -163,12 +163,14 @@ struct NodeMenu {
 }
 
 /// `nodes` of `document` as the canvas shows them: a placement nested in an input - a function
-/// picked for it -, or a UiNode another owns, as its outermost owner
-/// (`Document::outermost_owner`), each once; none for what a Switcher's layer holds.
+/// picked for it -, or held off the canvas, as what shows it (`Document::outermost_holder`), each
+/// once; none for what a Switcher's layer holds, nor for a particle scene's renderer.
 pub fn shown_nodes(document: &Document, nodes: &[NodeId]) -> Vec<NodeId> {
     let mut shown: Vec<NodeId> = Vec::new();
     for node in nodes {
-        let Some(node) = document.outermost_owner(*node).node() else {
+        let Some(node) =
+            (document.outermost_holder(*node).node()).filter(|node| document.node(*node).is_some())
+        else {
             continue;
         };
         if !shown.contains(&node) {
@@ -316,16 +318,18 @@ impl NodeGraphState {
         self.set_selection(document, Selection::of_nodes([id]));
     }
 
-    /// Selects what the canvas shows of `selection`: a nested placement or a UiNode another owns
-    /// is never selected, its outermost owner is in its place, and a wire touching it is dropped.
+    /// Selects what the canvas shows of `selection`: a placement nested in an input or held off
+    /// the canvas is never selected, what shows it is in its place, and a wire touching it is
+    /// dropped.
     pub fn set_selection(&mut self, document: &Document, selection: Selection<NodeId>) {
-        let is_owned = |node: NodeId| document.outermost_owner(node) != HolderId::Node(node);
+        let is_off_canvas = |node: NodeId| document.outermost_holder(node) != HolderId::Node(node);
         let selection = Selection {
             nodes: (selection.nodes.into_iter())
-                .filter_map(|node| document.outermost_owner(node).node())
+                .filter_map(|node| document.outermost_holder(node).node())
+                .filter(|node| document.node(*node).is_some())
                 .collect(),
             wires: (selection.wires.into_iter())
-                .filter(|wire| !is_owned(wire.from.node) && !is_owned(wire.to.node))
+                .filter(|wire| !is_off_canvas(wire.from.node) && !is_off_canvas(wire.to.node))
                 .collect(),
         };
         if let Some(&only) = single(&selection.nodes) {

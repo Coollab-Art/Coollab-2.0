@@ -22,7 +22,8 @@ use crate::document::test_support::{
     SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, location, rule_entry,
 };
 use crate::document::{
-    NodeId, PinKind, PortableNode, PortableNodes, SceneId, StoredKind, TableAt, input_id, output_id,
+    HeldAt, NodeId, PinKind, PlacementAt, PortableNode, PortableNodes, SceneId, StoredKind,
+    TableAt, input_id, output_id,
 };
 use crate::errors::StatusKey;
 use crate::placeable;
@@ -407,10 +408,11 @@ fn a_rule_file_dropped_on_a_particle_scene_places_a_rule() {
     let particles = add_particle_scene(&mut editor);
     drop_spray_file(&mut editor, particles);
     let document = editor.document();
-    // Beside the renderer the scene places while it places none, hidden.
-    let (rule, node) = (document.scene_graph(particles).unwrap().nodes())
-        .find(|(_, node)| node.payload.node.owner().is_none())
-        .unwrap();
+    // The renderer the scene places while it places none is held off its canvas.
+    let [(rule, node)] = (document.scene_graph(particles).unwrap().nodes()).collect::<Vec<_>>()[..]
+    else {
+        panic!("not one node");
+    };
     assert!(node.payload.node.kind().rule().is_some());
     assert_eq!(input_names(&editor, rule), ["speed", "drive_velocity"]);
 }
@@ -762,9 +764,7 @@ fn an_exported_particle_scene_is_imported_as_one() {
     let (imported, _, _) = (document.authored_scenes())
         .find(|(_, scene, _)| scene.authored_kind() == Some(AuthoredSceneKind::Particles))
         .unwrap();
-    let held = (document.nodes()).find(|(id, node)| {
-        document.scene_of(*id) == Some(imported) && node.payload.node.owner().is_none()
-    });
+    let held = (document.nodes()).find(|(id, _)| document.scene_of(*id) == Some(imported));
     assert!(held.is_some_and(|(_, node)| node.payload.node.kind().rule().is_some()));
 }
 
@@ -1126,6 +1126,49 @@ fn a_particle_scene_with_no_renderer_draws_its_particles_as_sprites() {
         let status = (editor.errors.status(&key)).map(|report| report.error.to_string());
         assert!(status.is_none(), "{status:?}");
     }
+}
+
+/// The renderer a particle scene draws with while it places none is held off its canvas, no
+/// UiNode: placing one removes it in that command's undo entry, and deleting the scene removes it
+/// with the scene, each undo bringing it back.
+#[test]
+fn the_renderer_a_particle_scene_draws_with_goes_with_the_scene() {
+    let mut editor = TestEditor::new();
+    editor.add_blank_graph_scene();
+    let particles = add_particle_scene(&mut editor);
+    let renderer = held_renderer(&editor, particles).unwrap();
+    let graph = editor.document().scene_graph(particles).unwrap();
+    assert!(graph.node(renderer).is_none());
+
+    place_sprites(&mut editor, particles);
+    editor.settle();
+    assert_eq!(held_renderer(&editor, particles), None);
+    super::undo(&mut editor);
+    editor.settle();
+    assert_eq!(held_renderer(&editor, particles), Some(renderer));
+
+    editor
+        .run_command(scene::Delete { scene: particles })
+        .unwrap();
+    editor.settle();
+    assert!(editor.document().placement(renderer).is_none());
+    super::undo(&mut editor);
+    editor.settle();
+    assert_eq!(held_renderer(&editor, particles), Some(renderer));
+}
+
+/// The renderer the particle scene `scene` holds off its canvas while it places none.
+fn held_renderer(editor: &TestEditor, scene: SceneId) -> Option<NodeId> {
+    let document = editor.document();
+    (document.placements_in(scene).map(|(id, _)| id)).find(|id| {
+        matches!(
+            document.placement(*id).map(|view| view.at),
+            Some(PlacementAt::Held {
+                at: HeldAt::Renderer,
+                ..
+            })
+        )
+    })
 }
 
 /// The sprite renderer, placed in `scene`.
