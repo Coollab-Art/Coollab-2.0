@@ -585,6 +585,32 @@ mod tests {
         assert!(document.switcher(scene).unwrap().clips().is_empty());
     }
 
+    /// A placement nested in a clip or a layer is shown by the clip or the layer holding it.
+    #[test]
+    fn what_a_clip_or_a_layer_holds_is_shown_by_it() {
+        let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
+        let (scene, layer, columns) = switcher(&mut document, &mut minter);
+        let cell = GridCell {
+            layer,
+            column: columns[0],
+        };
+        let clip = add_clip(&mut document, &mut minter, scene, cell);
+        for owner in [HolderId::Node(clip), HolderId::Layer(layer)] {
+            let nested: NodeId = minter.mint();
+            Edit::AddOwned {
+                id: nested,
+                owner,
+                input: coollab_formats::blend_input(),
+                output: egui_noodle::OutputId(0),
+                kind: scene_kind(&mut document, "post.fs"),
+                values_set_by_owner: BTreeMap::new(),
+            }
+            .apply(&mut document)
+            .unwrap();
+            assert_eq!(document.outermost_owner(nested), owner);
+        }
+    }
+
     /// A column set on a layer's selection is what the value store reads under the layer's id.
     #[test]
     fn a_layer_selection_set_on_its_values_is_what_the_value_store_reads() {

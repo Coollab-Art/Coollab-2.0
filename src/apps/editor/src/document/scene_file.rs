@@ -181,7 +181,9 @@ impl PortableNodes {
             let Some(holder) = at.holder.node() else {
                 continue;
             };
-            let Some(pos) = (document.node(document.outermost_owner(nested_id))).map(|it| it.pos)
+            let Some(pos) = (document.outermost_owner(nested_id).node())
+                .and_then(|owner| document.node(owner))
+                .map(|it| it.pos)
             else {
                 continue;
             };

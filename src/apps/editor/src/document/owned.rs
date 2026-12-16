@@ -160,18 +160,17 @@ impl Document {
             .collect()
     }
 
-    /// The canvas UiNode the canvas shows `node` inside: the one holding it for a placement
-    /// nested in an input, then the owner of its owner, up to one no UiNode owns; `node` itself
-    /// when none owns it, or its scene does (a renderer it places).
-    pub fn outermost_owner(&self, node: NodeId) -> NodeId {
-        let mut outermost = (self.graph_source_of(node))
-            .and_then(|source| source.nested_at(node)?.path.root.node())
-            .unwrap_or(node);
-        while let Some(owner) = (self.node(outermost))
+    /// What shows `node`: for a placement nested in an input, the canvas UiNode, or the
+    /// Switcher's clip or layer, holding it; then the owner of a canvas UiNode's owner, up to one
+    /// no UiNode owns; `node` itself when none owns it, or its scene does (a renderer it places).
+    pub fn outermost_owner(&self, node: NodeId) -> HolderId {
+        let mut outermost = (self.nested_at(node)).map_or(HolderId::Node(node), |at| at.path.root);
+        while let Some(owner) = (outermost.node())
+            .and_then(|node| self.node(node))
             .and_then(|it| it.payload.node.owner())
             .and_then(ui_graph::Owner::node)
         {
-            outermost = owner;
+            outermost = HolderId::Node(owner);
         }
         outermost
     }

@@ -164,11 +164,13 @@ struct NodeMenu {
 
 /// `nodes` of `document` as the canvas shows them: a placement nested in an input - a function
 /// picked for it -, or a UiNode another owns, as its outermost owner
-/// (`Document::outermost_owner`), each once.
+/// (`Document::outermost_owner`), each once; none for what a Switcher's layer holds.
 pub fn shown_nodes(document: &Document, nodes: &[NodeId]) -> Vec<NodeId> {
     let mut shown: Vec<NodeId> = Vec::new();
     for node in nodes {
-        let node = document.outermost_owner(*node);
+        let Some(node) = document.outermost_owner(*node).node() else {
+            continue;
+        };
         if !shown.contains(&node) {
             shown.push(node);
         }
@@ -317,10 +319,10 @@ impl NodeGraphState {
     /// Selects what the canvas shows of `selection`: a nested placement or a UiNode another owns
     /// is never selected, its outermost owner is in its place, and a wire touching it is dropped.
     pub fn set_selection(&mut self, document: &Document, selection: Selection<NodeId>) {
-        let is_owned = |node: NodeId| document.outermost_owner(node) != node;
+        let is_owned = |node: NodeId| document.outermost_owner(node) != HolderId::Node(node);
         let selection = Selection {
             nodes: (selection.nodes.into_iter())
-                .map(|node| document.outermost_owner(node))
+                .filter_map(|node| document.outermost_owner(node).node())
                 .collect(),
             wires: (selection.wires.into_iter())
                 .filter(|wire| !is_owned(wire.from.node) && !is_owned(wire.to.node))
