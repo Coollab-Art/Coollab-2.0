@@ -17,9 +17,9 @@ use crate::ui_node_kind::value_encoding;
 use crate::{AuthoredSceneKind, NestedUiPlacement, Placement};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirConvertTo, HirStored, HirSwitcher};
+use compiler::ir::{HirConvertTo, HirSwitcher, baked_as_image_data};
 use compiler::pin::{
-    InputPinGroup, IntoOutputPin, OutputPin, PinType, TypedAtConstruction, baked_data_type,
+    InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction,
 };
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyInteger, DtyNumber, WhileHidden};
 use runtime::{EntryDeclaration, Key, UiNodePath, ValueKey};
@@ -423,7 +423,7 @@ impl SwitcherScene {
             composite = layer_composite;
             warnings.extend(layer_warnings.into_iter().map(located));
         }
-        let image = as_image_data(graph, composite)?;
+        let image = shown_image_data(graph, composite)?;
         graph.add_output(SWITCHER_OUTPUT, image);
         Ok(warnings)
     }
@@ -535,13 +535,8 @@ impl SwitcherScene {
         let slot = (inputs.iter())
             .find(|input| input.contract.id.as_str() == id)
             .with_internal_context(|| format!("a layer holds no value '{id}'"))?;
-        let fields = slot.fields(Dimension::default());
-        let declaration = EntryDeclaration {
-            data_type: DataType::Slot(slot.contract.slot_type()),
-            label: format!("{} of {}", slot.label(Dimension::default()), layer.name),
-            default: (fields.default.clone())
-                .with_internal_context(|| format!("a layer's value '{id}' has a default"))?,
-        };
+        let label = format!("{} of {}", slot.label(Dimension::default()), layer.name);
+        let declaration = EntryDeclaration::of_slot(slot, label)?;
         let key = ValueKey::AuthoredValue {
             scene: self.switcher.scene,
             of: layer.id.as_authored(),
@@ -572,7 +567,7 @@ impl SwitcherScene {
             ),
             BTreeMap::new(),
         )?;
-        let shown = as_image_data(&mut body, shown)?;
+        let shown = shown_image_data(&mut body, shown)?;
         body.set_output(shown);
         Ok((body, warnings))
     }
@@ -612,7 +607,7 @@ impl SwitcherScene {
             ),
             passed,
         )?;
-        let shown = as_image_data(&mut body, shown)?;
+        let shown = shown_image_data(&mut body, shown)?;
         body.set_output(shown);
         Ok((body, warnings))
     }
@@ -644,18 +639,12 @@ impl SceneFormat for SwitcherScene {
 
 /// `producer` as the ImageData a body or the Switcher gives: a function of a position baked at
 /// the render size, as an image Output bakes one.
-fn as_image_data(
+fn shown_image_data(
     graph: &mut HirGraph,
     producer: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let PinType::ValueFunction(function) = producer.pin_type() else {
-        return Ok(producer);
-    };
     // Of its own colour ValueType: a `Radiance` clip is converted as a `Color` reader reads it.
-    let image_type = baked_data_type(&function, &DataType::RADIANCE_IMAGE)?;
-    let mut baked = HirStored::at_render_size(image_type)?;
-    baked.image.connect(producer)?;
-    Ok(graph.add_node(baked).into_output_pin())
+    baked_as_image_data(graph, producer, &DataType::RADIANCE_IMAGE, None)
 }
 
 /// The input of `interface`, of the scene `placement` places, playing `part`: a user error where

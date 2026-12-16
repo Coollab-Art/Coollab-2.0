@@ -10,7 +10,7 @@ use crate::gpu_helpers::{
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
-    HirConvertImage, HirStored, IrGraph, ValueFunctionType, codegen,
+    HirConvertImage, IrGraph, baked_as_image_data, ValueFunctionType, codegen,
     verify_value_functions_stay_in_their_unit,
 };
 use crate::pin::{
@@ -208,12 +208,9 @@ fn brought_to_render_size(mut root: Box<dyn ErasedHirNode>) -> Result<Box<dyn Er
                 let drawn = (drawing.draw)(&mut graph, output.clone())?;
                 fitted_and_encoded(&mut graph, drawn, name)?
             }
-            Rendered::Baked(image_type) => {
-                let baked = {
-                    let mut baked = HirStored::at_render_size(image_type)?;
-                    baked.image.connect(output.clone())?;
-                    graph.add_node(baked)
-                };
+            Rendered::Baked(_) => {
+                let baked =
+                    baked_as_image_data(&mut graph, output.clone(), &DataType::ANY_IMAGE, None)?;
                 fitted_and_encoded(&mut graph, baked, name)?
             }
             Rendered::ReadOverTheFrame(function_type) => {

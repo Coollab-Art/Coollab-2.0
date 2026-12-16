@@ -1,6 +1,6 @@
-use crate::hir_graph::{DataOutputNode, HirNode};
+use crate::hir_graph::{DataOutputNode, HirGraph, HirNode};
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, OutputPin, TypedAtConstruction, same_as_pin};
+use crate::pin::{InputPin, OutputPin, PinType, TypedAtConstruction, baked_data_type, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedEncodings, Dilation, Held, ProducedEncoding, ResolutionSource, SampleType, SlotId,
@@ -137,6 +137,27 @@ impl HirStored {
             None => same_as_pin(&self.image.name),
         }
     }
+}
+
+/// `producer` as an ImageData, into `graph`: a ValueFunction baked into what a reader of `reader`
+/// reads ([`baked_data_type`]), at `size`, else at the render size, as an image output bakes one;
+/// data as it is.
+pub fn baked_as_image_data(
+    graph: &mut HirGraph,
+    producer: OutputPin<TypedAtConstruction>,
+    reader: &DataType,
+    size: Option<OutputPin<DtyImageSize>>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let PinType::ValueFunction(function) = producer.pin_type() else {
+        return Ok(producer);
+    };
+    let image_type = baked_data_type(&function, reader)?;
+    let mut baked = match size {
+        Some(size) => HirStored::sampled_at_size(image_type, size)?,
+        None => HirStored::at_render_size(image_type)?,
+    };
+    baked.image.connect(producer)?;
+    Ok(graph.add_node(baked))
 }
 
 /// An internal error where the storage requirement names `slot` the input giving its `name`,

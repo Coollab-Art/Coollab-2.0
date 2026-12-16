@@ -11,11 +11,11 @@ use crate::graph::Key;
 use crate::operations::Executable;
 use crate::operations::prelude::DataType;
 use crate::scene_id::SceneId;
-use slots::SlotPath;
+use slots::{Dimension, InputSlot, SlotPath};
 use slots::prelude::{EventValue, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
-use utils::{Result, internal_error};
+use utils::{OptionExt, Result, internal_error};
 use web_time::Instant;
 
 /// Which entry of a value store: what a compiled read names, and what a
@@ -87,6 +87,18 @@ pub struct EntryDeclaration {
 }
 
 impl EntryDeclaration {
+    /// The entry holding the value set on `slot`, labelled `label`, holding the slot's default
+    /// until written. An internal error for a slot of no default.
+    pub fn of_slot(slot: &InputSlot, label: String) -> Result<Self> {
+        let default = (slot.fields(Dimension::default()).default.clone())
+            .with_internal_context(|| format!("the input '{}' holding a value has no default", slot.contract.id))?;
+        Ok(Self {
+            data_type: DataType::Slot(slot.contract.slot_type()),
+            label,
+            default,
+        })
+    }
+
     /// Whether the entry may hold `value`: one exactly of its type
     /// ([`DataType::holds`]), as a pin asks of a value set on it.
     pub fn accepts(&self, value: &Value) -> bool {

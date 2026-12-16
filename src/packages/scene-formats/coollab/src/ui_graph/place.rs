@@ -10,10 +10,10 @@ use crate::{
     Placement, UiNodeKind, VALUE_INPUT, default_function_input, own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirStored, ValueFunctionType};
+use compiler::ir::{ValueFunctionType, baked_as_image_data};
 use compiler::particles::{carried_shape, shape_member_contract};
 use compiler::pin::{
-    IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction, baked_data_type,
+    IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
 };
 use compiler::{BoundFunction, BoundSlots, OutputsAs};
 use runtime::AuthoredId;
@@ -404,12 +404,7 @@ impl<'a> SceneLowering<'a> {
             .input(VALUE_INPUT)
             .internal_context("a Value or an Input of a value has an input holding it")?;
         self.verify_own_value_slot_unwired(index, &interface)?;
-        let declaration = EntryDeclaration {
-            data_type: DataType::Slot(slot.contract.slot_type()),
-            label: label.to_owned(),
-            default: (slot.fields(Dimension::Two).default.clone())
-                .internal_context("the input holding a value has a default")?,
-        };
+        let declaration = EntryDeclaration::of_slot(slot, label.to_owned())?;
         graph.stored_read(
             own_ui_node_value_key(self.host.scene, ui_node.id()),
             declaration,
@@ -514,17 +509,9 @@ impl<'a> SceneLowering<'a> {
         // storing it (`returned_code_type`) - is given as the image it is baked into at the
         // render size times the scene's resolution scale (`insert_bakes`), as an input requiring
         // stored data bakes it (a shape drawn, as a colour).
-        if let PinType::ValueFunction(function) = producer.pin_type()
-            && output.slot_type.is_function_of_a_position_2d()
-        {
+        if output.slot_type.is_function_of_a_position_2d() {
             let declared = DataType::Slot(output.slot_type.clone());
-            let image_type = baked_data_type(&function, &declared)?;
-            let mut baked = match self.scene_render_size {
-                Some(size) => HirStored::sampled_at_size(image_type, size)?,
-                None => HirStored::at_render_size(image_type)?,
-            };
-            baked.image.connect(producer)?;
-            producer = graph.add_node(baked);
+            producer = baked_as_image_data(graph, producer, &declared, self.scene_render_size)?;
         }
         Ok((
             OutputPins::new(vec![(GRAPH_UI_NODE_PIN.to_owned(), producer)]),
