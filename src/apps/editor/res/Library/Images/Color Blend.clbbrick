@@ -8,7 +8,7 @@ The hue and the saturation of the colour on top, with the luminance of the one b
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
-        {id: "opacity", type: "Percentage", default: 1},
+        {id: "opacity", type: "Percentage", default: 1, role: "blend.opacity"},
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
     keywords: ["colorize", "tint"],

@@ -90,7 +90,7 @@ const OVER_BLEND: &str = r#"
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", default: {r: 0, g: 0, b: 0, a: 1}, role: "blend.under", widget: "value"},
-        {id: "opacity", type: "Percentage", default: 1},
+        {id: "opacity", type: "Percentage", default: 1, role: "blend.opacity"},
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
 }

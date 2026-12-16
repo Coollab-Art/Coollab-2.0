@@ -8,7 +8,7 @@ Brightens the image below where the colour on top is dark: white on top leaves i
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
-        {id: "opacity", type: "Percentage", default: 1},
+        {id: "opacity", type: "Percentage", default: 1, role: "blend.opacity"},
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
 }

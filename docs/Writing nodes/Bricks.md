@@ -166,6 +166,7 @@ A role says what an input or the output is to the node, by the archetype part it
 | `generator.output`                     | What a generator makes out of nothing: Disk's shape, Checkerboard's image.    |
 | `modifier.input`, `modifier.output`    | What a modifier works on, and what it gives: Outline's shape, Invert Color's colour, Rotate's point - of any types, so a renderer (Soft Shape, a shape into its coverage) and an analyzer are modifiers too. |
 | `blend.over`, `blend.under`, `blend.output` | The two things a blend mixes, and the mix: Screen.                       |
+| `blend.opacity`                        | How much of its over a blend lays over its under, which a blend may declare and none needs: what a Switcher layer shows as its opacity. |
 | `transition.from`, `transition.to`, `transition.progress`, `transition.output` | What a transition goes from and to, how far along it is, and what it shows: Mix Colors. |
 | `sink.input`                           | What a sink sends out.                                                        |
 

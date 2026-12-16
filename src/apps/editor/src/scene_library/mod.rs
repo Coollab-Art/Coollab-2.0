@@ -176,7 +176,7 @@ mod tests {
     use slots::LibraryEntryId;
     use slots::prelude::Value;
     use slots::{
-        Arriving, ElementRole, GenericBound, GenericName, LeafType, Member, SimulationRole, SlotId,
+        ArchetypePart, Arriving, ElementRole, GenericBound, GenericName, LeafType, Member, SimulationRole, SlotId,
         SlotType, Table, ValueType, default_code_encoding,
     };
     use std::collections::{BTreeSet, HashSet};
@@ -504,6 +504,26 @@ void main() { gl_FragColor = vec4(1.0); }
             "{}",
             repeated.into_iter().collect::<Vec<_>>().join("\n")
         );
+    }
+
+    /// Every shipped blend of colours plays `blend.opacity`, which a Switcher's layer shows as its
+    /// opacity.
+    #[test]
+    fn every_shipped_blend_of_colours_plays_an_opacity() {
+        let scene_library = load_scene_library();
+        let mut missing = Vec::new();
+        for entry in scene_library.listed_entries() {
+            let interface = entry.interface();
+            let blends_colours =
+                (interface.input_playing(ArchetypePart::BlendOver)).is_some_and(|over| {
+                    (over.contract.slot_type().as_leaf())
+                        .is_some_and(|over| over.value_type().is_color())
+                });
+            if blends_colours && interface.input_playing(ArchetypePart::BlendOpacity).is_none() {
+                missing.push(entry.display_name().to_owned());
+            }
+        }
+        assert!(missing.is_empty(), "{}", missing.join("\n"));
     }
 
     fn is_for_tests_only(entry: &LibraryEntry) -> bool {

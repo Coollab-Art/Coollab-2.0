@@ -87,6 +87,7 @@ fn template_label(part: ArchetypePart) -> &'static str {
         ArchetypePart::TransitionProgress => "Progress",
         ArchetypePart::BlendOver => "Over",
         ArchetypePart::BlendUnder => "Under",
+        ArchetypePart::BlendOpacity => "Opacity",
         ArchetypePart::GeneratorOutput
         | ArchetypePart::ModifierInput
         | ArchetypePart::ModifierOutput

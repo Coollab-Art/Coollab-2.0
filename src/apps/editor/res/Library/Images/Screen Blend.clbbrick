@@ -9,7 +9,7 @@ As two slides projected on one wall, the result is never darker than either: bla
     inputs: [
         {id: "over", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "under", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
-        {id: "opacity", type: "Percentage", default: 1},
+        {id: "opacity", type: "Percentage", default: 1, role: "blend.opacity"},
     ],
     outputs: [{id: "main", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
     keywords: ["lighten"],

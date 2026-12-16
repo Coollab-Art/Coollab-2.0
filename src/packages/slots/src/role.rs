@@ -192,6 +192,10 @@ pub enum ArchetypePart {
     BlendUnder,
     #[strum(serialize = "blend.output")]
     BlendOutput,
+    /// How much of its over a blend lays over its under: a part a blend may play, which none
+    /// needs ([`Archetype::parts`]), what a Switcher's layer shows as its opacity.
+    #[strum(serialize = "blend.opacity")]
+    BlendOpacity,
 }
 
 /// What a scene is, derived from the archetype parts its slots play, never
@@ -752,6 +756,7 @@ impl ArchetypePart {
             | ArchetypePart::TransitionTo => true,
             ArchetypePart::SinkInput
             | ArchetypePart::TransitionProgress
+            | ArchetypePart::BlendOpacity
             | ArchetypePart::GeneratorOutput
             | ArchetypePart::ModifierOutput
             | ArchetypePart::TransitionOutput
@@ -782,6 +787,7 @@ impl ArchetypePart {
             ArchetypePart::BlendOver => "Blend: Over",
             ArchetypePart::BlendUnder => "Blend: Under",
             ArchetypePart::BlendOutput => "Blend: Output",
+            ArchetypePart::BlendOpacity => "Blend: Opacity",
         }
     }
 
@@ -801,6 +807,7 @@ impl ArchetypePart {
             ArchetypePart::TransitionProgress => Some("Progress"),
             ArchetypePart::BlendOver => Some("Over"),
             ArchetypePart::BlendUnder => Some("Under"),
+            ArchetypePart::BlendOpacity => Some("Opacity"),
         }
     }
 
@@ -821,7 +828,8 @@ impl ArchetypePart {
             | ArchetypePart::TransitionTo
             | ArchetypePart::TransitionProgress
             | ArchetypePart::BlendOver
-            | ArchetypePart::BlendUnder => Side::Input,
+            | ArchetypePart::BlendUnder
+            | ArchetypePart::BlendOpacity => Side::Input,
             ArchetypePart::GeneratorOutput
             | ArchetypePart::ModifierOutput
             | ArchetypePart::TransitionOutput
