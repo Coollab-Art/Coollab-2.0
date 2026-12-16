@@ -34,7 +34,7 @@ use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, user_error};
 
 runtime::authored_id_type!(
     /// Identifies a layer of a Switcher scene across every edit: what the values it holds are keyed
@@ -464,14 +464,16 @@ impl SwitcherScene {
         let (shown, mut warnings) = self.place_switcher(graph, layer, winning)?;
         let blend = (layer.nested.get(&blend_input()))
             .with_internal_context(|| format!("the layer '{}' has no blend", layer.name))?;
-        let parts = archetype_inputs(&self.scenes, &blend.placement)?;
+        let scene = blend.placement.scene(&self.scenes)?;
+        let interface = scene.interface().ready_or_error()?;
+        let playing = |part| input_playing(interface, part, &blend.placement);
         let passed = BTreeMap::from([
             (
-                parts.at(ArchetypePart::BlendOver, &blend.placement)?,
+                playing(ArchetypePart::BlendOver)?,
                 Wire::new(shown, None, None),
             ),
             (
-                parts.at(ArchetypePart::BlendUnder, &blend.placement)?,
+                playing(ArchetypePart::BlendUnder)?,
                 Wire::new(below, None, None),
             ),
         ]);
@@ -567,8 +569,12 @@ impl SwitcherScene {
     fn clip_body(&self, placement: &Placement) -> Result<(HirGraph, Vec<Error>)> {
         let scene = placement.scene(&self.scenes)?;
         let interface = scene.interface().ready_or_error()?;
-        let output = shown_output(interface)
-            .with_context(|| format!("the clip '{}' shows no image", placement.label))?;
+        let output = (interface.shown_image_output())
+            .map(|output| output.contract.id.clone())
+            .ok_or_else(|| {
+                user_error!("the clip '{}' shows no image", placement.label)
+                    .fix("place a scene giving an image in the cell")
+            })?;
         let mut body = HirGraph::new();
         let host = UiGraph::new(self.switcher.scene, Vec::new(), Vec::new());
         let mut lowering = self.lowering(&host);
@@ -590,22 +596,24 @@ impl SwitcherScene {
     /// progress in, fed to its parts, the image it makes out; and its warnings.
     fn transition_body(&self, transition: &NestedUiPlacement) -> Result<(HirGraph, Vec<Error>)> {
         let placement = &transition.placement;
-        let parts = archetype_inputs(&self.scenes, placement)?;
+        let scene = placement.scene(&self.scenes)?;
+        let interface = scene.interface().ready_or_error()?;
+        let playing = |part| input_playing(interface, part, placement);
         let mut body = HirGraph::new();
         let from = body.add_parameter::<DtyColorImage>("from");
         let to = body.add_parameter::<DtyColorImage>("to");
         let progress = body.add_parameter::<DtyNumber>("progress");
         let passed = BTreeMap::from([
             (
-                parts.at(ArchetypePart::TransitionFrom, placement)?,
+                playing(ArchetypePart::TransitionFrom)?,
                 Wire::new(from.into_output_pin(), None, None),
             ),
             (
-                parts.at(ArchetypePart::TransitionTo, placement)?,
+                playing(ArchetypePart::TransitionTo)?,
                 Wire::new(to.into_output_pin(), None, None),
             ),
             (
-                parts.at(ArchetypePart::TransitionProgress, placement)?,
+                playing(ArchetypePart::TransitionProgress)?,
                 Wire::new(progress.into_output_pin(), None, None),
             ),
         ]);
@@ -650,29 +658,6 @@ impl SceneFormat for SwitcherScene {
     }
 }
 
-/// The output a clip of a scene of `interface` shows: the one playing a generator's output where
-/// it gives a colour - a single one filling the image -, else its first image.
-fn shown_output(interface: &Interface) -> Result<SlotId> {
-    let generator = (interface.outputs.iter()).find(|output| {
-        let gives_a_colour = (output.contract.slot_type().as_leaf())
-            .is_some_and(|leaf| leaf.value_type().is_color());
-        let part = output
-            .contract
-            .role
-            .as_ref()
-            .and_then(|role| role.archetype_part());
-        part == Some(ArchetypePart::GeneratorOutput) && gives_a_colour
-    });
-    let image = || {
-        (interface.outputs.iter())
-            .find(|output| output.contract.slot_type().is_function_of_a_position_2d())
-    };
-    let output = generator.or_else(image).ok_or_else(|| {
-        user_error!("its scene gives no image").fix("place a scene giving an image in the cell")
-    })?;
-    Ok(output.contract.id.clone())
-}
-
 /// `producer` as the ImageData a body or the Switcher gives: a function of a position baked at
 /// the render size, as an image Output bakes one.
 fn as_image_data(
@@ -689,29 +674,16 @@ fn as_image_data(
     Ok(graph.add_node(baked).into_output_pin())
 }
 
-/// The inputs of the scene a placement places, by the archetype part each plays.
-struct ArchetypeInputs(Vec<(ArchetypePart, SlotId)>);
-
-/// The inputs of the scene `placement` places, among `scenes`, by the archetype part each plays.
-fn archetype_inputs(scenes: &Scenes, placement: &Placement) -> Result<ArchetypeInputs> {
-    let scene = placement.scene(scenes)?;
-    let interface = scene.interface().ready_or_error()?;
-    Ok(ArchetypeInputs(
-        (interface.inputs.iter())
-            .filter_map(|input| Some((input.archetype_part()?, input.contract.id.clone())))
-            .collect(),
-    ))
-}
-
-impl ArchetypeInputs {
-    /// The input playing `part`, of `placement`'s scene: a user error where none does.
-    fn at(&self, part: ArchetypePart, placement: &Placement) -> Result<SlotPath> {
-        let (_, id) = (self.0.iter())
-            .find(|(played, _)| *played == part)
-            .ok_or_else(|| {
-                user_error!("'{}' has no input playing {part}", placement.label)
-                    .fix("pick another one in the layer's Inspector")
-            })?;
-        Ok(SlotPath::of_slot(id.clone()))
-    }
+/// The input of `interface`, of the scene `placement` places, playing `part`: a user error where
+/// none does.
+fn input_playing(
+    interface: &Interface,
+    part: ArchetypePart,
+    placement: &Placement,
+) -> Result<SlotPath> {
+    let input = interface.input_playing(part).ok_or_else(|| {
+        user_error!("'{}' has no input playing {part}", placement.label)
+            .fix("pick another one in the layer's Inspector")
+    })?;
+    Ok(SlotPath::of_slot(input.contract.id.clone()))
 }

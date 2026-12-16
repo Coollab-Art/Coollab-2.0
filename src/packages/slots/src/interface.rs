@@ -574,6 +574,20 @@ impl Interface {
             .find(|output| output.contract.role == Some(Role::Archetype(part)))
     }
 
+    /// The output a scene shows as its image: the one playing a generator's output where it gives
+    /// a colour, else its first function of a 2D position; `None` for a scene showing none.
+    pub fn shown_image_output(&self) -> Option<&OutputSlot> {
+        let gives_a_colour = |output: &&OutputSlot| {
+            (output.contract.slot_type().as_leaf()).is_some_and(|leaf| leaf.value_type().is_color())
+        };
+        (self.output_playing(ArchetypePart::GeneratorOutput))
+            .filter(gives_a_colour)
+            .or_else(|| {
+                (self.outputs.iter())
+                    .find(|output| output.contract.slot_type().is_function_of_a_position_2d())
+            })
+    }
+
     /// The subject of a modifier drawing a Table (a Bundle) into what is no Table - particles
     /// into sprites -, unlike a table operation, which gives back a Table. Inside a particle
     /// scene, while no wire feeds it, the scene fills it with its particles. See
@@ -728,6 +742,50 @@ mod tests {
         assert_eq!(
             pin_label(None, Some(&Role::Seed), &radius).as_deref(),
             Some("Inner Radius")
+        );
+    }
+
+    /// A scene shows the colour its generator's output gives, before any other image it gives;
+    /// else its first image; a scene giving no function of a position shows none.
+    #[test]
+    fn a_scene_shows_its_generator_s_colour_first() {
+        let output = |id: &str, slot_type: LeafType, part: Option<ArchetypePart>| {
+            let contract = OutputSlotContract::new(
+                SlotId::new(id).unwrap(),
+                slot_type,
+                ProducedEncoding::AtRuntime,
+            );
+            OutputSlot::new(match part {
+                Some(part) => contract.with_role(Role::Archetype(part)),
+                None => contract,
+            })
+        };
+        let image = || LeafType::IMAGE;
+        let shown = |outputs: Vec<OutputSlot>| {
+            let interface = Interface {
+                outputs,
+                ..Interface::default()
+            };
+            (interface.shown_image_output()).map(|output| output.contract.id.to_string())
+        };
+        let generator = Some(ArchetypePart::GeneratorOutput);
+        assert_eq!(
+            shown(vec![
+                output("first", image(), None),
+                output("generated", image(), generator),
+            ]),
+            Some("generated".to_owned())
+        );
+        assert_eq!(
+            shown(vec![
+                output("number", LeafType::single(ValueType::Number), generator),
+                output("first", image(), None),
+            ]),
+            Some("first".to_owned())
+        );
+        assert_eq!(
+            shown(vec![output("number", LeafType::single(ValueType::Number), generator)]),
+            None
         );
     }
 }
