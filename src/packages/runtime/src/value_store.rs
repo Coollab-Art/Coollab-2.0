@@ -11,8 +11,8 @@ use crate::graph::Key;
 use crate::operations::Executable;
 use crate::operations::prelude::DataType;
 use crate::scene_id::SceneId;
-use slots::{Dimension, InputSlot, SlotPath};
 use slots::prelude::{EventValue, Value};
+use slots::{Dimension, InputSlot, SlotPath};
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use utils::{OptionExt, Result, internal_error};
@@ -90,8 +90,13 @@ impl EntryDeclaration {
     /// The entry holding the value set on `slot`, labelled `label`, holding the slot's default
     /// until written. An internal error for a slot of no default.
     pub fn of_slot(slot: &InputSlot, label: String) -> Result<Self> {
-        let default = (slot.fields(Dimension::default()).default.clone())
-            .with_internal_context(|| format!("the input '{}' holding a value has no default", slot.contract.id))?;
+        let default =
+            (slot.fields(Dimension::default()).default.clone()).with_internal_context(|| {
+                format!(
+                    "the input '{}' holding a value has no default",
+                    slot.contract.id
+                )
+            })?;
         Ok(Self {
             data_type: DataType::Slot(slot.contract.slot_type()),
             label,

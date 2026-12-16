@@ -176,8 +176,8 @@ mod tests {
     use slots::LibraryEntryId;
     use slots::prelude::Value;
     use slots::{
-        ArchetypePart, Arriving, ElementRole, GenericBound, GenericName, LeafType, Member, SimulationRole, SlotId,
-        SlotType, Table, ValueType, default_code_encoding,
+        ArchetypePart, Arriving, ElementRole, GenericBound, GenericName, LeafType, Member,
+        SimulationRole, SlotId, SlotType, Table, ValueType, default_code_encoding,
     };
     use std::collections::{BTreeSet, HashSet};
     use std::sync::Arc;
@@ -519,7 +519,11 @@ void main() { gl_FragColor = vec4(1.0); }
                     (over.contract.slot_type().as_leaf())
                         .is_some_and(|over| over.value_type().is_color())
                 });
-            if blends_colours && interface.input_playing(ArchetypePart::BlendOpacity).is_none() {
+            if blends_colours
+                && interface
+                    .input_playing(ArchetypePart::BlendOpacity)
+                    .is_none()
+            {
                 missing.push(entry.display_name().to_owned());
             }
         }

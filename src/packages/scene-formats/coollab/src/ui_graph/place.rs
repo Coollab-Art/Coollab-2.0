@@ -12,9 +12,7 @@ use crate::{
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{ValueFunctionType, baked_as_image_data};
 use compiler::particles::{carried_shape, shape_member_contract};
-use compiler::pin::{
-    IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction,
-};
+use compiler::pin::{IntoOutputPin, OutputPin, OutputPins, PinType, TypedAtConstruction};
 use compiler::{BoundFunction, BoundSlots, OutputsAs};
 use runtime::AuthoredId;
 use runtime::EntryDeclaration;

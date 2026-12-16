@@ -11,8 +11,8 @@ use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, Textur
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
-use runtime::{AuthoredId, Key};
 use runtime::operations::prelude::{DataType, DtyInteger, DtyNumber, WhileHidden};
+use runtime::{AuthoredId, Key};
 use slots::prelude::*;
 use slots::{ClockRole, InheritedRole, ResolvedConversion, Rounding, Stored};
 
@@ -30,7 +30,12 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         WhileHidden::Restart,
         Box::new(grey_of_its_own_time()?),
     )?;
-    switcher.add_clip(red, Key::of(&1), WhileHidden::Restart, Box::new(red_scene()))?;
+    switcher.add_clip(
+        red,
+        Key::of(&1),
+        WhileHidden::Restart,
+        Box::new(red_scene()),
+    )?;
 
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);

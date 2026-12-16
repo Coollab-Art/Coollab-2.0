@@ -21,11 +21,11 @@ use compiler::gpu_helpers::{
 use compiler::hir_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
-use runtime::{AuthoredId, Key};
 use runtime::operations::prelude::{
     DataType, DtyColorImage, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter,
     WhileHidden,
 };
+use runtime::{AuthoredId, Key};
 use slots::prelude::*;
 use slots::{AcceptedEncodings, Encoding, ResolvedConversion, Rounding, Stored};
 use slots::{ClockRole, InheritedRole};

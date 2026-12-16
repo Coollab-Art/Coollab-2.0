@@ -564,7 +564,13 @@ mod tests {
         assert!(view.derived().interface().is_some());
         let switcher = document.to_switcher(scene).unwrap();
         assert_eq!(switcher.clips.len(), 1);
-        assert_eq!(switcher.clips[0].cell, GridCell { layer, column: columns[1] });
+        assert_eq!(
+            switcher.clips[0].cell,
+            GridCell {
+                layer,
+                column: columns[1]
+            }
+        );
     }
 
     #[test]

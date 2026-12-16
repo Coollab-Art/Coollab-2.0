@@ -18,17 +18,15 @@ use crate::{AuthoredSceneKind, NestedUiPlacement, Placement};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirConvertTo, HirSwitcher, baked_as_image_data};
-use compiler::pin::{
-    InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction,
-};
+use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyInteger, DtyNumber, WhileHidden};
 use runtime::{EntryDeclaration, Key, UiNodePath, ValueKey};
 use scene_format::{InterfaceState, SceneFormat, SceneId, Scenes, Wire, unwired_image_data};
 use slots::prelude::{EnumOption, EnumValue, NumberValue, Value};
 use slots::{
     AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, EnumLabels, InputSlot,
-    InputSlotContract, Interface, LeafType, ProducedEncoding, ResolutionScale, ResolvedConversion, SlotId, SlotPath,
-    ValueType, ValueTypeStep,
+    InputSlotContract, Interface, LeafType, ProducedEncoding, ResolutionScale, ResolvedConversion,
+    SlotId, SlotPath, ValueType, ValueTypeStep,
 };
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};

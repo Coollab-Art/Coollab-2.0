@@ -9,8 +9,8 @@
 use crate::Result;
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use runtime::{AuthoredId, Key};
 use runtime::operations::prelude::{DtyInteger, WhileHidden};
+use runtime::{AuthoredId, Key};
 use slots::EditingSpec;
 use slots::prelude::*;
 

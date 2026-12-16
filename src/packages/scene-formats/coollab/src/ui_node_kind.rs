@@ -428,10 +428,8 @@ impl EntryToPlace<'_> {
             AuthoredSceneKind::Graph if self.can_be_placed_as_scene() => Ok(false),
             AuthoredSceneKind::Graph => Err(rule_wired_by_no_graph_error()),
             AuthoredSceneKind::Switcher if self.can_be_placed_as_scene() => Ok(false),
-            AuthoredSceneKind::Switcher => Err(user_error!(
-                "a Switcher places no particle rule"
-            )
-            .fix("place it in a particle scene, and that scene in a cell")),
+            AuthoredSceneKind::Switcher => Err(user_error!("a Switcher places no particle rule")
+                .fix("place it in a particle scene, and that scene in a cell")),
         }
     }
 

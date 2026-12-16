@@ -274,7 +274,10 @@ fn a_clip_follows_its_column() {
     let [switcher] = switchers(&executable).try_into().unwrap();
     assert_eq!(clips_by_column(&switcher), [None, Some(0), None]);
     let ids: Vec<_> = switcher.columns.iter().map(|column| column.id).collect();
-    assert_eq!(ids, [2, 0, 1].map(|counter| column(counter).id.as_authored()));
+    assert_eq!(
+        ids,
+        [2, 0, 1].map(|counter| column(counter).id.as_authored())
+    );
 }
 
 /// A clip of a column a teammate removed meanwhile shows nowhere.
@@ -478,7 +481,10 @@ fn a_clip_out_of_the_grid_is_orphaned() {
     let orphaned: Vec<_> = (switcher.orphaned_clips())
         .map(|clip| clip.placement.id)
         .collect();
-    assert_eq!(orphaned, [2, 3].map(|counter| ScenePlacementId::new(1, counter)));
+    assert_eq!(
+        orphaned,
+        [2, 3].map(|counter| ScenePlacementId::new(1, counter))
+    );
 }
 
 /// Of the clips a merge put in one cell, the one of the smaller id wins it, whatever their order.

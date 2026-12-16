@@ -10,7 +10,7 @@ use crate::gpu_helpers::{
 };
 use crate::hir_graph::{DataOutputNode, ErasedHirNode, HirGraph, HirNode, TypedHirNode};
 use crate::ir::{
-    HirConvertImage, IrGraph, baked_as_image_data, ValueFunctionType, codegen,
+    HirConvertImage, IrGraph, ValueFunctionType, baked_as_image_data, codegen,
     verify_value_functions_stay_in_their_unit,
 };
 use crate::pin::{

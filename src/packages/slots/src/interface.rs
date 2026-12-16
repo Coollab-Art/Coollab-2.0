@@ -784,7 +784,11 @@ mod tests {
             Some("first".to_owned())
         );
         assert_eq!(
-            shown(vec![output("number", LeafType::single(ValueType::Number), generator)]),
+            shown(vec![output(
+                "number",
+                LeafType::single(ValueType::Number),
+                generator
+            )]),
             None
         );
     }
