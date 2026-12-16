@@ -664,7 +664,7 @@ fn replace_stored<K: Ord>(
 }
 
 /// A clip or a layer taken out of its Switcher, to be built again.
-pub(super) enum TakenHolder {
+enum TakenHolder {
     Layer(ProjectedLayer),
     Clip(ProjectedClip),
 }

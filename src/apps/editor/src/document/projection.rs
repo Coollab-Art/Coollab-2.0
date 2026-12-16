@@ -1018,9 +1018,9 @@ impl GraphSource {
     }
 }
 
-/// What of an authored scene a UiNode the projection set changed, from least to most: the most
-/// of two changes is their `max`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// What of an authored scene a UiNode, or a Switcher's clip or layer, the projection set changed,
+/// from least to most: the most of two changes is their `max`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum NodeChange {
     /// Nothing it means: where it sits, or nothing at all.
     Layout,
