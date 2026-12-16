@@ -1565,6 +1565,109 @@ fn a_graph_scene_passed_as_a_function_keeps_the_wires_into_its_other_inputs() {
     );
 }
 
+const WIDENED_ID: SceneId = SceneId::from_raw(50);
+
+/// Its role input times a width.
+const WIDENED: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "x", type: "Number", default: 0.0, role: "modifier.input"},
+        {id: "size", type: "Size2D", default: [1, 1]},
+    ],
+    outputs: [{id: "main", type: "Number", role: "modifier.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return x() * size().x;
+}
+```
+"#;
+
+/// The scene [`CHILD_ID`] of a number, `y`: its Input `x` times the width of the render size it
+/// reads, which it has no image output of its own to render at.
+fn widened_by_the_render_size() -> Scenes {
+    let render_size = crate::InheritedInputDeclaration {
+        role: InheritedRole::render_size(),
+    };
+    let child = UiGraph::new(
+        CHILD_ID,
+        vec![
+            number_input("x"),
+            ui_node_of(StoredKind::InheritedInput(render_size), "render size"),
+            ui_node(WIDENED_ID, "widened"),
+            number_output(),
+        ],
+        vec![
+            connection(0, GRAPH_UI_NODE_PIN, 2, "x"),
+            connection(1, GRAPH_UI_NODE_PIN, 2, "size"),
+            connection(2, "main", 3, GRAPH_UI_NODE_PIN),
+        ],
+    );
+    let mut scenes = lifting_scenes();
+    scenes.insert_keeping_compiles(brick_scene(WIDENED_ID, "Widened", WIDENED));
+    let child = GraphScene::new(child, scenes.clone());
+    scenes.insert_keeping_compiles(Scene::from_source(
+        CHILD_ID,
+        "child",
+        SceneHashes::of_whole_source(0),
+        child,
+    ));
+    scenes
+}
+
+/// A scene with no image output reading the render size reads its caller's: it is placed, and
+/// compiles.
+#[test]
+fn a_scene_of_a_number_reading_the_render_size_is_placed() {
+    let scenes = widened_by_the_render_size();
+    let interface = scenes.interface(CHILD_ID).unwrap();
+    let render_size = Some(slots::Role::Inherited(InheritedRole::render_size()));
+    assert!(
+        (interface.inputs.iter()).any(|input| input.contract.role == render_size),
+        "{interface:?}"
+    );
+    let previewed = shown_last(vec![ui_node(CHILD_ID, "child")], vec![]);
+    compile_against(&previewed, &scenes).unwrap();
+}
+
+/// A placement read as a function, at a resolution scale, renders at that fraction of its host's
+/// render size, as its value would: its call's render size is no longer the graph's own.
+#[test]
+fn a_placement_read_as_a_function_renders_at_its_resolution_scale() {
+    use compiler::ir::HirCall;
+    let scenes = widened_by_the_render_size();
+    let reads_the_graph_s_render_size = |scale: f64| {
+        let mut child = ui_node(CHILD_ID, "child");
+        child.placement_mut().unwrap().quality.resolution_scale =
+            ResolutionScale::new(scale).unwrap();
+        let plotted = shown_last(
+            vec![child, ui_node(PLOT_ID, "plot")],
+            vec![connection(0, "y", 1, "curve")],
+        );
+        assert!(places_as_function_of(&plotted, &scenes, "x"));
+        let (mut graph, _) = build_preview(&plotted, &scenes).unwrap();
+        let graph_s = graph.render_size().address;
+        let function = (graph.nodes().iter())
+            .filter_map(|node| node.as_any().downcast_ref::<HirCall>())
+            .find(|call| {
+                call.label == "child" && !(call.arguments().iter()).any(|pin| pin.name == "x")
+            })
+            .unwrap();
+        let render_size = (function.arguments().iter())
+            .find(|pin| {
+                (pin.role.as_ref().and_then(slots::Role::inherited))
+                    .is_some_and(|role| matches!(role, InheritedRole::RenderSize { .. }))
+            })
+            .unwrap();
+        render_size.from == Some(graph_s)
+    };
+    assert!(reads_the_graph_s_render_size(1.));
+    assert!(!reads_the_graph_s_render_size(0.5));
+}
+
 const CHECKERBOARD_ID: SceneId = SceneId::from_raw(60);
 const RADIAL_GRADIENT_ID: SceneId = SceneId::from_raw(61);
 const TRANSITION_ID: SceneId = SceneId::from_raw(62);

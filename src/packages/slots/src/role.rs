@@ -95,7 +95,8 @@ pub enum InheritedRole {
     Clock(ClockRole),
     CurrentDate,
     /// The size its caller asks `for_outputs` to render at. An empty
-    /// `for_outputs` means the scene's only image output.
+    /// `for_outputs` means the size its caller renders at, for every output
+    /// of the scene, a scene with no image output included.
     RenderSize {
         for_outputs: Vec<SlotId>,
     },
@@ -329,7 +330,7 @@ impl Role {
 }
 
 impl InheritedRole {
-    /// The render size of a scene's only image output.
+    /// The size its caller renders at.
     pub fn render_size() -> Self {
         InheritedRole::RenderSize {
             for_outputs: Vec::new(),

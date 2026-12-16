@@ -136,7 +136,6 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 - The orphan planner's `PlanView` copies every placement into a `ScenePlacement<_, ()>`, because `OwnedNodesView` is generic over the values type it owns. A view borrowing the placements would avoid the copies.
 - The incremental projection (`project_node`) returns an `Option`, falling back to re-projecting the whole document, only for nestings stored by format 13 and older and for nested ids.
 - While a nested placement's pins are not known yet, the projection names its output with a made-up `SlotId` ("unknown output N", `projection.rs`'s `output_slot`), which `resolve_outputs` replaces later: a placeholder where an explicit "not known yet" state belongs.
-- A graph scene whose only output is a number cannot be placed when something inside it reads the render size (an ISF sampled by a Brick): `graph_scene`'s `inherited_roles` declares a render size naming no output, which `Signature::verify` refuses for a scene with no image output, with a fix the user cannot act on. What a render size means for a scene with no image output (the size its caller renders at?) is open with the user.
 
 ## Design friction, from step 6b of the slots plan (the Switcher scene)
 

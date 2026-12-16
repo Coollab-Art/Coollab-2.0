@@ -435,13 +435,6 @@ impl Signature {
                 })
                 .map(|output| &output.id)
                 .collect();
-            if for_outputs.is_empty() && image_outputs.len() != 1 {
-                return Err(user_error!(
-                    "its render size names no output, but the scene has {} image outputs",
-                    image_outputs.len()
-                )
-                .fix("name the outputs it is for"));
-            }
             if let Some(other) = for_outputs
                 .iter()
                 .find(|output| !image_outputs.contains(output))
@@ -1167,25 +1160,45 @@ mod tests {
     }
 
     #[test]
-    fn a_render_size_names_image_outputs_or_the_only_one() {
-        let size = |outputs: Vec<SlotId>| {
-            InputSlotContract::new(
-                id("size"),
-                LeafType::single(ValueType::ImageSize),
-                AcceptedEncodings::List(vec![Encoding::ImageSize]),
-            )
-            .with_role(Role::Inherited(InheritedRole::RenderSize {
-                for_outputs: outputs,
-            }))
-        };
-        assert!(signature(vec![size(vec![id("image")])]).verify().is_ok());
-        assert!(signature(vec![size(vec![])]).verify().is_ok());
-        assert!(signature(vec![size(vec![id("depth")])]).verify().is_err());
+    fn a_render_size_names_image_outputs_or_none() {
+        let named = |outputs| signature(vec![render_size(outputs)]).verify();
+        assert!(named(vec![id("image")]).is_ok());
+        assert!(named(vec![]).is_ok());
+        assert!(named(vec![id("depth")]).is_err());
         let two_images = Signature {
-            inputs: vec![size(vec![])],
+            inputs: vec![render_size(vec![])],
             outputs: vec![image_output("left"), image_output("right")],
         };
-        assert!(two_images.verify().is_err());
+        assert!(two_images.verify().is_ok());
+    }
+
+    /// A scene with no image output renders at its caller's size, which an
+    /// empty `for_outputs` names: a number read off an ISF it samples.
+    #[test]
+    fn a_scene_with_no_image_output_reads_its_callers_render_size() {
+        let numbers_only = |size| Signature {
+            inputs: vec![number("amount"), size],
+            outputs: vec![OutputSlotContract::new(
+                id("level"),
+                LeafType::single(ValueType::Number),
+                ProducedEncoding::SameAs(id("amount")),
+            )],
+        };
+        assert!(numbers_only(render_size(vec![])).verify().is_ok());
+        assert!(
+            numbers_only(render_size(vec![id("level")]))
+                .verify()
+                .is_err()
+        );
+    }
+
+    fn render_size(for_outputs: Vec<SlotId>) -> InputSlotContract {
+        InputSlotContract::new(
+            id("size"),
+            LeafType::single(ValueType::ImageSize),
+            AcceptedEncodings::List(vec![Encoding::ImageSize]),
+        )
+        .with_role(Role::Inherited(InheritedRole::RenderSize { for_outputs }))
     }
 
     /// A Bundle's members are verified as inputs of their own, and its type
