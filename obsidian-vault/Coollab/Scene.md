@@ -140,7 +140,6 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 ## Design friction, from step 6b of the slots plan (the Switcher scene)
 
 - Every Switcher edit re-projects the whole Switcher (`TODO(Switcher)` in `events.rs`), and the defaults and tables of its placements do not converge across sessions the way a graph's do.
-- A clip or a layer is selected through the canvas's `Selection<NodeId>`, though a Switcher has no canvas: the selection belongs to the shown scene. Canvas-wide shortcuts (Delete, paste, nudge) are not guarded while a Switcher is shown.
 - `PreviewSource` grows one method per piece of preview state the commands read (`switchers_shown` the latest).
 - The layer's opacity control finds its blend's input by the id `opacity`, the library's Blends' convention: a blend without it shows none.
 
