@@ -3,7 +3,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Document, NodeId, ProjectedNode, StoredKind};
-use crate::node_graph::NodeGraphState;
+use crate::node_graph::{NodeGraphState, ViewSelection};
 use coollab_formats::InlineScene;
 use egui_noodle::Node;
 use scene_format::Placed;
@@ -72,7 +72,10 @@ fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json
         "entries": entries,
         "shown_scene": node_graph.shown_scene(document),
         "previewed_ui_node": node_graph.rendered_ui_node(document),
-        "selection": node_graph.canvas.selection().nodes,
+        "selection": match node_graph.selection(document) {
+            ViewSelection::Canvas(selection) => json!(selection.nodes),
+            ViewSelection::Grid(selected) => json!(selected),
+        },
     })
 }
 

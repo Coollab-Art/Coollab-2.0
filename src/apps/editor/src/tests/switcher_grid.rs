@@ -2,14 +2,15 @@
 //! does, a pad selecting a cell, and a mapping onto a hidden clip's value.
 
 use super::switcher::{add_switcher, columns, fill};
-use super::{click_label, is_shown};
+use super::{click_label, is_shown, undo};
+use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, ConnectToOutput, SetSlotValue};
 use crate::command::commands::scene::{Add, NewScene};
 use crate::command::commands::switcher::FillCell;
 use crate::command::commands::{SceneToRun, controllers, virtual_controller};
 use crate::document::test_support::entry_id;
 use crate::document::{GridCell, HolderId, NodeId, SceneId, ValueAddress};
-use crate::node_graph::{cell_label, column_name, selection_value};
+use crate::node_graph::{GridSelection, ViewSelection, cell_label, column_name, selection_value};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use control::{Action, ButtonAction, ControlKind, VirtualController};
@@ -86,10 +87,34 @@ fn a_click_on_a_clip_has_its_layer_show_it() {
     click_label(&mut editor, &label);
     let expected = selection_value(&settings_columns(&editor, scene), Some(columns[1]));
     assert_eq!(Some(selection_of(&editor, layer)), expected);
-    assert_eq!(
-        editor.node_graph().canvas.selection().nodes,
-        vec![clip].into_iter().collect()
-    );
+    assert_eq!(grid_selection(&editor), Some(GridSelection::Clip(clip)));
+}
+
+/// Undoing an edit of a layer selects that layer on the grid, wherever the selection was.
+#[test]
+fn undoing_an_edit_of_a_layer_selects_it() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = add_switcher(&mut editor);
+    let columns = columns(&editor, scene);
+    let clip = fill(&mut editor, scene, GridCell { layer, column: columns[0] }, "generator.fs");
+    select(&mut editor, scene, layer, columns[1]);
+    editor
+        .run_command(Select {
+            nodes: [clip].into_iter().collect(),
+            wires: Default::default(),
+        })
+        .unwrap();
+    assert_eq!(grid_selection(&editor), Some(GridSelection::Clip(clip)));
+    undo(&mut editor);
+    assert_eq!(grid_selection(&editor), Some(GridSelection::Layer(layer)));
+}
+
+/// What the grid of the Switcher shown selects.
+fn grid_selection(editor: &TestEditor) -> Option<GridSelection> {
+    match editor.node_graph().selection(editor.document()) {
+        ViewSelection::Grid(selected) => selected,
+        ViewSelection::Canvas(_) => panic!("a Switcher is shown"),
+    }
 }
 
 /// A click on an empty cell opens the nodes menu, listing only image scenes, its pick filling

@@ -158,6 +158,13 @@ impl SwitcherSource {
         self.nested.get(&id)
     }
 
+    /// The clip or the layer `holder` is, or holds it, for a placement nested in one.
+    pub fn root_of(&self, holder: HolderId) -> HolderId {
+        (holder.node())
+            .and_then(|node| self.nested_at(node))
+            .map_or(holder, |at| at.path.root)
+    }
+
     /// The placements nested in the inputs of `holder` - a clip, a layer, or a placement nested
     /// in either - by input.
     fn nested_in_inputs_of(&self, holder: HolderId) -> Option<&BTreeMap<SlotId, NestedPlacement>> {

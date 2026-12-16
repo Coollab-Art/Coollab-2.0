@@ -30,10 +30,9 @@ mod value_widgets;
 mod wire;
 
 use crate::command::CommandQueue;
-use crate::document::HolderId;
 use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
-use crate::node_graph::NodeGraphState;
+use crate::node_graph::{NodeGraphState, ViewSelection};
 use egui::{RichText, Ui};
 pub use node::InspectorContext;
 use node::show_node;
@@ -60,28 +59,34 @@ pub fn show_inspector(
         node.set_role(egui::accesskit::Role::Group);
         node.set_label(INSPECTOR_LABEL);
     });
-    if let Some(holder) = node_graph.selected_holder() {
-        let switcher = (document.scene_of(holder))
-            .and_then(|scene| Some((scene, document.switcher(scene)?)));
-        return match (switcher, holder) {
-            (Some(switcher), holder) => {
-                show_in_switcher(ui, &context, switcher, holder, widget_renders, commands);
-            }
-            (None, HolderId::Node(node)) => {
-                show_node(ui, &context, node, widget_renders, errors, commands);
-            }
-            (None, HolderId::Layer(_)) => hint(ui, "That layer is gone."),
-        };
-    }
-    let selection = node_graph.canvas.selection();
+    let show_shown_scene = |ui: &mut Ui, commands: &mut CommandQueue| match node_graph
+        .shown_scene(document)
+    {
+        Some(scene) => show_scene(ui, document, context.library, scene, commands),
+        None => hint(ui, "Select a node or a wire to see its properties."),
+    };
+    let selection = match node_graph.selection(document) {
+        ViewSelection::Grid(Some(selected)) => {
+            let switcher = (document.scene_of(selected.holder()))
+                .and_then(|scene| Some((scene, document.switcher(scene)?)));
+            return match switcher {
+                Some(switcher) => {
+                    show_in_switcher(ui, &context, switcher, selected, widget_renders, commands);
+                }
+                None => hint(ui, "That clip or layer is gone."),
+            };
+        }
+        ViewSelection::Grid(None) => return show_shown_scene(ui, commands),
+        ViewSelection::Canvas(selection) => selection,
+    };
     match (selection.nodes.first(), selection.wires.first()) {
+        (Some(node), None) if selection.nodes.len() == 1 => {
+            show_node(ui, &context, *node, widget_renders, errors, commands);
+        }
         (None, Some(wire)) if selection.wires.len() == 1 => {
             show_wire(ui, &context, *wire, widget_renders, commands);
         }
-        (None, None) => match node_graph.shown_scene(document) {
-            Some(scene) => show_scene(ui, document, context.library, scene, commands),
-            None => hint(ui, "Select a node or a wire to see its properties."),
-        },
+        (None, None) => show_shown_scene(ui, commands),
         (Some(_) | None, Some(_) | None) => {
             hint(ui, "Select a single node or wire to see its properties.");
         }

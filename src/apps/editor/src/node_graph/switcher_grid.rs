@@ -13,6 +13,7 @@ use crate::command::commands::switcher::{
 };
 use crate::command::commands::{Placing, graph, nodes_menu};
 use crate::command_button::command_button_with;
+use super::GridSelection;
 use crate::document::{
     Document, GridCell, HolderId, NodeId, SceneId, SwitcherSource, ValueAddress,
 };
@@ -64,7 +65,7 @@ pub(super) struct GridContext<'a> {
     pub switchers_shown: &'a SwitchersShown,
     pub thumbnails: &'a mut Thumbnails,
     /// What the Inspector shows: a clip or a layer, highlighted.
-    pub selected: Option<HolderId>,
+    pub selected: Option<GridSelection>,
     pub commands: &'a mut CommandQueue,
 }
 
@@ -74,7 +75,7 @@ pub(super) fn show(
     ui: &mut Ui,
     view: &mut GridView,
     mut context: GridContext,
-) -> Option<HolderId> {
+) -> Option<GridSelection> {
     let mut clicked = None;
     egui::ScrollArea::both()
         .id_salt(("switcher_grid", context.scene))
@@ -99,7 +100,7 @@ pub(super) fn show(
                 ui.horizontal(|ui| {
                     let name = projected.name.clone();
                     if layer_header(ui, view, &mut context, (index, layer, &name), layer_count) {
-                        clicked = Some(layer.into());
+                        clicked = Some(GridSelection::Layer(layer));
                     }
                     let shown =
                         (context.switchers_shown).clips_of(context.document, context.scene, layer);
@@ -110,7 +111,7 @@ pub(super) fn show(
                         };
                         let labels = (name.as_str(), column_name(&columns, column.id));
                         if let Some(clip) = show_cell(ui, &mut context, cell, labels, shown) {
-                            clicked = Some(clip.into());
+                            clicked = Some(GridSelection::Clip(clip));
                         }
                     }
                 });
@@ -228,7 +229,10 @@ fn layer_header(
                 Some(None) => {}
                 None => {
                     let response = ui
-                        .add(egui::Button::selectable(*selected == Some(id), name))
+                        .add(egui::Button::selectable(
+                            *selected == Some(GridSelection::Layer(layer)),
+                            name,
+                        ))
                         .on_hover_text("Click to see it in the Inspector, double-click to rename; right-click for more");
                     clicked = response.clicked();
                     if response.double_clicked() {
@@ -384,7 +388,7 @@ fn show_cell(
                 FontId::proportional(12.0),
                 visuals.text_color(),
             );
-            if context.selected == Some(clip.into()) {
+            if context.selected == Some(GridSelection::Clip(clip)) {
                 painter.rect_stroke(rect, corner, visuals.selection.stroke, StrokeKind::Inside);
             }
             if shown.current == Some(clip) {

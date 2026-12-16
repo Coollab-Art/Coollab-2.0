@@ -41,14 +41,9 @@ impl Focus {
                 .shown_graph(ctx.document)
                 .map(|graph| graph.nodes().map(|(id, _)| id).collect())
                 .unwrap_or_default(),
-            FocusTarget::Selection => ctx
-                .node_graph
-                .canvas
-                .selection()
-                .nodes
-                .iter()
-                .copied()
-                .collect(),
+            FocusTarget::Selection => (ctx.node_graph.canvas_selection(ctx.document))
+                .map(|selection| selection.nodes.iter().copied().collect())
+                .unwrap_or_default(),
             FocusTarget::Nodes(nodes) => shown_nodes(ctx.document, nodes),
         }
     }
@@ -69,12 +64,17 @@ impl Command for Focus {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
+        let Some(selection) = ctx.node_graph.canvas_selection(ctx.document) else {
+            return Availability::nothing_to_do(
+                "a Switcher's grid shows every clip and layer: it has no view to move",
+            );
+        };
         let has_nodes = match &self.target {
             FocusTarget::All => ctx
                 .node_graph
                 .shown_graph(ctx.document)
                 .is_some_and(|graph| graph.nodes().next().is_some()),
-            FocusTarget::Selection => !ctx.node_graph.canvas.selection().nodes.is_empty(),
+            FocusTarget::Selection => !selection.nodes.is_empty(),
             FocusTarget::Nodes(nodes) => !nodes.is_empty(),
         };
         if has_nodes {

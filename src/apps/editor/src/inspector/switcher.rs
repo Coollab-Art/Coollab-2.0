@@ -10,28 +10,28 @@ use crate::command::CommandQueue;
 use crate::command::commands::switcher::{SetWhileHidden, WhileHiddenOf};
 use crate::command::commands::{graph, history};
 use crate::document::{
-    Document, HolderId, NodeId, PlacementAt, SceneId, SwitcherSource, ValueAddress,
+    Document, HolderId, NodeId, SceneId, SwitcherSource, ValueAddress,
 };
 use crate::editor_state::WidgetRenders;
+use crate::node_graph::GridSelection;
 use coollab_formats::{LayerId, blend_input, transition_input};
 use egui::Ui;
 use runtime::operations::prelude::WhileHidden;
 use slots::SlotId;
 use strum::IntoEnumIterator;
 
-/// The Inspector of `holder`, a clip, a layer, or a placement nested in either, of the Switcher
-/// `switcher`.
+/// The Inspector of what the grid of the Switcher `switcher` selects.
 pub(super) fn show_in_switcher(
     ui: &mut Ui,
     context: &InspectorContext,
     (scene, switcher): (SceneId, &SwitcherSource),
-    holder: HolderId,
+    selected: GridSelection,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) {
     let document = context.document();
-    let id = match holder {
-        HolderId::Layer(layer) => {
+    let id = match selected {
+        GridSelection::Layer(layer) => {
             return show_layer(
                 ui,
                 context,
@@ -41,16 +41,13 @@ pub(super) fn show_in_switcher(
                 commands,
             );
         }
-        HolderId::Node(id) => id,
+        GridSelection::Clip(clip) => clip,
     };
     let Some(placed) = document.placement(id) else {
         return hint(ui, "That clip is gone.");
     };
     if let Some(name) = document.name_of(id) {
         ui.heading(name);
-    }
-    if !matches!(placed.at, PlacementAt::InCell { .. }) {
-        return hint(ui, "Select its clip, or its layer, to see it.");
     }
     let shown = show_inputs(
         ui,

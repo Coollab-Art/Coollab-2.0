@@ -132,7 +132,7 @@ fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
 /// wire acts on when it is not named.
 fn wire_or_selected(ctx: &CommandContext, wire: Option<Wire<NodeId>>) -> Option<Wire<NodeId>> {
     wire.or_else(|| {
-        let selection = ctx.node_graph.canvas.selection();
+        let selection = ctx.node_graph.canvas_selection(ctx.document)?;
         match (selection.nodes.is_empty(), selection.wires.len()) {
             (true, 1) => selection.wires.first().copied(),
             _ => None,
@@ -323,7 +323,7 @@ pub(in crate::command) fn node_or_selected(
     node: Option<NodeId>,
 ) -> Option<NodeId> {
     node.or_else(|| {
-        let selection = ctx.node_graph.canvas.selection();
+        let selection = ctx.node_graph.canvas_selection(ctx.document)?;
         match (selection.nodes.len(), selection.wires.is_empty()) {
             (1, true) => selection.nodes.first().copied(),
             _ => None,

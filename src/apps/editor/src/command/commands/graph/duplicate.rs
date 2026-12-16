@@ -35,7 +35,9 @@ impl Duplicate {
     fn nodes(&self, ctx: &CommandContext) -> BTreeSet<NodeId> {
         match &self.nodes {
             Some(nodes) => nodes.clone(),
-            None => ctx.node_graph.canvas.selection().nodes.clone(),
+            None => (ctx.node_graph.canvas_selection(ctx.document))
+                .map(|selection| selection.nodes.clone())
+                .unwrap_or_default(),
         }
     }
 }

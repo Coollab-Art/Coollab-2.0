@@ -39,6 +39,7 @@ use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection,
     keyboard_is_free,
 };
+use serde::Serialize;
 use slots::{QuickFix, Side, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -46,13 +47,10 @@ use style::v1_style;
 use switcher_grid::{GridContext, GridView};
 
 pub struct NodeGraphState {
-    /// The shown scene's: its pan, zoom and selection.
+    /// The shown scene's: its pan, zoom and selection, while it is a graph.
     pub canvas: Canvas<NodeId>,
-    /// The layer of the shown Switcher its grid selects, in place of what `canvas` selects: its
-    /// clips, keyed as UiNodes, ride the canvas's selection.
-    // TODO(Switcher) the grid's selection of its own, a clip's or a layer's, in place of this and
-    // of its clips riding the canvas's.
-    selected_layer: Option<LayerId>,
+    /// What the grid selects, while the shown scene is a Switcher.
+    grid_selection: Option<GridSelection>,
     pub style: CanvasStyle,
     /// What `style` and the type colours are for.
     pub theme: Theme,
@@ -95,9 +93,45 @@ pub struct NodeGraphState {
 #[derive(Default)]
 struct SceneView {
     canvas: Canvas<NodeId>,
-    selected_layer: Option<LayerId>,
+    grid_selection: Option<GridSelection>,
     last_single_selection: Option<NodeId>,
     picked_output: Option<SlotId>,
+}
+
+/// What the view of the shown scene selects.
+#[derive(Clone, Copy, Debug)]
+pub enum ViewSelection<'a> {
+    /// A graph's canvas: UiNodes and wires.
+    Canvas(&'a Selection<NodeId>),
+    /// A Switcher's grid: a clip, a layer, or nothing.
+    Grid(Option<GridSelection>),
+}
+
+/// What a Switcher's grid selects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GridSelection {
+    Clip(NodeId),
+    Layer(LayerId),
+}
+
+impl GridSelection {
+    /// What the grid selects to show `holder`: the clip or the layer it is, or holding it, for a
+    /// placement nested in one. `None` for a holder of no Switcher.
+    pub fn showing(document: &Document, holder: HolderId) -> Option<Self> {
+        let switcher = document.switcher(document.scene_of(holder)?)?;
+        Some(match switcher.root_of(holder) {
+            HolderId::Node(clip) => GridSelection::Clip(clip),
+            HolderId::Layer(layer) => GridSelection::Layer(layer),
+        })
+    }
+
+    pub fn holder(self) -> HolderId {
+        match self {
+            GridSelection::Clip(clip) => clip.into(),
+            GridSelection::Layer(layer) => layer.into(),
+        }
+    }
 }
 
 /// The menu of what could make a refused wire plug: the UiNodes that could
@@ -158,7 +192,7 @@ impl NodeGraphState {
     pub fn new() -> Self {
         Self {
             canvas: Canvas::new(),
-            selected_layer: None,
+            grid_selection: None,
             style: canvas_style(Theme::default()),
             theme: Theme::default(),
             last_single_selection: None,
@@ -208,7 +242,7 @@ impl NodeGraphState {
         let view = self.stashed.remove(&scene).unwrap_or_default();
         let previous = SceneView {
             canvas: std::mem::replace(&mut self.canvas, view.canvas),
-            selected_layer: std::mem::replace(&mut self.selected_layer, view.selected_layer),
+            grid_selection: std::mem::replace(&mut self.grid_selection, view.grid_selection),
             last_single_selection: std::mem::replace(
                 &mut self.last_single_selection,
                 view.last_single_selection,
@@ -294,24 +328,41 @@ impl NodeGraphState {
         if let Some(&only) = single(&selection.nodes) {
             self.last_single_selection = Some(only);
         }
-        self.selected_layer = None;
         self.canvas.set_selection(selection);
     }
 
-    /// Selects the layer `layer` of the Switcher shown, alone.
-    pub fn select_layer(&mut self, layer: LayerId) {
+    /// Selects nothing, on the canvas or the grid.
+    pub fn deselect(&mut self) {
         self.canvas.set_selection(Selection::default());
-        self.selected_layer = Some(layer);
+        self.grid_selection = None;
     }
 
-    /// What the Inspector shows, when it shows one thing that holds inputs: the layer of the
-    /// Switcher shown its grid selects, or the one UiNode or clip the canvas selects.
-    pub fn selected_holder(&self) -> Option<HolderId> {
-        let selection = self.canvas.selection();
-        match self.selected_layer {
-            Some(layer) => Some(layer.into()),
-            None if selection.wires.is_empty() => single(&selection.nodes).map(|node| (*node).into()),
-            None => None,
+    /// Shows the Switcher holding `selection` and selects it on its grid.
+    pub fn select_in_grid(&mut self, document: &Document, selection: GridSelection) {
+        if let Some(scene) = document.scene_of(selection.holder()) {
+            self.show_scene(scene);
+        }
+        self.grid_selection = Some(selection);
+    }
+
+    /// What the view of the shown scene selects: on its canvas, or on its grid for a Switcher,
+    /// while it is still there.
+    pub fn selection(&self, document: &Document) -> ViewSelection<'_> {
+        let is_switcher = (self.shown_scene(document))
+            .is_some_and(|scene| document.switcher(scene).is_some());
+        if !is_switcher {
+            return ViewSelection::Canvas(self.canvas.selection());
+        }
+        ViewSelection::Grid(
+            (self.grid_selection).filter(|selected| document.contains(selected.holder())),
+        )
+    }
+
+    /// The canvas's selection; `None` while the shown scene is a Switcher, which has no canvas.
+    pub fn canvas_selection(&self, document: &Document) -> Option<&Selection<NodeId>> {
+        match self.selection(document) {
+            ViewSelection::Canvas(selection) => Some(selection),
+            ViewSelection::Grid(_) => None,
         }
     }
 
@@ -351,13 +402,11 @@ impl NodeGraphState {
                 switcher,
                 switchers_shown,
                 thumbnails,
-                selected: self.selected_holder(),
+                selected: self.grid_selection,
                 commands,
             };
-            match switcher_grid::show(ui, &mut self.grid, context) {
-                Some(HolderId::Node(clip)) => self.select_only(document, clip),
-                Some(HolderId::Layer(layer)) => self.select_layer(layer),
-                None => {}
+            if let Some(clicked) = switcher_grid::show(ui, &mut self.grid, context) {
+                self.grid_selection = Some(clicked);
             }
             return;
         }
