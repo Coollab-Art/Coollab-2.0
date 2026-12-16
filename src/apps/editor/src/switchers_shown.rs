@@ -5,8 +5,8 @@
 
 use crate::document::{Document, GridCell, NodeId, SceneId};
 use coollab_formats::{GridColumnId, LayerId};
-use runtime::{AuthoredId, Simulation};
 use runtime::operations::prelude::ShownColumns;
+use runtime::{AuthoredId, Simulation};
 use std::collections::BTreeMap;
 
 /// What each layer shows, by layer: once per call of its Switcher the preview runs, in an order

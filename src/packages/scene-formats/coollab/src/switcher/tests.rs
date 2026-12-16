@@ -485,7 +485,8 @@ fn the_compile_hash_follows_what_compiles() {
     let hash = base().compile_hash();
     let value = || (SlotId::new("x").unwrap(), Value::Number(NumberValue(1.0)));
     let blend = || blend_input();
-    let changes: Vec<(&str, Box<dyn Fn(&mut Switcher)>)> = vec![
+    type Change = Box<dyn Fn(&mut Switcher)>;
+    let changes: Vec<(&str, Change)> = vec![
         ("its scene", Box::new(|switcher| switcher.scene = ROOT)),
         (
             "its while hidden",
