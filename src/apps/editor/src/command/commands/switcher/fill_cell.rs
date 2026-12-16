@@ -1,5 +1,5 @@
 use super::{available_when, verify_free_cell};
-use crate::command::commands::{Placing, SceneToRun, placed_kind};
+use crate::command::commands::{Placing, SceneToRun, placed_kind, require_placeable_in};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -33,7 +33,9 @@ impl Command for FillCell {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        available_when(verify_free_cell(ctx, self.scene, self.cell))
+        available_when(verify_free_cell(ctx, self.scene, self.cell)).and_then(|| {
+            require_placeable_in(&Placing::Scene(self.place.clone()), ctx, self.scene)
+        })
     }
 
     fn display_name(&self) -> String {

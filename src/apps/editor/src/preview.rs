@@ -378,12 +378,7 @@ fn show_empty_preview_hint(
     node_graph: &NodeGraphState,
     commands: &mut CommandQueue,
 ) {
-    let shown_id = node_graph.shown_scene(document);
-    // A Switcher shows what its layers show, transparent while they show nothing.
-    if shown_id.is_some_and(|scene| document.switcher(scene).is_some()) {
-        return;
-    }
-    let shown = shown_id.and_then(|scene| document.scene(scene));
+    let shown = (node_graph.shown_scene(document)).and_then(|scene| document.scene(scene));
     let hint = match shown.and_then(EntryInProject::authored_kind) {
         Some(AuthoredSceneKind::Particles) => {
             let graph = shown.and_then(EntryInProject::graph_source);
@@ -398,7 +393,7 @@ fn show_empty_preview_hint(
                 TableUse::Spawner.name()
             )
         }
-        // Returned above: a Switcher shows what its layers show.
+        // A Switcher shows what its layers show, transparent while they show nothing.
         Some(AuthoredSceneKind::Switcher) => return,
         Some(AuthoredSceneKind::Graph) | None => match node_graph.rendered_ui_node(document) {
             None => {

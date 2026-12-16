@@ -42,7 +42,6 @@ mod table_at;
 #[expect(clippy::unwrap_used, reason = "test code, which may panic")]
 pub(crate) mod test_support;
 mod translation;
-pub use translation::scene_placed_alone;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 pub use audio::{AudioEnding, AudioSource};
@@ -61,7 +60,7 @@ pub use derived::{Derived, InputValues, PlacementView, ProjectedNode};
 pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, AuthoredIdMinter, NodeId, SceneId, new_scene_id};
-pub use owned::{FunctionInput, TakesAFunction, owned_node_id};
+pub use owned::{FunctionInput, TakesAFunction, nesting_edit, owned_node_id};
 pub(crate) use particles::TranslatedParticleScene;
 pub use particles::{ParticleChanges, PlacingRule, imagined_node};
 pub use person::{Person, session_name};
@@ -75,7 +74,7 @@ use control::{ControlChangeId, Reading};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{
     AuthoredSceneKind, EntryToPlace, HoldsPlaced, PlacementTarget, UiNodeKindOf,
-    rule_wired_by_no_graph_error,
+    rule_placed_as_a_scene_error,
 };
 #[cfg(test)]
 use coollab_scenes::{CopySource, SceneCopySource};
@@ -635,7 +634,8 @@ impl Document {
     /// Errs, as the user's, when the authored scene `scene` may not hold a
     /// UiNode of `kind`: a rule, a Table of particles or a pack outside a
     /// particle scene, a pack of another dimension, an Output in one, a rule
-    /// none of whose outputs a graph wires placed as a scene. Errs as ours
+    /// placed as a scene none of whose outputs `scene` reads, anything but a
+    /// placement of a scene in a Switcher. Errs as ours
     /// when `kind` places a scene's entry as a rule, a module, or packs what
     /// is no particle scene.
     pub fn verify_may_hold<P: HoldsPlaced>(
@@ -648,7 +648,7 @@ impl Document {
             && self.scene(entry).is_some()
             && !self.entry_to_place(entry)?.can_be_placed_as_scene()
         {
-            return Err(rule_wired_by_no_graph_error());
+            return Err(rule_placed_as_a_scene_error(scene_kind));
         }
         if let Some(rule) = kind.rule()
             && self.scene(rule).is_some()
@@ -676,6 +676,14 @@ impl Document {
                 user_error!("a particle scene has no Output node: its outputs are its particles")
                     .fix("place it in a node graph")
             }
+            // A placement of a scene or an inline one is held anywhere: this is a rule.
+            (AuthoredSceneKind::Switcher, UiNodeKindOf::Placement(_)) => {
+                rule_placed_as_a_scene_error(scene_kind)
+            }
+            (AuthoredSceneKind::Switcher, UiNodeKindOf::TableOfParticles(table)) => {
+                user_error!("a Switcher holds no '{}'", table.table_use.name())
+                    .fix("place it in a particle scene")
+            }
             (AuthoredSceneKind::Switcher, _) => {
                 user_error!("a Switcher holds only scenes, each in a cell of its grid")
                     .fix("place it in a node graph")
@@ -692,11 +700,14 @@ impl Document {
         into_kind: AuthoredSceneKind,
         packed: SceneId,
     ) -> Result<()> {
-        if into_kind != AuthoredSceneKind::Particles {
-            return Err(
-                user_error!("a node graph holds no pack of a particle scene")
-                    .fix("place the particle scene from the nodes menu's Images tab, as an image"),
-            );
+        let holder = match into_kind {
+            AuthoredSceneKind::Particles => None,
+            AuthoredSceneKind::Graph => Some("a node graph"),
+            AuthoredSceneKind::Switcher => Some("a Switcher"),
+        };
+        if let Some(holder) = holder {
+            return Err(user_error!("{holder} holds no pack of a particle scene")
+                .fix("place the particle scene from the nodes menu's Images tab, as an image"));
         }
         let dimension_of = |entry: SceneId| {
             (self.scene(entry)?.particle_settings()).map(|settings| settings.dimension)

@@ -2,7 +2,7 @@
 //! undone, and what a project keeps of it.
 
 use super::{redo, undo};
-use crate::command::commands::graph::SetSlotValue;
+use crate::command::commands::graph::{PickScene, SetSlotValue};
 use crate::command::commands::scene::{Add, NewScene};
 use crate::command::commands::switcher::{
     AddColumn, AddLayer, FillCell, MoveClip, MoveColumn, MoveLayer, RemoveClip, RemoveColumn,
@@ -326,4 +326,30 @@ fn removing_a_column_left_of_the_selected_one_keeps_the_selection_on_its_column(
     let options = selection_options(&after);
     let index = selected.index_in(&options).unwrap();
     assert_eq!(options[index].as_string, before[2].id.to_string());
+}
+
+/// A scene picked for an input of a clip taking a function nests in it, as in a UiNode's.
+#[test]
+fn a_scene_is_picked_for_an_input_of_a_clip() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = add_switcher(&mut editor);
+    let cell = GridCell {
+        layer,
+        column: columns(&editor, scene)[0],
+    };
+    let clip = fill(&mut editor, scene, cell, "Bricks/Outline.clbbrick");
+    // An Outline gives a shape, no image: the clip shows none, which is not what this tests.
+    editor.take_error();
+    editor
+        .run_command(PickScene {
+            node: clip,
+            slot: "shape".to_owned(),
+            scene: entry_id("Bricks/Square.clbbrick").into(),
+        })
+        .unwrap();
+    editor.settle();
+    let shape = SlotId::new("shape").unwrap();
+    let nested = editor.document().owned_at(clip, &shape).unwrap();
+    let placed = editor.document().stored_kind(nested).unwrap().scene().unwrap();
+    assert_eq!(editor.document().scene(placed).unwrap().name(), "Square");
 }

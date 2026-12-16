@@ -3,7 +3,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::owned_node_id;
+use crate::document::{nesting_edit, owned_node_id};
 use crate::document::{Edit, NodeId, input_id};
 use crate::placeable::verify_placeable;
 use coollab_formats::ui_graph::{NestedToPlace, output_feeding};
@@ -84,10 +84,7 @@ impl Command for PickScene {
             values_set_by_owner: BTreeMap::new(),
             output,
         };
-        let edits = ctx.document.edits_nesting(self.node, slot, nested)?;
-        for edit in edits {
-            ctx.apply(edit)?;
-        }
+        ctx.apply(nesting_edit(self.node, slot, nested))?;
         Ok(CommandOutput::Nothing.into())
     }
 

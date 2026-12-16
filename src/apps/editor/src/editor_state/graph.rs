@@ -12,7 +12,7 @@ use super::driven_simulation::bind_texture;
 use super::widget_renders::WidgetSubject;
 use crate::command::PreviewSource;
 use crate::debug_options::{self, CACHE_TINY_BUDGET, FAULT_COMPILE, FAULT_GPU_DEVICE};
-use crate::document::{NodeId, SceneId, TranslatedParticleScene, scene_placed_alone};
+use crate::document::{NodeId, SceneId, TranslatedParticleScene};
 use crate::errors::{Location, StatusKey};
 use crate::preview::BoundTexture;
 use crate::preview_png::GraphPng;
@@ -21,7 +21,9 @@ use compiler::{BakeDecisions, CompileDebugOptions};
 use coollab_formats::ui_graph::{
     ParticleSceneParts, build_particle_preview_graph, makes_no_particles,
 };
-use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
+use coollab_formats::ui_graph::{
+    UiGraph, UiNodeIndex, build_preview_graph, build_scene_preview_graph,
+};
 use coollab_formats::{AuthoredSceneKind, ParticleRules, ParticleSceneSettings, ParticleScenes};
 use runtime::debug_options::FAULT_CALL;
 use runtime::{AuthoredId, DeviceLost, OutOfGpuMemory};
@@ -86,7 +88,6 @@ impl Compiling {
 /// its UiNode.
 pub(super) struct GraphCompile {
     pub(super) compiled_for: CompiledFor,
-    pub(super) ui_graph: UiGraph,
     pub(super) shown: ShownPart,
     /// A clone of the document's: each scene's compile is shared with it.
     pub(super) compilable_scenes: Scenes,
@@ -102,25 +103,36 @@ pub(super) enum CompiledFor {
     Widget(WidgetSubject),
 }
 
-/// What of its graph a compile shows.
+/// What a compile shows.
 pub(super) enum ShownPart {
-    /// A UiNode of it, shown as what it gives.
-    UiNode(UiNodeIndex),
-    /// A particle scene, whole: its renderers' images, added.
+    /// The UiNode at `index` of `ui_graph`, shown as what it gives.
+    UiNode {
+        ui_graph: UiGraph,
+        index: UiNodeIndex,
+    },
+    /// The particle scene `ui_graph`, whole: its renderers' images, added.
     ParticleScene {
+        ui_graph: UiGraph,
         settings: ParticleSceneSettings,
         rules: ParticleRules,
         packs: ParticleScenes,
     },
+    /// A scene, whole, as a fresh placement of it shows it: a Switcher, which has no Output UiNode
+    /// to preview (`coollab_formats::ui_graph::build_scene_preview_graph`).
+    Scene(SceneId),
 }
 
 impl std::fmt::Debug for GraphCompile {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Not the graph itself: the monitor wants a line, not every shader.
-        formatter
-            .debug_struct("GraphCompile")
-            .field("nodes", &self.ui_graph.nodes.len())
-            .finish()
+        let mut debug = formatter.debug_struct("GraphCompile");
+        match &self.shown {
+            ShownPart::UiNode { ui_graph, .. } | ShownPart::ParticleScene { ui_graph, .. } => {
+                debug.field("nodes", &ui_graph.nodes.len())
+            }
+            ShownPart::Scene(scene) => debug.field("scene", scene),
+        };
+        debug.finish()
     }
 }
 
@@ -183,24 +195,26 @@ impl Task for GraphCompile {
         // Timed by its scopes, and the compile and the instantiation by theirs
         // (`guidelines/profiling.md`); the whole task by its kind's statistics.
         let (graph, mut warnings) = {
-            let _scope =
-                tracing::info_span!("build_preview_graph", nodes = self.ui_graph.nodes.len())
-                    .entered();
+            let _scope = tracing::info_span!("build_preview_graph").entered();
             match &self.shown {
-                ShownPart::UiNode(index) => {
-                    build_preview_graph(&self.ui_graph, *index, &self.compilable_scenes)?
+                ShownPart::UiNode { ui_graph, index } => {
+                    build_preview_graph(ui_graph, *index, &self.compilable_scenes)?
                 }
                 ShownPart::ParticleScene {
+                    ui_graph,
                     settings,
                     rules,
                     packs,
                 } => build_particle_preview_graph(ParticleSceneParts {
-                    ui_graph: &self.ui_graph,
+                    ui_graph,
                     scenes: &self.compilable_scenes,
                     rules,
                     packs,
                     settings: *settings,
                 })?,
+                ShownPart::Scene(scene) => {
+                    build_scene_preview_graph(*scene, &self.compilable_scenes)?
+                }
             }
         };
         task.checkpoint()?;
@@ -261,8 +275,10 @@ impl EditorState {
         }
         let started = self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Preview,
-            ui_graph,
-            shown: ShownPart::UiNode(UiNodeIndex(index)),
+            shown: ShownPart::UiNode {
+                ui_graph,
+                index: UiNodeIndex(index),
+            },
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
             debug_options,
@@ -297,15 +313,11 @@ impl EditorState {
         self.document.switcher(scene).map(|_| scene)
     }
 
-    /// Start compiling the Switcher scene `scene`, shown whole: placed alone, as a UiNode placing
-    /// it shows it.
+    /// Start compiling the Switcher scene `scene`, shown whole.
     fn start_switcher_scene_compile(&mut self, scene: SceneId, debug_options: CompileDebugOptions) {
-        let name =
-            (self.document.scene(scene)).map_or_else(String::new, |scene| scene.name().to_owned());
         let started = self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Preview,
-            ui_graph: scene_placed_alone(scene, &name),
-            shown: ShownPart::UiNode(UiNodeIndex(0)),
+            shown: ShownPart::Scene(scene),
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
             debug_options,
@@ -348,8 +360,8 @@ impl EditorState {
             .particle_scenes_among(ui_graph.nodes.iter().flat_map(|node| node.kind().scene()));
         let started = self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Preview,
-            ui_graph,
             shown: ShownPart::ParticleScene {
+                ui_graph,
                 settings,
                 rules,
                 packs,

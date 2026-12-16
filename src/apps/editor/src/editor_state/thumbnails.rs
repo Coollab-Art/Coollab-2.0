@@ -13,11 +13,11 @@ use super::EditorState;
 use super::driven_simulation::{
     PlotView, bind_texture, fill_authored_tables, first_image, role_values, write_authored_values,
 };
-use crate::document::{SceneId, scene_placed_alone};
+use crate::document::SceneId;
 use crate::preview::BoundTexture;
 use crate::preview_png::PNG_STORAGE;
 use compiler::CompileDebugOptions;
-use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
+use coollab_formats::ui_graph::build_scene_preview_graph;
 use runtime::{
     AwaitedEvaluation, Clock, ImageData, PendingJobs, RuntimeHandle, Simulation,
     silent_audio_argument,
@@ -182,7 +182,6 @@ impl EditorState {
         thumbnail.wake = None;
         let render = RenderThumbnail {
             scene,
-            ui_graph: scene_placed_alone(scene, ""),
             compilable_scenes: self.document.compilable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
             debug_options: CompileDebugOptions::current(),
@@ -239,12 +238,11 @@ struct Rendered {
     at: Clock,
 }
 
-/// Renders a scene's thumbnail: compiles it placed alone, writes in the values the document sets
+/// Renders a scene's thumbnail: compiles it shown whole, writes in the values the document sets
 /// inside it, steps it to [`SHOWN_AT`] and renders it at [`thumbnail_size`], awaiting the files
 /// it loads.
 struct RenderThumbnail {
     scene: SceneId,
-    ui_graph: UiGraph,
     /// A clone of the document's: each scene's compile is shared with it.
     compilable_scenes: Scenes,
     runtime: RuntimeHandle,
@@ -307,8 +305,7 @@ impl Task for RenderThumbnail {
     }
 
     async fn run(self, task: TaskContext) -> Result<Rendered> {
-        let (graph, _) =
-            build_preview_graph(&self.ui_graph, UiNodeIndex(0), &self.compilable_scenes)?;
+        let (graph, _) = build_scene_preview_graph(self.scene, &self.compilable_scenes)?;
         task.checkpoint()?;
         let compiled = compiler::compile_root(Box::new(graph), self.debug_options, &task).await?;
         task.checkpoint()?;
@@ -366,7 +363,7 @@ impl Task for RenderThumbnail {
         };
         drop((simulation, held_jobs));
         let image =
-            image.ok_or_else(|| internal_error!("a generator placed alone shows no image"))?;
+            image.ok_or_else(|| internal_error!("a generator shown whole shows no image"))?;
         Ok(Rendered { image, at: clock })
     }
 }

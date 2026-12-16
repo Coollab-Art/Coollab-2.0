@@ -34,8 +34,8 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_err
 /// what its Input UiNodes give - and the outputs of those placed so far. One per scene lowered,
 /// a pack's own included, so every call it places is sited under its packs.
 pub(crate) struct SceneLowering<'a> {
-    /// Its UiNodes and their wires; `None` for placements held on no canvas (a Switcher's), each
-    /// placed by its holder ([`Self::place_held`]).
+    /// Its UiNodes and their wires; `None` for placements held on no canvas (a Switcher's, a scene
+    /// shown whole), each placed by its holder ([`Self::place_held`]).
     canvas: Option<&'a UiGraph>,
     /// The scene it places them in.
     pub(super) host: HostScene,
@@ -714,8 +714,8 @@ impl<'a> SceneLowering<'a> {
         Ok(warnings.into_iter().map(located).collect())
     }
 
-    /// The placement `placement`, held on no canvas (a Switcher's clip, or what one of its layers
-    /// nests), into the graph, fed `passed` by its holder: what its output `output` gives, read as
+    /// The placement `placement`, held on no canvas (a Switcher's clip, what one of its layers
+    /// nests, a scene shown whole), into the graph, fed `passed` by its holder: what its output `output` gives, read as
     /// what feeds `into`, and its warnings, each naming it.
     pub(crate) fn place_held(
         &mut self,

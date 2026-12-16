@@ -6,7 +6,7 @@ use super::{
     output_id,
 };
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
-use coollab_formats::{NestedUiPlacement, StoredKind};
+use coollab_formats::NestedUiPlacement;
 use slots::{Side, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -146,23 +146,6 @@ impl Document {
             ..UiGraph::new(scene, vec![alone], Vec::new())
         })
     }
-}
-
-/// A graph placing the scene `scene`, named `name`, alone, at the defaults of its inputs: what
-/// shows a scene that has no Output UiNode of its own to preview - a Switcher - or a scene as a
-/// fresh placement shows it - a thumbnail. Its host is `scene` itself, which keys none of the
-/// scene's own values, and its UiNode's id is derived from it.
-pub fn scene_placed_alone(scene: SceneId, name: &str) -> UiGraph {
-    let node = NodeId::new(0, 0).derived(&format!("placing {scene} alone"));
-    UiGraph::new(
-        scene,
-        vec![ui_graph::UiNode::new(
-            node,
-            name,
-            StoredKind::placing_scene(scene),
-        )],
-        Vec::new(),
-    )
 }
 
 /// The UiNode `id` as `coollab-formats` compiles it: its placement setting only the values of its

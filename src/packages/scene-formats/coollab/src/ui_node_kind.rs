@@ -421,15 +421,18 @@ impl EntryToPlace<'_> {
     }
 
     /// Whether a scene of `scene_kind` places it as a rule - a particle scene a rule - else as a
-    /// scene: a user error for a rule a node graph cannot place.
+    /// scene: a user error for a rule a node graph or a Switcher cannot place.
     pub fn is_placed_as_rule_in(&self, scene_kind: AuthoredSceneKind) -> Result<bool> {
         match scene_kind {
             AuthoredSceneKind::Particles => Ok(self.is_rule()),
-            AuthoredSceneKind::Graph if self.can_be_placed_as_scene() => Ok(false),
-            AuthoredSceneKind::Graph => Err(rule_wired_by_no_graph_error()),
-            AuthoredSceneKind::Switcher if self.can_be_placed_as_scene() => Ok(false),
-            AuthoredSceneKind::Switcher => Err(user_error!("a Switcher places no particle rule")
-                .fix("place it in a particle scene, and that scene in a cell")),
+            AuthoredSceneKind::Graph | AuthoredSceneKind::Switcher
+                if self.can_be_placed_as_scene() =>
+            {
+                Ok(false)
+            }
+            AuthoredSceneKind::Graph | AuthoredSceneKind::Switcher => {
+                Err(rule_placed_as_a_scene_error(scene_kind))
+            }
         }
     }
 
@@ -462,10 +465,21 @@ impl EntryToPlace<'_> {
     }
 }
 
-/// The user error of placing a rule as a scene, none of whose outputs a graph wires.
-pub fn rule_wired_by_no_graph_error() -> Error {
-    user_error!("a node graph wires none of this particle rule's outputs")
-        .fix("place it in a particle scene")
+/// The user error of placing a rule as a scene in a scene of `kind`, which reads none of its
+/// outputs.
+pub fn rule_placed_as_a_scene_error(kind: AuthoredSceneKind) -> Error {
+    match kind {
+        AuthoredSceneKind::Graph => {
+            user_error!("a node graph wires none of this particle rule's outputs")
+                .fix("place it in a particle scene")
+        }
+        AuthoredSceneKind::Particles => {
+            user_error!("a particle scene places a particle rule as a rule, not as a scene")
+                .fix("place it again from the nodes menu")
+        }
+        AuthoredSceneKind::Switcher => user_error!("a Switcher places no particle rule")
+            .fix("place it in a particle scene, and that scene in a cell"),
+    }
 }
 
 /// A Table of a particle scene's particles: nothing authored on it but

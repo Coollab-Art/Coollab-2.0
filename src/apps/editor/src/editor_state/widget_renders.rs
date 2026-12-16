@@ -345,8 +345,10 @@ impl EditorState {
         // the wire gives it: the render of a Keyframes whose extrapolation is wired shows its own.
         self.tasks.spawn(GraphCompile {
             compiled_for: CompiledFor::Widget(of.clone()),
-            ui_graph,
-            shown: ShownPart::UiNode(DRAWING),
+            shown: ShownPart::UiNode {
+                ui_graph,
+                index: DRAWING,
+            },
             compilable_scenes,
             runtime: self.gpu_lane.runtime.handle(),
             debug_options,

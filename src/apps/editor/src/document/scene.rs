@@ -81,12 +81,12 @@ pub enum AuthoredSceneSpec {
 }
 
 impl AuthoredSceneSpec {
-    /// The kind of scene its placements are placed in: a Switcher's clips, transitions and
-    /// blends are placed as a node graph's UiNodes are.
+    /// The kind of scene its placements are placed in.
     pub fn kind(self) -> AuthoredSceneKind {
         match self {
-            AuthoredSceneSpec::Graph | AuthoredSceneSpec::Switcher => AuthoredSceneKind::Graph,
+            AuthoredSceneSpec::Graph => AuthoredSceneKind::Graph,
             AuthoredSceneSpec::Particles(_) => AuthoredSceneKind::Particles,
+            AuthoredSceneSpec::Switcher => AuthoredSceneKind::Switcher,
         }
     }
 }

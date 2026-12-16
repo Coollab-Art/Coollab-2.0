@@ -264,24 +264,16 @@ impl Document {
     }
 }
 
-impl Document {
-    /// What nests `nested` in the input `input` of `owner`, a UiNode or a placement nested in
-    /// turn: a scene the user picks there.
-    pub(crate) fn edits_nesting(
-        &self,
-        owner: NodeId,
-        input: SlotId,
-        nested: NestedToPlace,
-    ) -> Result<Vec<Edit>> {
-        let source = (self.graph_source_of(owner))
-            .with_internal_context(|| format!("placing a node for node {owner}, gone"))?;
-        let scene = (self.scene_of(owner))
-            .with_internal_context(|| format!("node {owner} is in no scene"))?;
-        let plan = OwnedPlan {
-            nested: vec![(source.producer_of(owner), input, nested)],
-            ..OwnedPlan::default()
-        };
-        plan_edits(source, scene, plan)
+/// What nests `nested` in the input `input` of `owner` - a UiNode, a Switcher's clip or layer, or
+/// a placement nested in turn: a scene the user picks there, or a default.
+pub fn nesting_edit(owner: NodeId, input: SlotId, nested: NestedToPlace) -> Edit {
+    Edit::AddOwned {
+        id: NodeId::placing(nested.id),
+        owner,
+        input,
+        output: output_id(nested.output.as_str()),
+        kind: StoredKind::placing_scene(nested.scene),
+        values_set_by_owner: nested.values_set_by_owner,
     }
 }
 
@@ -327,14 +319,7 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
         });
     }
     for (owner, input, nested) in plan.nested {
-        edits.push(Edit::AddOwned {
-            id: NodeId::placing(nested.id),
-            owner: node_of(owner),
-            input,
-            output: output_id(nested.output.as_str()),
-            kind: StoredKind::placing_scene(nested.scene),
-            values_set_by_owner: nested.values_set_by_owner,
-        });
+        edits.push(nesting_edit(node_of(owner), input, nested));
     }
     for (node, slot, table) in plan.tables {
         let node = node_of(node);
