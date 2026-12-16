@@ -5,7 +5,7 @@ use super::switcher::{add_switcher, columns, fill};
 use super::{click_label, is_shown, undo};
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, ConnectToOutput, SetSlotValue};
-use crate::command::commands::scene::{Add, NewScene};
+use crate::command::commands::scene::{Add, NewScene, Show};
 use crate::command::commands::switcher::FillCell;
 use crate::command::commands::{SceneToRun, controllers, virtual_controller};
 use crate::document::test_support::entry_id;
@@ -14,7 +14,7 @@ use crate::node_graph::{GridSelection, ViewSelection, cell_label, column_name, s
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use control::{Action, ButtonAction, ControlKind, VirtualController};
-use coollab_formats::{GraphTemplate, GridColumnId, LayerId, SELECTION_INPUT};
+use coollab_formats::{GraphTemplate, GridColumnId, LayerId, SELECTION_INPUT, selection_input_id};
 use egui::Pos2;
 use slots::prelude::Value;
 use slots::{SlotId, SlotPath};
@@ -155,6 +155,36 @@ fn a_pad_selects_a_cell() {
             action: Some(Action::Button(ButtonAction::Set(value.clone()))),
         })
         .unwrap();
+    press_button(&mut editor, 0);
+    assert_eq!(selection_of(&editor, layer), value);
+}
+
+/// A control mapped onto a value of a layer drives nothing while the preview shows another scene,
+/// placing no Switcher, until its Switcher is shown.
+#[test]
+fn a_mapping_onto_a_layer_drives_it_only_while_its_switcher_is_previewed() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = add_switcher(&mut editor);
+    let columns = columns(&editor, scene);
+    select(&mut editor, scene, layer, columns[0]);
+    let before = selection_of(&editor, layer);
+    let value = selection_value(&settings_columns(&editor, scene), Some(columns[2])).unwrap();
+    editor
+        .run_command(controllers::Map {
+            target: ValueAddress::Input {
+                holder: layer.into(),
+                slot: selection_input_id(),
+            },
+            control: VirtualController::control(ControlKind::Button(0)),
+            action: Some(Action::Button(ButtonAction::Set(value.clone()))),
+        })
+        .unwrap();
+    let other = editor.add_blank_graph_scene();
+    editor.run_command(Show { scene: other }).unwrap();
+    press_button(&mut editor, 0);
+    assert_eq!(selection_of(&editor, layer), before);
+
+    editor.run_command(Show { scene }).unwrap();
     press_button(&mut editor, 0);
     assert_eq!(selection_of(&editor, layer), value);
 }

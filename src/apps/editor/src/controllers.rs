@@ -120,15 +120,17 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
         .collect();
     // A mapping onto a value the preview does not show is not listed: the router forgets its
     // takeover, which starts afresh once the value is shown again.
-    let reach = PreviewReach::of(
-        sources.document,
-        ctx.node_graph.shown_scene(sources.document),
-        ctx.preview.switchers_shown(),
-    );
+    let reach = (!verified.is_empty()).then(|| {
+        PreviewReach::of(
+            sources.document,
+            ctx.node_graph.shown_scene(sources.document),
+            ctx.preview.switchers_shown(),
+        )
+    });
     let usable: Vec<(MappingId, ValueAddress, &Mapping)> = (sources.document)
         .controller_mappings()
         .filter(|(id, _)| verified.get(id).is_some_and(Result::is_ok))
-        .filter(|(_, mapping)| reach.reaches(&mapping.target))
+        .filter(|(_, mapping)| (reach.as_ref()).is_some_and(|reach| reach.reaches(&mapping.target)))
         .map(|(id, mapping)| (id, mapping.target.clone(), &mapping.mapping))
         .collect();
     let now = ctx.tasks.now();
@@ -189,8 +191,8 @@ fn commands_of(
 }
 
 /// What of the project the preview shows, for the mappings it lists: the scene it shows, and the
-/// scenes placed by what it shows, transitively. A clip is shown only while its layer shows it, or
-/// fades it out; a layer, its transition and its blend always are.
+/// scenes placed by what it shows, transitively. Of a Switcher shown, a clip only while its layer
+/// shows it, or fades it out; a layer, its transition and its blend always.
 struct PreviewReach<'a> {
     document: &'a Document,
     switchers_shown: &'a SwitchersShown,
@@ -208,20 +210,20 @@ impl<'a> PreviewReach<'a> {
             switchers_shown,
             scenes: root.into_iter().collect(),
         };
-        // Until no shown placement places a scene not reached yet: each pass reaches at least one
-        // more scene, or ends.
-        loop {
-            let newly_reached: Vec<SceneId> = (document.placements_everywhere())
-                .filter_map(|(id, placement)| {
-                    let scene = placement.placed.scene()?;
-                    (!reach.scenes.contains(&scene) && reach.reaches_id(id.into())).then_some(scene)
-                })
+        // From the root, the scenes each scene reached places where it is shown, each once.
+        let mut to_visit: Vec<SceneId> = root.into_iter().collect();
+        while let Some(scene) = to_visit.pop() {
+            let placed: Vec<SceneId> = (document.placements_in(scene))
+                .filter(|(id, _)| reach.reaches_id((*id).into()))
+                .filter_map(|(_, placement)| placement.placed.scene())
                 .collect();
-            if newly_reached.is_empty() {
-                return reach;
+            for placed in placed {
+                if reach.scenes.insert(placed) {
+                    to_visit.push(placed);
+                }
             }
-            reach.scenes.extend(newly_reached);
         }
+        reach
     }
 
     /// Whether the preview shows `target`; a value of its playback always.
@@ -237,21 +239,16 @@ impl<'a> PreviewReach<'a> {
         let Some(scene) = self.document.scene_of(holder) else {
             return false;
         };
+        if !self.scenes.contains(&scene) {
+            return false;
+        }
         let Some(switcher) = self.document.switcher(scene) else {
-            return self.scenes.contains(&scene);
+            return true;
         };
-        let root = (holder.node())
-            .and_then(|node| switcher.nested_at(node))
-            .map_or(holder, |at| at.path.root);
-        let clip = (root.node()).and_then(|node| Some((node, switcher.clips().get(&node)?)));
-        match clip {
+        let root = switcher.root_of(holder).node();
+        match root.and_then(|node| Some((node, switcher.clips().get(&node)?))) {
             Some((clip, projected)) => {
-                self.scenes.contains(&scene)
-                    && (self.switchers_shown).is_clip_shown(
-                        self.document,
-                        scene,
-                        (clip, projected.cell),
-                    )
+                (self.switchers_shown).is_clip_shown(self.document, scene, (clip, projected.cell))
             }
             None => true,
         }
