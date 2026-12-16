@@ -182,7 +182,8 @@ impl<I: NodeIdentifier> Canvas<I> {
             UiBuilder::new()
                 .layer_id(base_layer)
                 .max_rect(Rect::EVERYTHING)
-                .sense(Sense::click_and_drag()),
+                // A surface, not a control: see `register_interactors`.
+                .sense(Sense::CLICK | Sense::DRAG),
         );
         let background = canvas_ui.response();
         // Whether the pointer is on the panel with nothing egui owns (a popup,
@@ -244,13 +245,11 @@ impl<I: NodeIdentifier> Canvas<I> {
             .iter()
             .filter_map(|wire| Some((wire.wire, wire.badge.as_ref()?)))
             .map(|(wire, badge)| {
-                let response = canvas_ui
-                    .interact(
-                        badge.rect,
-                        canvas_ui.scope_id().with(("wire_badge", wire)),
-                        Sense::click(),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let response = with_interact_cursor(canvas_ui.interact(
+                    badge.rect,
+                    canvas_ui.scope_id().with(("wire_badge", wire)),
+                    Sense::click(),
+                ));
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, true, &badge.text)
                 });
@@ -266,11 +265,11 @@ impl<I: NodeIdentifier> Canvas<I> {
                     .insert_button_rect(style.insert_button_size)
             })
             .map(|rect| {
-                let response = canvas_ui.interact(
+                let response = with_interact_cursor(canvas_ui.interact(
                     rect,
                     canvas_ui.scope_id().with("insert_button"),
                     Sense::click(),
-                );
+                ));
                 (rect, response)
             });
 
@@ -465,10 +464,19 @@ pub fn show_node<C: NodeContent>(
     );
     // Moved over the node's own widgets, so a click anywhere on it is the
     // click: an interaction keeps its place among the widgets unless moved.
-    ui.interact_opt(
+    with_interact_cursor(ui.interact_opt(
         room,
         allocated.id,
         egui::Sense::click(),
         egui::InteractOptions { move_to_top: true },
-    )
+    ))
+}
+
+/// `response` showing egui's `interact_cursor` while hovered, as a `Button`
+/// does: egui shows it over nothing else.
+fn with_interact_cursor(response: Response) -> Response {
+    match response.ctx.global_style().visuals.interact_cursor {
+        Some(cursor) => response.on_hover_cursor(cursor),
+        None => response,
+    }
 }

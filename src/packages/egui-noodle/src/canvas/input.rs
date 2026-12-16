@@ -21,7 +21,10 @@ impl<I: NodeIdentifier> Canvas<I> {
     /// slider stays a slider; pins come after the frames, so they win the
     /// node's edge. Under the command modifier a frame only senses clicks:
     /// click toggles the selection, while a drag falls through to the
-    /// background. See `198-Input Arbitration.md`.
+    /// background. See `198-Input Arbitration.md`. Frames and pins are
+    /// surfaces, not controls, so none is `Sense::FOCUSABLE`: Tab never stops
+    /// on them, and an app showing egui's `interact_cursor` over every
+    /// control keeps the arrow there.
     pub(super) fn register_interactors<N>(
         &self,
         nodes_ui: &mut Ui,
@@ -31,9 +34,9 @@ impl<I: NodeIdentifier> Canvas<I> {
         style: &CanvasStyle,
     ) -> (Interactors<I>, Interactors<AnyPin<I>>) {
         let frame_sense = if modifiers.command {
-            Sense::click()
+            Sense::CLICK
         } else {
-            Sense::click_and_drag()
+            Sense::CLICK | Sense::DRAG
         };
         let to_scaled = TSTransform::from_scaling(content_scale);
         // Off-screen nodes cannot be pointed at - except the ones the gesture
@@ -63,7 +66,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                     nodes_ui.interact(
                         to_scaled * rect.expand(style.pin_hit_expansion),
                         nodes_ui.scope_id().with(("pin", pin)),
-                        Sense::click_and_drag(),
+                        Sense::CLICK | Sense::DRAG,
                     ),
                 ));
             }
