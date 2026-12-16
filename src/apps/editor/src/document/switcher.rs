@@ -11,9 +11,8 @@ use super::projection::{
 use super::store::{StoredClipFields, StoredLayer, StoredSwitcher};
 use super::translation::{compiled_nested, compiled_placement};
 use super::{
-    AuthoredSceneSpec, Changes, Derived, DerivedEntries, Document, HolderId, InputValues,
-    NestedAt, NestedPath, NestedPlacement, NodeId, Placement, PlacementAt, PlacementView, SceneId,
-    store,
+    AuthoredSceneSpec, Changes, Derived, DerivedEntries, Document, HolderId, InputValues, NestedAt,
+    NestedPath, NestedPlacement, NodeId, Placement, PlacementAt, PlacementView, SceneId, store,
 };
 pub use coollab_formats::GridCell;
 use coollab_formats::{
@@ -244,7 +243,9 @@ impl SwitcherSource {
     fn holds(&self, id: HolderId) -> bool {
         match id {
             HolderId::Layer(layer) => self.layers.contains_key(&layer),
-            HolderId::Node(node) => self.clips.contains_key(&node) || self.nested.contains_key(&node),
+            HolderId::Node(node) => {
+                self.clips.contains_key(&node) || self.nested.contains_key(&node)
+            }
         }
     }
 
@@ -288,7 +289,9 @@ impl SwitcherSource {
     fn bind_holder(&mut self, holder: HolderId) {
         let nested = match holder {
             HolderId::Layer(layer) => self.layers.get_mut(&layer).map(|layer| &mut layer.nested),
-            HolderId::Node(clip) => (self.clips.get_mut(&clip)).map(|clip| &mut clip.placement.nested),
+            HolderId::Node(clip) => {
+                (self.clips.get_mut(&clip)).map(|clip| &mut clip.placement.nested)
+            }
         };
         let Some(nested) = nested else {
             return;
@@ -449,9 +452,8 @@ impl Document {
         }
         for &holder in &diff.holders {
             let mut taken = source.take_holder(holder);
-            let held_ids: Vec<HolderId> = (taken.iter())
-                .flat_map(|taken| taken.ids(holder))
-                .collect();
+            let held_ids: Vec<HolderId> =
+                (taken.iter()).flat_map(|taken| taken.ids(holder)).collect();
             let rebuilt = self.rebuild_holder(&mut source, holder, taken.as_mut())?;
             change = change.max(rebuilt);
             for gone in held_ids {
@@ -487,7 +489,7 @@ impl Document {
         &mut self,
         source: &mut SwitcherSource,
         holder: HolderId,
-        mut taken: Option<&mut TakenHolder>,
+        taken: Option<&mut TakenHolder>,
     ) -> Result<NodeChange> {
         // What its placements held for their tables, read by their versions as their values are.
         let held_tables: BTreeMap<NodeId, BTreeMap<SlotPath, AuthoredTable>> = (taken.iter())
@@ -505,15 +507,18 @@ impl Document {
                     return Ok(NodeChange::Pins);
                 };
                 let mut built = build_layer(raw, &source.settings, holder, &mut at)?;
-                let held = match taken.as_deref_mut() {
+                let held = match taken {
                     Some(TakenHolder::Layer(held)) => Some(held),
                     Some(TakenHolder::Clip(_)) | None => None,
                 };
                 let held_compiled = held.as_ref().map(|held| held.compiled(layer));
                 let kept = match held {
-                    Some(held) => {
-                        carry_nested_derived(&mut held.nested, &mut built.nested, entries, placed_in)
-                    }
+                    Some(held) => carry_nested_derived(
+                        &mut held.nested,
+                        &mut built.nested,
+                        entries,
+                        placed_in,
+                    ),
                     None => {
                         for nested in built.nested.values_mut() {
                             refresh_placement(&mut nested.placement, entries, placed_in);
@@ -532,7 +537,7 @@ impl Document {
                     return Ok(NodeChange::Pins);
                 };
                 let mut built = build_clip(clip, raw, &mut at)?;
-                let held = match taken.as_deref_mut() {
+                let held = match taken {
                     Some(TakenHolder::Clip(held)) => Some(held),
                     Some(TakenHolder::Layer(_)) | None => None,
                 };
@@ -642,7 +647,9 @@ fn diff_switcher(stored: &mut StoredSwitcher, read: SwitcherRead) -> SwitcherDif
             let holders = (read.into_iter())
                 .filter(|(holder, now)| match *holder {
                     HolderId::Node(clip) => replace_stored(&mut stored.clips, clip, now.clone()),
-                    HolderId::Layer(layer) => replace_stored(&mut stored.layers, layer, now.clone()),
+                    HolderId::Layer(layer) => {
+                        replace_stored(&mut stored.layers, layer, now.clone())
+                    }
                 })
                 .map(|(holder, _)| holder)
                 .collect();
@@ -945,7 +952,12 @@ mod tests {
             layer,
             column: columns[0],
         };
-        let clip = add_clip_placing(&mut document, &mut minter, (scene, cell), "float_then_image.fs");
+        let clip = add_clip_placing(
+            &mut document,
+            &mut minter,
+            (scene, cell),
+            "float_then_image.fs",
+        );
         // A graph, which a projection of the whole document translates again.
         Edit::AddScene {
             id: new_scene_id().unwrap(),

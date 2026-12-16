@@ -1,7 +1,7 @@
 use super::{
     ALPHA, COLUMN_ORDER, COLUMNS, KIND, NAME, ORIGIN, ROLE, ROW_ORDER, ROWS, SCENES, SOURCE,
-    SceneFields, SourceFields, TABLE_SCENE, TABLES, VALUE_TYPE, child_list, child_map, from_loro,
-    StoredAt, new_scene, nodes, parse_keys, scene, to_loro, write_fields,
+    SceneFields, SourceFields, StoredAt, TABLE_SCENE, TABLES, VALUE_TYPE, child_list, child_map,
+    from_loro, new_scene, nodes, parse_keys, scene, to_loro, write_fields,
 };
 use crate::document::{Origin, SceneId, TableAt};
 use loro::{LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
@@ -312,7 +312,9 @@ pub(in crate::document) fn table_map<'a>(
                 .with_internal_context(|| format!("node {node} holds no table for '{slot}'"))?
         }
         (TableAt::NodeInput { .. }, None) => {
-            return Err(internal_error!("writing to {at}, not knowing where its node is"));
+            return Err(internal_error!(
+                "writing to {at}, not knowing where its node is"
+            ));
         }
     };
     Ok(TableMap { map, at })

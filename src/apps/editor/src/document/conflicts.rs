@@ -9,10 +9,11 @@
 //! layer or the column of, which the user moves or removes. Found here, kept
 //! by the session that saw both sides (`project::Session`).
 
-use super::{
-    AuthoredIdMinter, Document, Edit, GridCell, HolderId, NodeId, PinAddress, SceneId, session_name, store,
-};
 use super::switcher::SwitcherSource;
+use super::{
+    AuthoredIdMinter, Document, Edit, GridCell, HolderId, NodeId, PinAddress, SceneId,
+    session_name, store,
+};
 use coollab_formats::{GridColumnId, LayerId};
 use egui::Pos2;
 use egui_noodle::InputId;
@@ -313,7 +314,14 @@ impl Document {
                     .cell;
                 let near = (switcher.settings().column_index(from.column))
                     .context("the column of this cell is no longer in the project")?;
-                moving_to_a_free_cell(conflict.scene, switcher, conflict.hidden, from.layer, Some(near), ids)
+                moving_to_a_free_cell(
+                    conflict.scene,
+                    switcher,
+                    conflict.hidden,
+                    from.layer,
+                    Some(near),
+                    ids,
+                )
             }
         })
     }
@@ -482,7 +490,10 @@ fn moving_to_a_free_cell(
         .map(|column| column.id)
         .find(|column| switcher.clips_in(to(*column)).next().is_none());
     match free {
-        Some(column) => vec![Edit::MoveClip { id: clip, to: to(column) }],
+        Some(column) => vec![Edit::MoveClip {
+            id: clip,
+            to: to(column),
+        }],
         None => {
             let column: GridColumnId = ids.mint();
             vec![
@@ -492,7 +503,10 @@ fn moving_to_a_free_cell(
                     name: None,
                     order: switcher.order_after_last_column(),
                 },
-                Edit::MoveClip { id: clip, to: to(column) },
+                Edit::MoveClip {
+                    id: clip,
+                    to: to(column),
+                },
             ]
         }
     }

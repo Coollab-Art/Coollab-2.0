@@ -31,7 +31,9 @@ impl Command for RenameColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        Availability::from(&switcher(ctx, self.scene).and_then(|switcher| verify_column(switcher, self.column)))
+        Availability::from(
+            &switcher(ctx, self.scene).and_then(|switcher| verify_column(switcher, self.column)),
+        )
     }
 
     fn display_name(&self) -> String {

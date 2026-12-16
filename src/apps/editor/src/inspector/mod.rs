@@ -59,12 +59,11 @@ pub fn show_inspector(
         node.set_role(egui::accesskit::Role::Group);
         node.set_label(INSPECTOR_LABEL);
     });
-    let show_shown_scene = |ui: &mut Ui, commands: &mut CommandQueue| match node_graph
-        .shown_scene(document)
-    {
-        Some(scene) => show_scene(ui, document, context.library, scene, commands),
-        None => hint(ui, "Select a node or a wire to see its properties."),
-    };
+    let show_shown_scene =
+        |ui: &mut Ui, commands: &mut CommandQueue| match node_graph.shown_scene(document) {
+            Some(scene) => show_scene(ui, document, context.library, scene, commands),
+            None => hint(ui, "Select a node or a wire to see its properties."),
+        };
     let selection = match node_graph.selection(document) {
         ViewSelection::Grid(Some(selected)) => {
             let switcher = (document.scene_of(selected.holder()))

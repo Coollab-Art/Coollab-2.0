@@ -10,8 +10,8 @@ use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command_button::command_button_with;
 use crate::controller_widgets::{MappingContext, learn_mode_cell, show_mappings};
 use crate::document::{
-    Derived, Document, EntryInProject, HolderId, InputValues, NodeId, Origin, ProjectedNode, SceneId,
-    UiNodeKind, ValueAddress, input_id, is_mappable,
+    Derived, Document, EntryInProject, HolderId, InputValues, NodeId, Origin, ProjectedNode,
+    SceneId, UiNodeKind, ValueAddress, input_id, is_mappable,
 };
 use crate::editor_state::WidgetRenders;
 use crate::errors::{Errors, show_error_body};
@@ -266,7 +266,14 @@ pub(super) fn show_inputs(
     let picks = node.map_or(0, |id| {
         show_picks(ui, context, (id, values), widget_renders, commands)
     });
-    let shown = value_grid(ui, context, (holder, values), wired, &BTreeSet::new(), commands);
+    let shown = value_grid(
+        ui,
+        context,
+        (holder, values),
+        wired,
+        &BTreeSet::new(),
+        commands,
+    );
     let tables = node.map_or(0, |id| {
         table_inputs(ui, document, id, values, wired, widget_renders, commands)
     });
@@ -371,8 +378,8 @@ fn value_grid(
     let dimension = values.derived().dimension();
     let rules_min_rate = (id.node())
         .and_then(|node| document.placement(node)?.placement.placed.scene())
-    .filter(|scene| (document.scene(*scene)).is_some_and(EntryInProject::is_particle_scene))
-    .map(|scene| document.particle_rules_min_rate(scene));
+        .filter(|scene| (document.scene(*scene)).is_some_and(EntryInProject::is_particle_scene))
+        .map(|scene| document.particle_rules_min_rate(scene));
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)
         .show(ui, |ui| {

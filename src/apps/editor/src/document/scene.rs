@@ -8,8 +8,7 @@
 
 use super::{
     AssetId, AuthoredIdMinter, Dependencies, Edit, HolderId, NestedPath, NestedPlacement, NodeId,
-    Placement,
-    ProjectedNode, ProjectedPlug, SceneId, SwitcherSource,
+    Placement, ProjectedNode, ProjectedPlug, SceneId, SwitcherSource,
 };
 use compiler::ModulePath;
 use coollab_formats::{AuthoredSceneKind, GraphTemplate, ParticleSceneSettings, UiNodeKind};

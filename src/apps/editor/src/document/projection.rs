@@ -253,7 +253,12 @@ impl Document {
             SwitcherRead::Whole(store::switcher_read(&self.loro, scene)?)
         } else {
             let holders = (touched.holders.iter())
-                .map(|holder| Ok((*holder, store::switcher_holder_read(&self.loro, scene, *holder)?)))
+                .map(|holder| {
+                    Ok((
+                        *holder,
+                        store::switcher_holder_read(&self.loro, scene, *holder)?,
+                    ))
+                })
                 .collect::<Result<_>>()?;
             SwitcherRead::Holders(holders)
         };
@@ -355,9 +360,8 @@ impl Document {
         let scene_of = &self.scene_of;
         self.table_changed_at.retain(|table, _| match table {
             TableAt::Scene(id) => stored.get(id).is_some_and(|scene| scene.table().is_some()),
-            TableAt::NodeInput { node, .. } => {
-                (scene_of.get(&HolderId::Node(*node))).is_some_and(|scene| stored.contains_key(scene))
-            }
+            TableAt::NodeInput { node, .. } => (scene_of.get(&HolderId::Node(*node)))
+                .is_some_and(|scene| stored.contains_key(scene)),
         });
         // A UiNode now in another scene leaves the one it was in first.
         for (scene_id, scene) in &stored {
@@ -851,7 +855,9 @@ pub(super) fn stored_placement(node: StoredNode, id: NodeId) -> Result<Placement
     let (authored, _) = authored(node)?;
     match authored.into_ui_node(id, String::new()).kind {
         UiNodeKind::Placement(placement) => Ok(placement),
-        _ => Err(internal_error!("node {id}, a clip or nested in an input, places no scene")),
+        _ => Err(internal_error!(
+            "node {id}, a clip or nested in an input, places no scene"
+        )),
     }
 }
 
@@ -1171,7 +1177,9 @@ impl GraphSource {
         };
         existing.payload.node = new;
         if pins_changed {
-            existing.payload.refresh_without_nested(entries, id, placed_in);
+            existing
+                .payload
+                .refresh_without_nested(entries, id, placed_in);
             resolve_outputs(existing.payload.node.nested_mut(), &self.nested);
         } else if split_changed {
             let (derived, split_pins) = existing.payload.derived_mut();

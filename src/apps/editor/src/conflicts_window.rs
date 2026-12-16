@@ -46,7 +46,11 @@ pub fn describe(document: &Document, field: &Field) -> String {
             format!("{slot} on {}", node_name(*node))
         }
         Field::SplitPin(node, pin) => {
-            format!("whether {} on {} is split", pin.path, node_name((*node).into()))
+            format!(
+                "whether {} on {} is split",
+                pin.path,
+                node_name((*node).into())
+            )
         }
         Field::SceneName(scene) => format!(
             "the name of scene {}",

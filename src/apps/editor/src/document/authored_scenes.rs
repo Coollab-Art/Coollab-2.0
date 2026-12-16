@@ -277,8 +277,9 @@ impl Document {
             .scene(id)
             .with_internal_context(|| format!("deriving scene {id}, which is not there"))?;
         let name = entry.name().to_owned();
-        let source = (entry.switcher_source())
-            .with_internal_context(|| format!("deriving scene {id} as a Switcher, which it is not"))?;
+        let source = (entry.switcher_source()).with_internal_context(|| {
+            format!("deriving scene {id} as a Switcher, which it is not")
+        })?;
         let runs: BTreeSet<SceneId> = self.with_dependencies(
             (self.placements_in(id)).filter_map(|(_, placement)| placement.placed.scene()),
         );

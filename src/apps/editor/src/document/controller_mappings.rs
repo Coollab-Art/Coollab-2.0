@@ -167,7 +167,10 @@ mod tests {
     fn a_holder_reads_back_as_its_kind() {
         for written in [address(NodeId::new(1, 2)), address(LayerId::new(1, 2))] {
             let json = serde_json::to_value(&written).unwrap();
-            assert_eq!(serde_json::from_value::<ValueAddress>(json).unwrap(), written);
+            assert_eq!(
+                serde_json::from_value::<ValueAddress>(json).unwrap(),
+                written
+            );
         }
     }
 }

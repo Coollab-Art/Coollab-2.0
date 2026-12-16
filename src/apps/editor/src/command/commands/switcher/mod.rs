@@ -121,12 +121,13 @@ const COLUMN_PLACES: Places = Places {
 /// The order moving one of `places` to the place `to` among the others, `others` their orders in
 /// their order (`utils::order_at_place`).
 fn order_at_place(others: &[f64], to: usize, places: &Places) -> Result<f64> {
-    utils::order_at_place(others, to).with_context(|| {
-        format!(
-            "the Switcher has {} {}: no place {to}",
-            others.len() + 1,
-            places.plural
-        )
-    })
-    .fix(format!("give a place from 0, {}", places.first))
+    utils::order_at_place(others, to)
+        .with_context(|| {
+            format!(
+                "the Switcher has {} {}: no place {to}",
+                others.len() + 1,
+                places.plural
+            )
+        })
+        .fix(format!("give a place from 0, {}", places.first))
 }

@@ -37,7 +37,10 @@ fn value_of(editor: &TestEditor, id: impl Into<HolderId>, slot: &str) -> Value {
 
 /// Has `layer` show `column`.
 fn select(editor: &mut TestEditor, scene: SceneId, layer: LayerId, column: GridColumnId) {
-    let value = Some(selection_value(&settings_columns(editor, scene), Some(column)));
+    let value = Some(selection_value(
+        &settings_columns(editor, scene),
+        Some(column),
+    ));
     editor
         .run_command(SetSlotValue {
             holder: layer.into(),
@@ -55,10 +58,7 @@ fn settings_columns(editor: &TestEditor, scene: SceneId) -> Vec<coollab_formats:
 
 /// What the grid labels `cell`.
 fn label_of(editor: &TestEditor, scene: SceneId, cell: GridCell) -> String {
-    let layer = editor
-        .document()
-        .name_of(cell.layer)
-        .unwrap();
+    let layer = editor.document().name_of(cell.layer).unwrap();
     let switcher = editor.document().switcher(scene).unwrap();
     let column = switcher.settings().column_label(cell.column).unwrap();
     cell_label(&layer, &column)
@@ -97,7 +97,15 @@ fn undoing_an_edit_of_a_layer_selects_it() {
     let mut editor = TestEditor::new();
     let (scene, layer) = add_switcher(&mut editor);
     let columns = columns(&editor, scene);
-    let clip = fill(&mut editor, scene, GridCell { layer, column: columns[0] }, "generator.fs");
+    let clip = fill(
+        &mut editor,
+        scene,
+        GridCell {
+            layer,
+            column: columns[0],
+        },
+        "generator.fs",
+    );
     select(&mut editor, scene, layer, columns[1]);
     editor
         .run_command(Select {

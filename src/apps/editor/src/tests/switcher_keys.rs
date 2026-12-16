@@ -1,9 +1,9 @@
 //! The canvas's keys and commands while a Switcher is shown: none acts on its grid, nor reports
 //! an error or a refusal the user did not ask for; Delete removes what the grid selects.
 
-use super::{click_label, place};
 use super::switcher::{add_switcher, columns, fill};
 use super::switcher_grid::grid_selection;
+use super::{click_label, place};
 use crate::command::commands::canvas::{Focus, FocusTarget, Select};
 use crate::command::commands::graph::{AddNode, Copy, Cut, Duplicate, MoveNodesBy, Paste};
 use crate::command::{Command, CommandCompletion, Refusal};
@@ -151,7 +151,10 @@ fn delete_removes_what_the_grid_selects() {
         .unwrap();
     editor.ui().key_press(Key::Delete);
     editor.settle();
-    assert!(editor.document().contains(layer), "nothing selected, nothing removed");
+    assert!(
+        editor.document().contains(layer),
+        "nothing selected, nothing removed"
+    );
     let name = editor.document().name_of(layer).unwrap();
     click_label(&mut editor, &name);
     assert_eq!(grid_selection(&editor), Some(GridSelection::Layer(layer)));

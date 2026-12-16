@@ -29,9 +29,9 @@ impl Command for SettleOrphan {
             ));
         };
         let conflict = conflict.clone();
-        let edits = ctx
-            .document
-            .orphan_settlement_edits(&conflict, self.settlement, ctx.node_ids)?;
+        let edits =
+            ctx.document
+                .orphan_settlement_edits(&conflict, self.settlement, ctx.node_ids)?;
         session(ctx)?.settle_conflict(self.id);
         for edit in edits {
             ctx.apply(edit)?;

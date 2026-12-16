@@ -924,7 +924,10 @@ fn a_slot_value_both_set_is_offered_and_settled() {
         !conflicts(editor).is_empty()
     });
     let (id, conflict) = field_conflict(&editor);
-    assert_eq!(conflict.field, Field::SlotValue(node.into(), input_id("amount")));
+    assert_eq!(
+        conflict.field,
+        Field::SlotValue(node.into(), input_id("amount"))
+    );
 
     editor.run_command(conflicts::UseOther { id }).unwrap();
     let value = editor
@@ -1114,7 +1117,10 @@ fn orphan_conflict(editor: &mut TestEditor) -> (u64, OrphanConflict) {
         !conflicts(editor).is_empty()
     });
     let [(id, Conflict::Orphan(conflict))] = &conflicts(editor)[..] else {
-        panic!("one conflict on an orphaned clip expected: {:?}", conflicts(editor));
+        panic!(
+            "one conflict on an orphaned clip expected: {:?}",
+            conflicts(editor)
+        );
     };
     (*id, conflict.clone())
 }
@@ -1146,7 +1152,12 @@ fn a_clip_in_a_layer_removed_meanwhile_is_offered_and_moved() {
     let mut teammate = Teammate::join(&folder(&editor));
     teammate.introduce("Bob (laptop)");
     let column = super::switcher::columns(&editor, scene)[1];
-    let clip = super::switcher::fill(&mut editor, scene, GridCell { layer, column }, "generator.fs");
+    let clip = super::switcher::fill(
+        &mut editor,
+        scene,
+        GridCell { layer, column },
+        "generator.fs",
+    );
     teammate.apply(Edit::RemoveLayer(layer));
 
     let (id, conflict) = orphan_conflict(&mut editor);
@@ -1157,11 +1168,24 @@ fn a_clip_in_a_layer_removed_meanwhile_is_offered_and_moved() {
     settle_orphan(&mut editor, id, OrphanSettlement::Move);
     assert!(is_shown(&editor, scene, clip));
     let switcher = editor.document().switcher(scene).unwrap();
-    assert_eq!(switcher.clips()[&clip].cell, GridCell { layer: other_layer, column });
+    assert_eq!(
+        switcher.clips()[&clip].cell,
+        GridCell {
+            layer: other_layer,
+            column
+        }
+    );
 
     undo(&mut editor);
     assert!(!is_shown(&editor, scene, clip));
-    assert!(editor.document().switcher(scene).unwrap().clips().contains_key(&clip));
+    assert!(
+        editor
+            .document()
+            .switcher(scene)
+            .unwrap()
+            .clips()
+            .contains_key(&clip)
+    );
 }
 
 /// A clip added to a column a teammate removed at once is moved to a free cell of its own layer.
@@ -1172,7 +1196,12 @@ fn a_clip_in_a_column_removed_meanwhile_is_moved_within_its_layer() {
     editor.settle();
     let mut teammate = Teammate::join(&folder(&editor));
     let column = super::switcher::columns(&editor, scene)[1];
-    let clip = super::switcher::fill(&mut editor, scene, GridCell { layer, column }, "generator.fs");
+    let clip = super::switcher::fill(
+        &mut editor,
+        scene,
+        GridCell { layer, column },
+        "generator.fs",
+    );
     teammate.apply(Edit::RemoveGridColumn { scene, id: column });
 
     let (id, _) = orphan_conflict(&mut editor);
@@ -1190,15 +1219,34 @@ fn a_clip_in_a_column_removed_meanwhile_is_removed() {
     editor.settle();
     let mut teammate = Teammate::join(&folder(&editor));
     let column = super::switcher::columns(&editor, scene)[1];
-    let clip = super::switcher::fill(&mut editor, scene, GridCell { layer, column }, "generator.fs");
+    let clip = super::switcher::fill(
+        &mut editor,
+        scene,
+        GridCell { layer, column },
+        "generator.fs",
+    );
     teammate.apply(Edit::RemoveGridColumn { scene, id: column });
 
     let (id, _) = orphan_conflict(&mut editor);
     settle_orphan(&mut editor, id, OrphanSettlement::Remove);
-    assert!(!editor.document().switcher(scene).unwrap().clips().contains_key(&clip));
+    assert!(
+        !editor
+            .document()
+            .switcher(scene)
+            .unwrap()
+            .clips()
+            .contains_key(&clip)
+    );
 
     undo(&mut editor);
-    assert!(editor.document().switcher(scene).unwrap().clips().contains_key(&clip));
+    assert!(
+        editor
+            .document()
+            .switcher(scene)
+            .unwrap()
+            .clips()
+            .contains_key(&clip)
+    );
 }
 
 /// Two sessions each adding a column at once: the merged Switcher has both new columns, after

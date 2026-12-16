@@ -2,13 +2,13 @@
 //! undone, and what a project keeps of it.
 
 use super::{redo, undo};
+use crate::command::commands::Placing;
 use crate::command::commands::graph::{PickScene, SetSlotValue};
 use crate::command::commands::scene::{Add, NewScene};
 use crate::command::commands::switcher::{
     AddColumn, AddLayer, FillCell, MoveClip, MoveColumn, MoveLayer, RemoveClip, RemoveColumn,
     RemoveLayer, RenameLayer,
 };
-use crate::command::commands::Placing;
 use crate::command::{Command, CommandCompletion, Refusal};
 use crate::document::test_support::entry_id;
 use crate::document::{GridCell, HolderId, NodeId, PlacementAt, SceneId};
@@ -104,7 +104,14 @@ fn a_cell_refuses_a_node_of_a_graph_s_own_saying_why() {
             ..
         })
     ));
-    assert!(editor.document().switcher(scene).unwrap().clips().is_empty());
+    assert!(
+        editor
+            .document()
+            .switcher(scene)
+            .unwrap()
+            .clips()
+            .is_empty()
+    );
 }
 
 /// A layer renamed to nothing keeps its name.
@@ -388,6 +395,11 @@ fn a_scene_is_picked_for_an_input_of_a_clip() {
     editor.settle();
     let shape = SlotId::new("shape").unwrap();
     let nested = editor.document().owned_at(clip, &shape).unwrap();
-    let placed = editor.document().stored_kind(nested).unwrap().scene().unwrap();
+    let placed = editor
+        .document()
+        .stored_kind(nested)
+        .unwrap()
+        .scene()
+        .unwrap();
     assert_eq!(editor.document().scene(placed).unwrap().name(), "Square");
 }

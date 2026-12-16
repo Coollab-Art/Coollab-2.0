@@ -323,7 +323,9 @@ impl Switcher {
     /// make, the one of the smaller id, the other never shown. Orphaned clips included
     /// ([`Self::orphaned_clips`]).
     pub fn clips_winning_their_cell(&self) -> BTreeMap<GridCell, &Clip> {
-        winning_clip_of_each_cell((self.clips.iter()).map(|clip| (clip.cell, clip.placement.id, clip)))
+        winning_clip_of_each_cell(
+            (self.clips.iter()).map(|clip| (clip.cell, clip.placement.id, clip)),
+        )
     }
 
     /// Whether `cell` is one of its cells: its layer and its column are there.

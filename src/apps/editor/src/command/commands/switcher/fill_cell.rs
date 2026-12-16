@@ -34,9 +34,8 @@ impl Command for FillCell {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        Availability::from(&verify_free_cell(ctx, self.scene, self.cell)).and_then(|| {
-            require_placeable_in(&self.place, ctx, self.scene)
-        })
+        Availability::from(&verify_free_cell(ctx, self.scene, self.cell))
+            .and_then(|| require_placeable_in(&self.place, ctx, self.scene))
     }
 
     fn display_name(&self) -> String {

@@ -3,8 +3,8 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{nesting_edit, owned_node_id};
 use crate::document::{Edit, NodeId, input_id};
+use crate::document::{nesting_edit, owned_node_id};
 use crate::placeable::verify_placeable;
 use coollab_formats::ui_graph::{NestedToPlace, output_feeding};
 use egui_noodle::InPin;

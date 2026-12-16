@@ -30,7 +30,8 @@ pub use palette::{Palette, PaletteRow};
 use crate::command::commands::table::RowAt;
 use crate::controllers::Controllers;
 use crate::document::{
-    AuthoredIdMinter, Changes, Document, Edit, HolderId, MappingId, NodeId, ParticleChanges, SceneId, TableAt,
+    AuthoredIdMinter, Changes, Document, Edit, HolderId, MappingId, NodeId, ParticleChanges,
+    SceneId, TableAt,
 };
 use crate::errors::Errors;
 use crate::feedback::Feedback;

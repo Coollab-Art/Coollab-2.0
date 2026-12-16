@@ -38,8 +38,17 @@ impl SwitchersShown {
 
     /// What `layer` of the Switcher `scene` shows in one of the calls of it the preview runs;
     /// nothing where it runs none.
-    pub fn shown_clips_of(&self, document: &Document, scene: SceneId, layer: LayerId) -> ShownClips {
-        let Some(shown) = self.by_layer.get(&layer.as_authored()).and_then(|calls| calls.first()) else {
+    pub fn shown_clips_of(
+        &self,
+        document: &Document,
+        scene: SceneId,
+        layer: LayerId,
+    ) -> ShownClips {
+        let Some(shown) = self
+            .by_layer
+            .get(&layer.as_authored())
+            .and_then(|calls| calls.first())
+        else {
             return ShownClips::default();
         };
         let clip_at = |column: Option<AuthoredId>| clip_at_column(document, scene, layer, column?);
@@ -78,5 +87,7 @@ fn clip_at_column(
     column: AuthoredId,
 ) -> Option<NodeId> {
     let column = GridColumnId::from_authored(column);
-    document.switcher(scene)?.clip_shown_in(GridCell { layer, column })
+    document
+        .switcher(scene)?
+        .clip_shown_in(GridCell { layer, column })
 }

@@ -27,12 +27,7 @@ pub(super) fn write_authored_values(
     let mut misfits = BTreeMap::new();
     let keys: Vec<ValueKey> = simulation.values().keys().cloned().collect();
     for key in keys {
-        let ValueKey::AuthoredValue {
-            scene,
-            of,
-            slot,
-        } = &key
-        else {
+        let ValueKey::AuthoredValue { scene, of, slot } = &key else {
             continue; // None yet.
         };
         let Some(holder) = document.holder_named(*of) else {

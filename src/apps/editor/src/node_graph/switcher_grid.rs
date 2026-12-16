@@ -14,7 +14,9 @@ use crate::command::commands::switcher::{
 };
 use crate::command::commands::{Placing, graph, nodes_menu};
 use crate::command_button::command_button_with;
-use crate::document::{Document, GridCell, HolderId, NodeId, SceneId, SwitcherSource, ValueAddress};
+use crate::document::{
+    Document, GridCell, HolderId, NodeId, SceneId, SwitcherSource, ValueAddress,
+};
 use crate::editor_state::{THUMBNAIL_SIZE, ThumbnailImage, Thumbnails};
 use crate::inspector::{slot_value_widget, while_hidden_choices};
 use crate::nodes_menu::paint_thumbnail;
@@ -404,7 +406,11 @@ fn clip_interactions(
 ) -> Option<NodeId> {
     let mut clicked = None;
     if response.clicked() {
-        (context.commands).push(select_column(context.switcher, cell.layer, Some(cell.column)));
+        (context.commands).push(select_column(
+            context.switcher,
+            cell.layer,
+            Some(cell.column),
+        ));
         clicked = Some(clip);
     }
     if response.drag_started() {
@@ -470,7 +476,12 @@ fn drop_targets(
     if response.dnd_hover_payload::<DraggedClip>().is_some()
         || response.dnd_hover_payload::<Placing>().is_some()
     {
-        painter.rect_stroke(rect, CORNER, ui.visuals().selection.stroke, StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            CORNER,
+            ui.visuals().selection.stroke,
+            StrokeKind::Inside,
+        );
     }
 }
 

@@ -3,12 +3,12 @@
 //! undo and for peers. Commands decompose what the user asked for into edits;
 //! see `command` and `177-Command and Edit.md`.
 
+use super::store::{HolderKind, StoredAt};
 use super::{
     Asset, AssetId, AudioSource, AuthoredSceneSpec, ControllerMapping, Dependencies, Document,
     GridCell, HolderId, MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
     StoredKind, TableAt, store,
 };
-use super::store::{HolderKind, StoredAt};
 use crate::document::Owner;
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
@@ -743,7 +743,8 @@ impl Edit {
                         store::remove_wire(loro, scene, *wire)?;
                     }
                 }
-                for mapping in document.controller_mappings_targeting(|holder| removed.contains(&holder))
+                for mapping in
+                    document.controller_mappings_targeting(|holder| removed.contains(&holder))
                 {
                     store::remove_controller_mapping(loro, mapping)?;
                 }
@@ -754,7 +755,11 @@ impl Edit {
                         && (graph.nested_at(*nested)).is_some_and(|at| at.of_an_older_format)
                 });
                 for nested in older {
-                    store::remove_node(loro, scene, &StoredAt::root(HolderKind::Node, nested.into()))?;
+                    store::remove_node(
+                        loro,
+                        scene,
+                        &StoredAt::root(HolderKind::Node, nested.into()),
+                    )?;
                 }
             }
             Edit::AddWire { wire, conversion } => {
@@ -925,7 +930,11 @@ impl Edit {
                 }
                 document.remove_mappings_onto(&removed)?;
                 for clip in clips {
-                    store::remove_node(loro, scene, &StoredAt::root(HolderKind::Clip, clip.into()))?;
+                    store::remove_node(
+                        loro,
+                        scene,
+                        &StoredAt::root(HolderKind::Clip, clip.into()),
+                    )?;
                 }
                 store::remove_node(loro, scene, &at)?;
             }

@@ -148,12 +148,13 @@ impl Document {
     /// what removing it removes with it.
     pub fn nested_in(&self, holder: impl Into<HolderId>) -> BTreeSet<HolderId> {
         let holder = holder.into();
-        let index = (self.scene_of(holder).and_then(|scene| self.scene(scene)))
-            .and_then(|scene| match (scene.graph_source(), scene.switcher_source()) {
+        let index = (self.scene_of(holder).and_then(|scene| self.scene(scene))).and_then(|scene| {
+            match (scene.graph_source(), scene.switcher_source()) {
                 (Some(graph), _) => Some(&graph.nested),
                 (None, Some(switcher)) => Some(&switcher.nested),
                 (None, None) => None,
-            });
+            }
+        });
         let nested = (index.into_iter()).flat_map(|index| nested_under(index, holder));
         std::iter::once(holder)
             .chain(nested.map(HolderId::Node))
@@ -354,7 +355,6 @@ impl GraphSource {
             None => Producer::UiNode(id),
         }
     }
-
 }
 
 /// The placements of `index` nested, at any depth, in `holder`.

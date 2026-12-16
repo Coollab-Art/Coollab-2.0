@@ -135,9 +135,11 @@ fn require_canvas_nodes<'a>(
     nodes: impl IntoIterator<Item = &'a NodeId>,
 ) -> Availability {
     match (nodes.into_iter()).find(|node| ctx.document.node(**node).is_none()) {
-        Some(off_canvas) if ctx.document.contains(*off_canvas) => Availability::unavailable(
-            format!("{off_canvas} is on no canvas: a Switcher's clip, or a placement nested in an input"),
-        ),
+        Some(off_canvas) if ctx.document.contains(*off_canvas) => {
+            Availability::unavailable(format!(
+                "{off_canvas} is on no canvas: a Switcher's clip, or a placement nested in an input"
+            ))
+        }
         Some(missing) => require_nodes(ctx, [missing]),
         None => Availability::Available,
     }

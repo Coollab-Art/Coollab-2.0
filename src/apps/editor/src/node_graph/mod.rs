@@ -22,10 +22,9 @@ use crate::command::commands::Placing;
 use crate::command::commands::switcher::{RemoveClip, RemoveLayer};
 use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use coollab_formats::LayerId;
 use crate::document::{
-    Document, GridCell, HolderId, NodeId, OutputUiNode, Pin, PinKind, ProjectedNode, SceneId, UiNodeKind,
-    WirePlug, output_ui_nodes,
+    Document, GridCell, HolderId, NodeId, OutputUiNode, Pin, PinKind, ProjectedNode, SceneId,
+    UiNodeKind, WirePlug, output_ui_nodes,
 };
 use crate::editor_state::Thumbnails;
 use crate::errors::{Errors, take_highlighted_nodes};
@@ -35,6 +34,7 @@ use crate::project::Origins;
 use crate::switchers_shown::SwitchersShown;
 use crate::theme::Theme;
 use crate::widgets::{self, Enabled};
+use coollab_formats::LayerId;
 use egui::{Key, Modifiers, Stroke, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection,
@@ -351,8 +351,8 @@ impl NodeGraphState {
     /// What the view of the shown scene selects: on its canvas, or on its grid for a Switcher,
     /// while it is still there.
     pub fn selection(&self, document: &Document) -> ViewSelection<'_> {
-        let is_switcher = (self.shown_scene(document))
-            .is_some_and(|scene| document.switcher(scene).is_some());
+        let is_switcher =
+            (self.shown_scene(document)).is_some_and(|scene| document.switcher(scene).is_some());
         if !is_switcher {
             return ViewSelection::Canvas(self.canvas.selection());
         }
@@ -412,8 +412,8 @@ impl NodeGraphState {
                 self.grid_selection = Some(clicked);
             }
             // Delete removes what the grid selects, as it removes what the canvas does.
-            let delete = [Key::Delete, Key::Backspace]
-                .map(|key| Chord::logical(Modifiers::NONE, key));
+            let delete =
+                [Key::Delete, Key::Backspace].map(|key| Chord::logical(Modifiers::NONE, key));
             if let ViewSelection::Grid(Some(selected)) = self.selection(document)
                 && keyboard_is_free(ui.ctx())
                 && delete.iter().any(|chord| chord.consume(ui))

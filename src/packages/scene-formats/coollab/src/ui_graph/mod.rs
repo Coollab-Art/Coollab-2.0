@@ -689,11 +689,16 @@ pub fn build_preview_graph(
 /// The `HirGraph` showing the scene `scene` of `scenes` whole, as a fresh placement of it shows it:
 /// its inputs at their defaults, its image out ([`Interface::shown_image_output`]). What previews a
 /// scene with no Output UiNode of its own (a Switcher), and what a thumbnail shows.
-pub fn build_scene_preview_graph(scene: SceneId, scenes: &Scenes) -> Result<(HirGraph, Vec<Error>)> {
+pub fn build_scene_preview_graph(
+    scene: SceneId,
+    scenes: &Scenes,
+) -> Result<(HirGraph, Vec<Error>)> {
     let interface = scenes.get(scene)?.interface().ready_or_error()?;
     let output = (interface.shown_image_output())
         .map(|output| SlotPath::of_slot(output.contract.id.clone()))
-        .with_internal_context(|| format!("showing the scene {scene} whole, which shows no image"))?;
+        .with_internal_context(|| {
+            format!("showing the scene {scene} whole, which shows no image")
+        })?;
     // Held by no scene: what its inputs left unwired read is keyed under its own scene, by an id
     // none of that scene's placements has, so each reads its default.
     let placement = Placement::new(

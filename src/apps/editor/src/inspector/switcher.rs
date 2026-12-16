@@ -9,9 +9,7 @@ use super::value_widgets::value_widget;
 use crate::command::CommandQueue;
 use crate::command::commands::switcher::{SetWhileHidden, WhileHiddenOf};
 use crate::command::commands::{graph, history};
-use crate::document::{
-    Document, HolderId, NodeId, SceneId, SwitcherSource, ValueAddress,
-};
+use crate::document::{Document, HolderId, NodeId, SceneId, SwitcherSource, ValueAddress};
 use crate::editor_state::WidgetRenders;
 use crate::node_graph::GridSelection;
 use coollab_formats::{LayerId, blend_input, transition_input};

@@ -5,8 +5,8 @@ use crate::command::commands::controllers::DriveValue;
 use crate::command::commands::preview;
 use crate::command::{CoalesceKey, Command};
 use crate::document::{
-    ControllerMapping, Document, HolderId, NodeId, PreviewEvent, PreviewValue, ValueAddress, input_id,
-    mappable_value_type,
+    ControllerMapping, Document, HolderId, NodeId, PreviewEvent, PreviewValue, ValueAddress,
+    input_id, mappable_value_type,
 };
 use crate::preview::{PLAYBACK_SPEED_DOMAIN, playback_speed_spec};
 use crate::project::PreviewView;
@@ -100,13 +100,12 @@ impl ValueAddress {
                     slot: slot.clone(),
                 })
             }
-            (
-                ValueAddress::Input { .. } | ValueAddress::Preview(PreviewValue::Speed),
-                value,
-            ) => Box::new(DriveValue {
-                target: self.clone(),
-                value,
-            }),
+            (ValueAddress::Input { .. } | ValueAddress::Preview(PreviewValue::Speed), value) => {
+                Box::new(DriveValue {
+                    target: self.clone(),
+                    value,
+                })
+            }
             (ValueAddress::Preview(PreviewValue::Playing), Value::Bool(BoolValue(true))) => {
                 Box::new(preview::Play)
             }

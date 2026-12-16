@@ -112,11 +112,21 @@ fn a_value_that_no_longer_fits_its_input_is_reported_on_the_node() {
         .run_command(crate::command::commands::scene::UpdateAllFromOrigin)
         .unwrap();
     editor.settle();
-    assert!(editor.errors.status(&StatusKey::SlotValue(node.into())).is_some());
+    assert!(
+        editor
+            .errors
+            .status(&StatusKey::SlotValue(node.into()))
+            .is_some()
+    );
     assert!(editor.take_error().is_some(), "the status was surfaced");
 
     set_amount(&mut editor, node, None);
-    assert!(editor.errors.status(&StatusKey::SlotValue(node.into())).is_none());
+    assert!(
+        editor
+            .errors
+            .status(&StatusKey::SlotValue(node.into()))
+            .is_none()
+    );
 }
 
 /// Two placements of one scene keep the values of their unwired inputs apart,

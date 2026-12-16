@@ -52,16 +52,17 @@ pub(super) use controller_mappings::{
     set_controller_mapping,
 };
 pub(super) use nodes::{
-    HolderKind, StoredAt, StoredNode, StoredOwned, fed_owner, insert_node, insert_owned, kind_with_field, node_read,
-    parse_node, remove_node, set_bake, switcher_holder_read, set_enabled, set_filter, set_kind, set_owner, set_pos,
-    set_resolution_scale, set_slot_value, set_split,
+    HolderKind, StoredAt, StoredNode, StoredOwned, fed_owner, insert_node, insert_owned,
+    kind_with_field, node_read, parse_node, remove_node, set_bake, set_enabled, set_filter,
+    set_kind, set_owner, set_pos, set_resolution_scale, set_slot_value, set_split,
+    switcher_holder_read,
 };
 pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
 pub(super) use switcher::{
     CLIPS, GRID_COLUMNS, LAYERS, StoredClipFields, StoredLayer, StoredSwitcher, insert_clip,
     insert_grid_column, insert_layer, remove_grid_column, set_clip_cell, set_clip_while_hidden,
-    set_grid_column_name, set_grid_column_order, set_layer_name, set_layer_order,
-    set_default_while_hidden, switcher_read,
+    set_default_while_hidden, set_grid_column_name, set_grid_column_order, set_layer_name,
+    set_layer_order, switcher_read,
 };
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,
@@ -74,8 +75,7 @@ pub(super) use wires::{
 
 use super::{
     AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, HolderId, NodeId,
-    Origin,
-    Person, PinAddress, PortableScene, SceneId,
+    Origin, Person, PinAddress, PortableScene, SceneId,
 };
 use compiler::particles::Dimension;
 use compiler::particles::ParticleShape;
@@ -687,7 +687,9 @@ fn child_of(doc: &LoroDoc, scene: SceneId, container: &str, key: &str) -> Result
 fn insert_child(doc: &LoroDoc, scene: SceneId, container: &str, key: &str) -> Result<LoroMap> {
     (scene_child(doc, scene, container)?)
         .insert_container(key, LoroMap::new())
-        .with_internal_context(|| format!("could not add {key} to the {container} of scene {scene}"))
+        .with_internal_context(|| {
+            format!("could not add {key} to the {container} of scene {scene}")
+        })
 }
 
 /// Removes what is keyed `key` in the map `container` of the scene `scene`.
@@ -793,7 +795,8 @@ mod tests {
         let kind = StoredKind::placing_scene(SceneId::from_raw(2));
         insert_node(&doc, id, node_id, &kind, Pos2::ZERO).unwrap();
         scene(&doc, id).unwrap().delete(RESOLUTION_SCALE).unwrap();
-        let stored_node = node(&doc, id, &StoredAt::root(HolderKind::Node, node_id.into())).unwrap();
+        let stored_node =
+            node(&doc, id, &StoredAt::root(HolderKind::Node, node_id.into())).unwrap();
         stored_node.delete(RESOLUTION_SCALE).unwrap();
         stored_node.delete(BAKE_SETTING).unwrap();
 

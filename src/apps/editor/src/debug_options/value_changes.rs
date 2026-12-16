@@ -53,12 +53,9 @@ pub fn show_value_changes(ui: &mut egui::Ui, values: Option<&ValueStore>, docume
 /// layer by their names, when the document still has them.
 fn describe_key(key: &ValueKey, document: &Document) -> String {
     match key {
-        ValueKey::AuthoredValue {
-            scene,
-            of,
-            slot,
-        } => {
-            let node_name = (document.holder_named(*of)).and_then(|holder| document.name_of(holder));
+        ValueKey::AuthoredValue { scene, of, slot } => {
+            let node_name =
+                (document.holder_named(*of)).and_then(|holder| document.name_of(holder));
             let scene_name = document.scene(*scene).map(|scene| scene.name());
             match (node_name, scene_name) {
                 (Some(node_name), Some(scene_name)) => {

@@ -887,7 +887,11 @@ impl Document {
 
     /// The entry of a simulation's value store the input `slot` of `holder` is read through while
     /// nothing is wired into it.
-    pub fn unwired_input_key(&self, holder: impl Into<HolderId>, slot: &SlotId) -> Option<ValueKey> {
+    pub fn unwired_input_key(
+        &self,
+        holder: impl Into<HolderId>,
+        slot: &SlotId,
+    ) -> Option<ValueKey> {
         let holder = holder.into();
         Some(ValueKey::AuthoredValue {
             scene: self.scene_of(holder)?,
@@ -899,10 +903,12 @@ impl Document {
     /// The inputs of `holder` something feeds: a wire, or a placement nested in it.
     pub fn wired_inputs(&self, holder: impl Into<HolderId>) -> BTreeSet<InputId> {
         let holder = holder.into();
-        let wired = (holder.node().and_then(|node| Some((node, self.graph_of(node)?))))
-            .into_iter()
-            .flat_map(|(node, graph)| (graph.wires().iter()).filter(move |wire| wire.to.node == node))
-            .map(|wire| wire.to.input);
+        let wired = (holder
+            .node()
+            .and_then(|node| Some((node, self.graph_of(node)?))))
+        .into_iter()
+        .flat_map(|(node, graph)| (graph.wires().iter()).filter(move |wire| wire.to.node == node))
+        .map(|wire| wire.to.input);
         let nested = (self.nested_in_inputs_of(holder).into_iter())
             .flat_map(|nested| nested.keys())
             .map(|input| input_id(input.as_str()));
@@ -1184,7 +1190,11 @@ impl Document {
 
     /// Where a new authored scene goes: after every other.
     pub(crate) fn next_scene_order(&self) -> f64 {
-        order_after_last(self.scenes.values().filter_map(EntryInProject::authored_order))
+        order_after_last(
+            self.scenes
+                .values()
+                .filter_map(EntryInProject::authored_order),
+        )
     }
 }
 
