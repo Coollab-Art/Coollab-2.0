@@ -88,7 +88,7 @@ fn picking_another_blend_keeps_its_wires_and_its_values() {
     let opacity = Value::Percentage(PercentageValue(0.25));
     editor
         .run_command(SetSlotValue {
-            node: blend,
+            holder: blend.into(),
             slot: SlotId::new("opacity").unwrap(),
             value: Some(opacity.clone()),
         })

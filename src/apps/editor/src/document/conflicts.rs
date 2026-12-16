@@ -8,7 +8,7 @@
 //! session that saw both sides (`project::Session`).
 
 use super::{
-    AuthoredIdMinter, Document, Edit, GridCell, NodeId, PinAddress, SceneId, session_name, store,
+    AuthoredIdMinter, Document, Edit, GridCell, HolderId, NodeId, PinAddress, SceneId, session_name, store,
 };
 use coollab_formats::GridColumnId;
 use egui::Pos2;
@@ -90,13 +90,16 @@ pub enum Field {
     /// One field of what the UiNode is (`UiNodeKind`), by its key: its
     /// variant (`kind`), what it runs, an Input's label...
     NodeKind(NodeId, String),
-    SlotValue(NodeId, InputId),
+    SlotValue(HolderId, InputId),
     /// Whether the pin is split.
     SplitPin(NodeId, PinAddress),
     SceneName(SceneId),
     SceneResolutionScale(SceneId),
     /// The cell of a Switcher's clip.
     ClipCell(NodeId),
+    /// A field of a placement nested in an input that is no longer there, by its path in the
+    /// document.
+    OfGone(String),
     /// Anything else, by its path in the document.
     Other(String),
 }
@@ -182,7 +185,7 @@ fn edit_setting(
             id: *id,
             to: store::from_loro(value)?,
         },
-        Field::Other(_) => return Ok(None),
+        Field::OfGone(_) | Field::Other(_) => return Ok(None),
     }))
 }
 
@@ -370,7 +373,7 @@ impl Document {
                     continue;
                 }
                 let path = self.path_of(container, key);
-                let field = store::field_at(&self.loro, &path);
+                let field = store::field_at(&self.loro, &path)?;
                 let kept_mine = self.current_value(&path) == mine_value;
                 let not_kept = if kept_mine {
                     theirs_value.clone()

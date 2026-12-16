@@ -9,11 +9,12 @@ use runtime::operations::prelude::ShownColumns;
 use runtime::{AuthoredId, Simulation};
 use std::collections::BTreeMap;
 
-/// What each layer shows, by layer: once per call of its Switcher the preview runs, in an order
-/// that means nothing. Empty while nothing is compiled, or the preview reaches no Switcher.
+/// What each layer shows, by the call site the runtime names it by, its layer's id
+/// (`LayerId::as_authored`): once per call of its Switcher the preview runs, in an order that means
+/// nothing. Empty while nothing is compiled, or the preview reaches no Switcher.
 #[derive(Default, Debug, Clone)]
 pub struct SwitchersShown {
-    by_layer: BTreeMap<LayerId, Vec<ShownColumns>>,
+    by_layer: BTreeMap<AuthoredId, Vec<ShownColumns>>,
 }
 
 /// The clips a layer shows, by id.
@@ -28,10 +29,9 @@ impl SwitchersShown {
     /// What `simulation` shows after its last step; nothing without one. A layer's switcher is
     /// called from the UiNode its layer's id names (`coollab_formats::Switcher`'s placement).
     pub fn of(simulation: Option<&Simulation>) -> Self {
-        let mut by_layer: BTreeMap<LayerId, Vec<ShownColumns>> = BTreeMap::new();
+        let mut by_layer: BTreeMap<AuthoredId, Vec<ShownColumns>> = BTreeMap::new();
         for (site, shown) in simulation.into_iter().flat_map(Simulation::switchers_shown) {
-            let layer = LayerId::from_authored(site.own());
-            by_layer.entry(layer).or_default().push(shown);
+            by_layer.entry(site.own()).or_default().push(shown);
         }
         Self { by_layer }
     }
@@ -39,7 +39,7 @@ impl SwitchersShown {
     /// What `layer` of the Switcher `scene` shows in one of the calls of it the preview runs;
     /// nothing where it runs none.
     pub fn clips_of(&self, document: &Document, scene: SceneId, layer: LayerId) -> ShownClips {
-        let Some(shown) = self.by_layer.get(&layer).and_then(|calls| calls.first()) else {
+        let Some(shown) = self.by_layer.get(&layer.as_authored()).and_then(|calls| calls.first()) else {
             return ShownClips::default();
         };
         let clip_at = |column: Option<AuthoredId>| clip_at_column(document, scene, layer, column?);
@@ -57,7 +57,7 @@ impl SwitchersShown {
         scene: SceneId,
         (clip, cell): (NodeId, GridCell),
     ) -> bool {
-        let Some(calls) = self.by_layer.get(&cell.layer) else {
+        let Some(calls) = self.by_layer.get(&cell.layer.as_authored()) else {
             return false;
         };
         calls.iter().any(|shown| {

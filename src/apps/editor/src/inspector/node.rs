@@ -10,7 +10,7 @@ use crate::command::commands::{SceneToRun, graph, history, preview};
 use crate::command_button::command_button_with;
 use crate::controller_widgets::{MappingContext, learn_mode_cell, show_mappings};
 use crate::document::{
-    Derived, Document, EntryInProject, InputValues, NodeId, Origin, ProjectedNode, SceneId,
+    Derived, Document, EntryInProject, HolderId, InputValues, NodeId, Origin, ProjectedNode, SceneId,
     UiNodeKind, ValueAddress, input_id, is_mappable,
 };
 use crate::editor_state::WidgetRenders;
@@ -91,7 +91,7 @@ pub(super) fn show_node(
                         value_grid(
                             ui,
                             context,
-                            (id, node.input_values()),
+                            (id.into(), node.input_values()),
                             wired,
                             &hidden,
                             commands,
@@ -123,7 +123,7 @@ pub(super) fn show_node(
             value_grid(
                 ui,
                 context,
-                (id, node.input_values()),
+                (id.into(), node.input_values()),
                 wired,
                 &BTreeSet::new(),
                 commands,
@@ -154,7 +154,7 @@ pub(super) fn show_node(
             value_grid(
                 ui,
                 context,
-                (id, node.input_values()),
+                (id.into(), node.input_values()),
                 wired,
                 &BTreeSet::new(),
                 commands,
@@ -182,7 +182,7 @@ pub(super) fn show_node(
             let shown = show_inputs(
                 ui,
                 context,
-                (id, node.input_values()),
+                (id.into(), node.input_values()),
                 wired,
                 widget_renders,
                 commands,
@@ -255,15 +255,22 @@ impl<'a> InspectorContext<'a> {
 pub(super) fn show_inputs(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, values): (NodeId, InputValues<'_>),
+    (holder, values): (HolderId, InputValues<'_>),
     wired: &BTreeSet<InputId>,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) -> usize {
     let document = context.document();
-    show_picks(ui, context, (id, values), widget_renders, commands)
-        + value_grid(ui, context, (id, values), wired, &BTreeSet::new(), commands)
-        + table_inputs(ui, document, id, values, wired, widget_renders, commands)
+    // What places a function or holds a table is a UiNode or a placement.
+    let node = holder.node();
+    let picks = node.map_or(0, |id| {
+        show_picks(ui, context, (id, values), widget_renders, commands)
+    });
+    let shown = value_grid(ui, context, (holder, values), wired, &BTreeSet::new(), commands);
+    let tables = node.map_or(0, |id| {
+        table_inputs(ui, document, id, values, wired, widget_renders, commands)
+    });
+    picks + shown + tables
 }
 
 /// For a UiNode of a group - a Blend of colours, a Transition between them - which scene
@@ -353,7 +360,7 @@ fn part_hint(ui: &mut Ui, part: Option<ArchetypePart>) {
 fn value_grid(
     ui: &mut Ui,
     context: &InspectorContext,
-    (id, values): (NodeId, InputValues<'_>),
+    (id, values): (HolderId, InputValues<'_>),
     wired: &BTreeSet<InputId>,
     hidden: &BTreeSet<SlotId>,
     commands: &mut CommandQueue,
@@ -362,9 +369,8 @@ fn value_grid(
     let (document, controllers) = (context.document(), mapping_context.controllers);
     let mut shown = 0;
     let dimension = values.derived().dimension();
-    let rules_min_rate = (document
-        .placement(id)
-        .and_then(|placed| placed.placement.placed.scene()))
+    let rules_min_rate = (id.node())
+        .and_then(|node| document.placement(node)?.placement.placed.scene())
     .filter(|scene| (document.scene(*scene)).is_some_and(EntryInProject::is_particle_scene))
     .map(|scene| document.particle_rules_min_rate(scene));
     egui::Grid::new(("inspector_values", id))
@@ -406,8 +412,8 @@ fn value_grid(
                 let value: &Value = in_dimension.as_ref().unwrap_or(held);
                 let mappable = is_mappable(values.derived(), slot);
                 let label = slot.label(dimension);
-                let target = ValueAddress::NodeInput {
-                    node: id,
+                let target = ValueAddress::Input {
+                    holder: id,
                     slot: slot_id.clone(),
                 };
                 let mappings = mapping_context.mappings_of(&target);
@@ -445,7 +451,7 @@ fn value_grid(
                     if edited != *value {
                         // Of the type shown, which the command sets in `held`.
                         commands.push(graph::SetSlotValue {
-                            node: id,
+                            holder: id,
                             slot: slot_id.clone(),
                             value: Some(edited),
                         });
@@ -470,11 +476,11 @@ fn value_grid(
     shown
 }
 
-/// The button issuing `preview.trigger_event` on the input `slot` of `id`,
+/// The button issuing `preview.trigger_event` on the input `slot` of `holder`,
 /// greyed while the command can't run.
-fn trigger_button(ui: &mut Ui, id: NodeId, slot: &SlotId, commands: &mut CommandQueue) {
+fn trigger_button(ui: &mut Ui, holder: HolderId, slot: &SlotId, commands: &mut CommandQueue) {
     let trigger = preview::TriggerEvent {
-        node: id,
+        holder,
         slot: slot.clone(),
     };
     command_button_with(ui, commands, egui::Button::new("Trigger"), trigger).on_hover_text(
@@ -776,7 +782,7 @@ pub(super) fn owned_inspector(
             show_inputs(
                 ui,
                 &deeper,
-                (owned, values),
+                (owned.into(), values),
                 wired,
                 widget_renders,
                 commands,

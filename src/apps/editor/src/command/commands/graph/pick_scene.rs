@@ -84,7 +84,7 @@ impl Command for PickScene {
             values_set_by_owner: BTreeMap::new(),
             output,
         };
-        ctx.apply(nesting_edit(self.node, slot, nested))?;
+        ctx.apply(nesting_edit(self.node.into(), slot, nested))?;
         Ok(CommandOutput::Nothing.into())
     }
 

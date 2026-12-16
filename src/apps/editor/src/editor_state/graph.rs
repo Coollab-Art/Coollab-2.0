@@ -574,18 +574,18 @@ impl EditorState {
     /// (`OpReadTable`).
     ///
     /// A value that no longer fits its input - its shader changed the input's type
-    /// since - is reported on the UiNode, and the input keeps its default.
+    /// since - is reported on what holds it, and the input keeps its default.
     pub(super) fn project_authored_document(&mut self) {
         let Some(projected) = self.gpu_lane.preview.project(&self.document) else {
             return;
         };
         self.errors.replace_statuses(
             |key| matches!(key, StatusKey::SlotValue(_)),
-            projected.misfits.into_iter().map(|(node, error)| {
+            projected.misfits.into_iter().map(|(holder, error)| {
                 (
-                    StatusKey::SlotValue(node),
+                    StatusKey::SlotValue(holder),
                     error,
-                    Some(Location::Nodes(vec![node])),
+                    holder.node().map(|node| Location::Nodes(vec![node])),
                 )
             }),
         );

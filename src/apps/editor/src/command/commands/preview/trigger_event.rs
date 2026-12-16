@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, NodeId};
+use crate::document::{Document, HolderId};
 use runtime::ValueKey;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -16,7 +16,9 @@ use utils::{OptionExt, Result};
 #[derive(Clone, Hash, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TriggerEvent {
-    pub node: NodeId,
+    /// A UiNode's or a placement's id, `"1:2"`, or a layer's, `{"layer": "1:2"}`.
+    #[serde(alias = "node")]
+    pub holder: HolderId,
     /// The input's id, as its scene declares it: `own_value` for a Value
     /// node's value or an Input node's default.
     pub slot: SlotId,
@@ -24,7 +26,7 @@ pub struct TriggerEvent {
 
 impl TriggerEvent {
     fn key(&self, document: &Document) -> Option<ValueKey> {
-        document.unwired_input_key(self.node, &self.slot)
+        document.unwired_input_key(self.holder, &self.slot)
     }
 }
 
@@ -32,8 +34,8 @@ impl Command for TriggerEvent {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let key = (self.key(ctx.document)).with_internal_context(|| {
             format!(
-                "triggering \"{}\" of node {}, which availability refuses",
-                self.slot, self.node
+                "triggering \"{}\" of {}, which availability refuses",
+                self.slot, self.holder
             )
         })?;
         ctx.events_to_trigger.push(key);
@@ -41,7 +43,7 @@ impl Command for TriggerEvent {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let declared = match ctx.document.node_input(self.node, &self.slot) {
+        let declared = match ctx.document.node_input(self.holder, &self.slot) {
             Ok((_, declared)) => declared,
             Err(error) => return Availability::from(&error),
         };
@@ -52,16 +54,16 @@ impl Command for TriggerEvent {
                 self.slot
             ));
         }
-        if !ctx.document.is_input_used(self.node, declared) {
+        if !ctx.document.is_input_used(self.holder, declared) {
             return Availability::unavailable(format!(
-                "input \"{}\" of node {} is unused: what it changes is not driven. Turn on the toggle driving it to use it",
-                self.slot, self.node
+                "input \"{}\" of {} is unused: what it changes is not driven. Turn on the toggle driving it to use it",
+                self.slot, self.holder
             ));
         }
         if !(self.key(ctx.document)).is_some_and(|key| ctx.preview.reads_value(&key)) {
             return Availability::unavailable(format!(
-                "the preview does not read input \"{}\" of node {}: preview a scene running it, with nothing wired into the input",
-                self.slot, self.node
+                "the preview does not read input \"{}\" of {}: preview a scene running it, with nothing wired into the input",
+                self.slot, self.holder
             ));
         }
         Availability::Available

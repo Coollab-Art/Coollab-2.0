@@ -165,7 +165,7 @@ fn an_init_rule_filtered_to_one_spawner_conflicts_with_it_alone() {
     let notices = editor.notices().len();
     editor
         .run_command(SetSlotValue {
-            node: second,
+            holder: second.into(),
             slot: SlotId::new("drive_position").unwrap(),
             value: Some(Value::Bool(BoolValue(true))),
         })
@@ -273,7 +273,7 @@ fn a_toggle_turned_on_turns_the_others_off() {
 
     editor
         .run_command(SetSlotValue {
-            node: click,
+            holder: click.into(),
             slot: SlotId::new("drive_position").unwrap(),
             value: Some(Value::Bool(BoolValue(true))),
         })
@@ -495,7 +495,7 @@ fn a_toggle_made_between_the_edit_and_the_landing_survives_the_landing() {
     // Run in the frame starting the rule's reflection, which lands on a later one.
     editor
         .run_command(SetSlotValue {
-            node: sphere,
+            holder: sphere.into(),
             slot: SlotId::new("drive_position").unwrap(),
             value: Some(Value::Bool(BoolValue(true))),
         })
@@ -575,7 +575,7 @@ fn a_toggle_recompiles_and_a_value_does_not() {
 
     editor
         .run_command(SetSlotValue {
-            node: spray,
+            holder: spray.into(),
             slot: SlotId::new("speed").unwrap(),
             value: Some(Value::Number(NumberValue(3.0))),
         })
@@ -584,7 +584,7 @@ fn a_toggle_recompiles_and_a_value_does_not() {
 
     editor
         .run_command(SetSlotValue {
-            node: spray,
+            holder: spray.into(),
             slot: SlotId::new("drive_velocity").unwrap(),
             value: Some(Value::Bool(BoolValue(false))),
         })
@@ -672,7 +672,7 @@ fn an_input_is_greyed_while_what_it_reaches_is_not_driven() {
 
     editor
         .run_command(SetSlotValue {
-            node: sized,
+            holder: sized.into(),
             slot: SlotId::new("drive_size").unwrap(),
             value: Some(Value::Bool(BoolValue(false))),
         })
@@ -904,7 +904,7 @@ fn a_toggle_recompiles_the_shown_particle_scene() {
     assert!(before.is_some());
     editor
         .run_command(SetSlotValue {
-            node: spray,
+            holder: spray.into(),
             slot: SlotId::new("drive_velocity").unwrap(),
             value: Some(Value::Bool(BoolValue(false))),
         })

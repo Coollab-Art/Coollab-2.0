@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::{Edit, NodeId, input_id};
+use crate::document::{Edit, HolderId, input_id};
 use runtime::operations::prelude::DataType;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -10,7 +10,8 @@ use slots::SlotId;
 use slots::prelude::Value;
 use utils::{OptionExt, Result, ResultExt};
 
-/// Set the value of one of a UiNode's value inputs nothing is wired into -
+/// Set the value of one of the value inputs nothing is wired into of a UiNode, a placement or a
+/// Switcher's layer -
 /// what a widget in the Inspector sends - a Value UiNode's value and an Input
 /// UiNode's default among them (their input `own_value`), which recompiles
 /// nothing, but on a rule's `drive_<role>` toggle, which does: turning one
@@ -23,7 +24,9 @@ use utils::{OptionExt, Result, ResultExt};
 /// `EndEntry` with the same key closes.
 #[derive(Deserialize, JsonSchema)]
 pub struct SetSlotValue {
-    pub node: NodeId,
+    /// A UiNode's or a placement's id, `"1:2"`, or a layer's, `{"layer": "1:2"}`.
+    #[serde(alias = "node")]
+    pub holder: HolderId,
     /// The input's id, as its scene declares it: `own_value` for a Value
     /// UiNode's value or an Input UiNode's default.
     pub slot: SlotId,
@@ -35,7 +38,7 @@ pub struct SetSlotValue {
 impl Command for SetSlotValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let input = input_id(self.slot.as_str());
-        let (values, slot) = (ctx.document.node_input(self.node, &self.slot))
+        let (values, slot) = (ctx.document.node_input(self.holder, &self.slot))
             .internal_context("setting an input availability found")?;
         let fitted = match &self.value {
             Some(value) => slot.fitted_if_outside(value, values.derived().dimension())?,
@@ -60,7 +63,7 @@ impl Command for SetSlotValue {
             None => CommandOutput::Nothing,
         };
         ctx.apply(Edit::SetSlotValue {
-            id: self.node,
+            id: self.holder,
             input,
             value: held,
         })?;
@@ -68,7 +71,7 @@ impl Command for SetSlotValue {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        slot_value_availability(ctx, self.node, &self.slot, self.value.as_ref())
+        slot_value_availability(ctx, self.holder, &self.slot, self.value.as_ref())
     }
 
     fn display_name(&self) -> String {
@@ -77,7 +80,7 @@ impl Command for SetSlotValue {
 
     fn coalesce(&self) -> Option<Coalesce> {
         Some(Coalesce {
-            key: CoalesceKey::slot_value(self.node, &self.slot),
+            key: CoalesceKey::slot_value(self.holder, &self.slot),
             idle_timeout: None,
         })
     }
@@ -87,15 +90,15 @@ impl StaticRisk for SetSlotValue {
     const RISK: Risk = Risk::Undoable;
 }
 
-/// Whether the input `slot` of `node` can be set to `value`, or back to its default for `None`:
+/// Whether the input `slot` of `holder` can be set to `value`, or back to its default for `None`:
 /// [`SetSlotValue`]'s availability, which a controller driving it shares.
 pub(crate) fn slot_value_availability(
     ctx: &CommandContext,
-    node: NodeId,
+    holder: HolderId,
     slot: &SlotId,
     value: Option<&Value>,
 ) -> Availability {
-    let (values, declared) = match ctx.document.node_input(node, slot) {
+    let (values, declared) = match ctx.document.node_input(holder, slot) {
         Ok(found) => found,
         Err(error) => return Availability::from(&error),
     };

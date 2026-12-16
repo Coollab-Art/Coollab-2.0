@@ -5,9 +5,10 @@
 
 use super::{
     Asset, AssetId, AudioSource, AuthoredSceneSpec, ControllerMapping, Dependencies, Document,
-    GridCell, MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId, StoredKind,
-    TableAt, layer_node_id, store,
+    GridCell, HolderId, MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
+    StoredKind, TableAt, store,
 };
+use super::store::{HolderKind, StoredAt};
 use crate::document::Owner;
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
@@ -189,7 +190,7 @@ pub enum Edit {
     /// defaults copied as `AddNode` copies them. Recompiles.
     AddOwned {
         id: NodeId,
-        owner: NodeId,
+        owner: HolderId,
         input: SlotId,
         output: OutputId,
         kind: StoredKind,
@@ -238,7 +239,7 @@ pub enum Edit {
     /// is the command's to check - after a reload the input may be gone while
     /// the value stays.
     SetSlotValue {
-        id: NodeId,
+        id: HolderId,
         input: InputId,
         value: Option<Value>,
     },
@@ -415,9 +416,20 @@ impl Edit {
             Ok(())
         };
         let layer_scene = |id: LayerId, doing: &str| {
-            let scene = scene_of(layer_node_id(id), doing)?;
+            let scene = (document.scene_of(id))
+                .with_internal_context(|| format!("{doing} layer {id}, which is in no scene"))?;
             verify_switcher(scene, doing)?;
             Ok::<_, utils::Error>(scene)
+        };
+        // Where an authored table is stored: a UiNode's, in its holder's map.
+        let stored_table = |table: &TableAt| -> Result<(SceneId, Option<StoredAt>)> {
+            match table {
+                TableAt::Scene(_) => Ok((scene_holding(table)?, None)),
+                TableAt::NodeInput { node, .. } => {
+                    let (scene, at) = document.stored_at(*node)?;
+                    Ok((scene, Some(at)))
+                }
+            }
         };
         let verify_table = |id: SceneId, doing: &str| {
             verify_scene(id, doing)?
@@ -560,7 +572,7 @@ impl Edit {
                 store::remove_column(loro, scene, column)?;
             }
             Edit::AddNodeTable { node, slot, table } => {
-                let scene = scene_of(node, "adding a table to")?;
+                let (scene, at) = document.stored_at(node)?;
                 let held = TableAt::NodeInput {
                     node,
                     slot: slot.clone(),
@@ -568,7 +580,7 @@ impl Edit {
                 if document.authored_table(&held).is_some() {
                     return Err(internal_error!("adding {held}, which is already there"));
                 }
-                store::insert_node_table(loro, scene, node, &slot, &table)?;
+                store::insert_node_table(loro, scene, &at, &slot, &table)?;
             }
             Edit::AddRow {
                 table: at_table,
@@ -582,7 +594,8 @@ impl Edit {
                         row.id
                     ));
                 }
-                let stored = store::table_map(loro, scene_holding(&at_table)?, &at_table)?;
+                let (scene, holder) = stored_table(&at_table)?;
+                let stored = store::table_map(loro, scene, &at_table, holder.as_ref())?;
                 store::insert_row(&stored, &row, index)?;
             }
             Edit::RemoveRow {
@@ -592,7 +605,8 @@ impl Edit {
                 if !has_row(verify_authored_table(&at_table, "removing a row of")?, row) {
                     return Err(missing_row(&at_table, row));
                 }
-                let stored = store::table_map(loro, scene_holding(&at_table)?, &at_table)?;
+                let (scene, holder) = stored_table(&at_table)?;
+                let stored = store::table_map(loro, scene, &at_table, holder.as_ref())?;
                 store::remove_row(&stored, row)?;
             }
             Edit::SetCell {
@@ -608,7 +622,8 @@ impl Edit {
                 if !has_column(table, column) {
                     return Err(missing_column(&at_table, column));
                 }
-                let stored = store::table_map(loro, scene_holding(&at_table)?, &at_table)?;
+                let (scene, holder) = stored_table(&at_table)?;
+                let stored = store::table_map(loro, scene, &at_table, holder.as_ref())?;
                 store::set_cell(&stored, row, column, text.as_deref())?;
             }
             Edit::RecordSession { session, person } => {
@@ -671,8 +686,9 @@ impl Edit {
                 document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
                 document.verify_may_hold(scene, placing)?;
                 store::insert_node(loro, scene, id, &kind, pos)?;
+                let at = StoredAt::root(HolderKind::Node, id.into());
                 for (input, default) in document.defaults_copied_onto(placing, None) {
-                    store::set_slot_value(loro, scene, id, input, Some(&default))?;
+                    store::set_slot_value(loro, scene, &at, input, Some(&default))?;
                 }
             }
             Edit::AddOwned {
@@ -683,7 +699,7 @@ impl Edit {
                 kind,
                 values_set_by_owner,
             } => {
-                let scene = scene_of(owner, "placing a function for")?;
+                let (scene, owner) = document.stored_at(owner)?;
                 verify_scene(scene, "adding a node to")?
                     .authored_spec()
                     .with_internal_context(|| {
@@ -700,45 +716,46 @@ impl Edit {
                 store::insert_owned(
                     loro,
                     scene,
-                    owner,
+                    &owner,
                     &input,
                     id,
                     output,
                     &kind,
                     &values_set_by_owner,
                 )?;
+                let at = owner.nested_in(&input);
                 for (input, default) in document.defaults_copied_onto(placing, None) {
-                    store::set_slot_value(loro, scene, id, input, Some(&default))?;
+                    store::set_slot_value(loro, scene, &at, input, Some(&default))?;
                 }
             }
             Edit::RemoveNode(id) if document.switcher_source_of(id).is_some() => {
-                let scene = scene_of(id, "removing")?;
+                let (scene, at) = document.stored_at(id)?;
                 document.remove_mappings_onto(&document.nested_in(id))?;
-                store::remove_node(loro, scene, id)?;
+                store::remove_node(loro, scene, &at)?;
             }
             Edit::RemoveNode(id) => {
-                let scene = scene_of(id, "removing")?;
+                let (scene, at) = document.stored_at(id)?;
                 let graph = verify_graph(scene, "removing a node from")?;
                 // Those it holds go with it, and their mappings with them.
                 let removed = document.nested_in(id);
+                let is_removed = |node: NodeId| removed.contains(&node.into());
                 for wire in &graph.stored_wires {
-                    if removed.contains(&wire.from.node) || removed.contains(&wire.to.node) {
+                    if is_removed(wire.from.node) || is_removed(wire.to.node) {
                         store::remove_wire(loro, scene, *wire)?;
                     }
                 }
-                for mapping in
-                    document.controller_mappings_targeting(|node| removed.contains(&node))
+                for mapping in document.controller_mappings_targeting(|holder| removed.contains(&holder))
                 {
                     store::remove_controller_mapping(loro, mapping)?;
                 }
-                store::remove_node(loro, scene, id)?;
+                store::remove_node(loro, scene, &at)?;
                 // A document of format 13 or older stores each beside the UiNode holding it.
-                let older = (removed.iter()).filter(|nested| {
-                    **nested != id
-                        && (graph.nested_at(**nested)).is_some_and(|at| at.of_an_older_format)
+                let older = (removed.iter().filter_map(|nested| nested.node())).filter(|nested| {
+                    *nested != id
+                        && (graph.nested_at(*nested)).is_some_and(|at| at.of_an_older_format)
                 });
                 for nested in older {
-                    store::remove_node(loro, scene, *nested)?;
+                    store::remove_node(loro, scene, &StoredAt::root(HolderKind::Node, nested.into()))?;
                 }
             }
             Edit::AddWire { wire, conversion } => {
@@ -807,41 +824,45 @@ impl Edit {
                 store::set_wire_conversion(loro, scene, to, conversion.as_ref())?;
             }
             Edit::MoveNode { id, to } => {
-                store::set_pos(loro, scene_of(id, "moving")?, id, to)?;
+                let (scene, at) = document.stored_at(id)?;
+                store::set_pos(loro, scene, &at, to)?;
             }
             Edit::SetKind { id, kind } => {
-                let scene = scene_of(id, "editing")?;
+                let (scene, at) = document.stored_at(id)?;
                 let placing = &kind;
                 document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
                 document.verify_may_hold(scene, placing)?;
                 for (input, default) in document.defaults_copied_onto(placing, Some(id)) {
-                    store::set_slot_value(loro, scene, id, input, Some(&default))?;
+                    store::set_slot_value(loro, scene, &at, input, Some(&default))?;
                 }
-                store::set_kind(loro, scene, id, &kind)?;
+                store::set_kind(loro, scene, &at, &kind)?;
             }
             Edit::SetSlotValue { id, input, value } => {
-                let scene = scene_of(id, "setting a slot value on")?;
-                store::set_slot_value(loro, scene, id, input, value.as_ref())?;
+                let (scene, at) = document.stored_at(id)?;
+                store::set_slot_value(loro, scene, &at, input, value.as_ref())?;
             }
             Edit::SetEnabled { id, enabled } => {
-                store::set_enabled(loro, scene_of(id, "enabling")?, id, enabled)?;
+                let (scene, at) = document.stored_at(id)?;
+                store::set_enabled(loro, scene, &at, enabled)?;
             }
             Edit::SetFilter { id, filter } => {
-                store::set_filter(loro, scene_of(id, "filtering")?, id, &filter)?;
+                let (scene, at) = document.stored_at(id)?;
+                store::set_filter(loro, scene, &at, &filter)?;
             }
             Edit::SetResolutionScale { id, scale } => {
-                let scene = scene_of(id, "setting the resolution scale of")?;
-                store::set_resolution_scale(loro, scene, id, scale)?;
+                let (scene, at) = document.stored_at(id)?;
+                store::set_resolution_scale(loro, scene, &at, scale)?;
             }
             Edit::SetBake { id, bake } => {
-                store::set_bake(loro, scene_of(id, "setting the bake switch of")?, id, bake)?;
+                let (scene, at) = document.stored_at(id)?;
+                store::set_bake(loro, scene, &at, bake)?;
             }
             Edit::SetOwner {
                 id,
                 owner,
                 values_set_by_owner,
             } => {
-                let scene = scene_of(id, "setting the owner of")?;
+                let (scene, at) = document.stored_at(id)?;
                 if let Some(owner) = owner.as_ref().and_then(Owner::node)
                     && document.makes_a_cycle_of_owners(id, owner)
                 {
@@ -849,10 +870,11 @@ impl Edit {
                         "node {owner} would own node {id}, which owns it in turn"
                     ));
                 }
-                store::set_owner(loro, scene, id, owner.as_ref(), &values_set_by_owner)?;
+                store::set_owner(loro, scene, &at, owner.as_ref(), &values_set_by_owner)?;
             }
             Edit::SetSplit { id, pin, split } => {
-                store::set_split(loro, scene_of(id, "splitting a pin of")?, id, &pin, split)?;
+                let (scene, at) = document.stored_at(id)?;
+                store::set_split(loro, scene, &at, &pin, split)?;
             }
             Edit::AddClip {
                 id,
@@ -872,8 +894,9 @@ impl Edit {
                 document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
                 document.verify_may_hold(scene, &kind)?;
                 store::insert_clip(loro, scene, id, cell, &kind)?;
+                let at = StoredAt::root(HolderKind::Clip, id.into());
                 for (input, default) in document.defaults_copied_onto(&kind, None) {
-                    store::set_slot_value(loro, scene, id, input, Some(&default))?;
+                    store::set_slot_value(loro, scene, &at, input, Some(&default))?;
                 }
             }
             Edit::MoveClip { id, to } => {
@@ -898,7 +921,7 @@ impl Edit {
                 order,
             } => {
                 verify_switcher(scene, "adding a layer to")?;
-                if document.contains(layer_node_id(id)) {
+                if document.contains(id) {
                     return Err(internal_error!(
                         "adding layer {id}, which the document already holds"
                     ));
@@ -908,7 +931,7 @@ impl Edit {
             Edit::RemoveLayer(id) => {
                 let scene = layer_scene(id, "removing")?;
                 let switcher = verify_switcher(scene, "removing a layer from")?;
-                let mut removed = document.nested_in(layer_node_id(id));
+                let mut removed = document.nested_in(id);
                 let clips: Vec<NodeId> = (switcher.clips.iter())
                     .filter(|(_, clip)| clip.cell.layer == id)
                     .map(|(clip, _)| *clip)
@@ -1106,18 +1129,18 @@ mod tests {
             },
             // From the default to a value, then from one value to another.
             Edit::SetSlotValue {
-                id: b,
+                id: b.into(),
                 input: input_id("amount"),
                 value: Some(Value::Number(NumberValue(0.25))),
             },
             Edit::SetSlotValue {
-                id: b,
+                id: b.into(),
                 input: input_id("amount"),
                 value: Some(Value::Number(NumberValue(0.75))),
             },
             // And back to the default.
             Edit::SetSlotValue {
-                id: b,
+                id: b.into(),
                 input: input_id("amount"),
                 value: None,
             },
@@ -1200,8 +1223,8 @@ mod tests {
         )
         .unwrap();
         ControllerMapping {
-            target: ValueAddress::NodeInput {
-                node,
+            target: ValueAddress::Input {
+                holder: node.into(),
                 slot: SlotId::new(slot).unwrap(),
             },
             mapping,
@@ -1856,7 +1879,7 @@ mod tests {
         .apply(&mut document)
         .unwrap();
         Edit::SetSlotValue {
-            id,
+            id: id.into(),
             input: input_id(slot),
             value: Some(value),
         }

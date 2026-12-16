@@ -19,6 +19,8 @@ mod dependencies;
 mod derived;
 mod edit;
 mod events;
+mod holder;
+use holder::ScenesOfHolders;
 mod node;
 mod node_id;
 mod owned;
@@ -58,6 +60,7 @@ pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
 pub use derived::{Derived, InputValues, PlacementView, ProjectedNode};
 pub use edit::Edit;
+pub use holder::HolderId;
 pub use node::*;
 pub use node_id::{AssetId, AuthoredIdMinter, NodeId, SceneId, new_scene_id};
 pub use owned::{FunctionInput, TakesAFunction, nesting_edit, owned_node_id};
@@ -67,7 +70,7 @@ pub use person::{Person, session_name};
 pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;
 pub use scene_file::*;
-pub use switcher::{GridCell, SwitcherSource, layer_node_id};
+pub use switcher::{GridCell, SwitcherSource};
 pub use table_at::{TableAt, TableAtRef};
 
 use control::{ControlChangeId, Reading};
@@ -101,8 +104,8 @@ const UNRECORDED: &str = "not-undoable:unrecorded";
 pub struct Document {
     loro: LoroDoc,
     scenes: BTreeMap<SceneId, EntryInProject>,
-    /// The scene each UiNode is in.
-    scene_of: BTreeMap<NodeId, SceneId>,
+    /// The scene each UiNode, placement and layer is in.
+    scene_of: ScenesOfHolders,
     /// Each UiNode as it was last projected, to project only what changed.
     projected: BTreeMap<NodeId, serde_json::Value>,
     /// What the UiNodes placing each entry call or place - derived, never
@@ -181,8 +184,8 @@ pub struct Unused {
 #[derive(Default)]
 pub struct Changes {
     /// Each authored scene whose UiNodes or wires were edited, with the
-    /// UiNodes added, removed or edited in it - none when only wires were.
-    pub edited: BTreeMap<SceneId, BTreeSet<NodeId>>,
+    /// UiNodes, placements and layers added, removed or edited in it - none when only wires were.
+    pub edited: BTreeMap<SceneId, BTreeSet<HolderId>>,
     /// The authored scenes added, removed, renamed or reordered.
     pub scenes: BTreeSet<SceneId>,
 }
@@ -195,8 +198,8 @@ impl Changes {
         self.scenes.extend(other.scenes);
     }
 
-    pub(crate) fn note_node(&mut self, scene: SceneId, node: NodeId) {
-        self.edited.entry(scene).or_default().insert(node);
+    pub(crate) fn note_node(&mut self, scene: SceneId, node: impl Into<HolderId>) {
+        self.edited.entry(scene).or_default().insert(node.into());
     }
 
     pub(crate) fn note_wires(&mut self, scene: SceneId) {
@@ -221,7 +224,7 @@ impl Document {
             change_events,
             loro,
             scenes: BTreeMap::new(),
-            scene_of: BTreeMap::new(),
+            scene_of: ScenesOfHolders::default(),
             projected: BTreeMap::new(),
             entries: DerivedEntries::default(),
             assets: BTreeMap::new(),
@@ -871,63 +874,59 @@ impl Document {
         graph.graph()
     }
 
-    /// The scene the UiNode `node` is in.
-    pub fn scene_of(&self, node: NodeId) -> Option<SceneId> {
-        self.scene_of.get(&node).copied()
+    /// The scene the UiNode, the placement or the layer `id` is in.
+    pub fn scene_of(&self, id: impl Into<HolderId>) -> Option<SceneId> {
+        self.scene_of.get(&id.into()).copied()
     }
 
-    /// The UiNode `node` and its input `slot`, or why there is no such input.
-    pub fn node_input(&self, node: NodeId, slot: &SlotId) -> Result<(InputValues<'_>, &InputSlot)> {
-        let values = (self.input_values(node))
-            .ok_or_else(|| user_error!("node {node} is no longer in the graph"))?;
+    /// The input `slot` of `holder`, or why there is no such input.
+    pub fn node_input(
+        &self,
+        holder: impl Into<HolderId>,
+        slot: &SlotId,
+    ) -> Result<(InputValues<'_>, &InputSlot)> {
+        let holder = holder.into();
+        let values = (self.input_values(holder))
+            .ok_or_else(|| user_error!("{holder} is no longer in the project"))?;
         let input = (values.derived().scene_input(input_id(slot.as_str())))
-            .ok_or_else(|| user_error!("node {node} has no input named \"{slot}\""))?;
+            .ok_or_else(|| user_error!("{holder} has no input named \"{slot}\""))?;
         Ok((values, input))
     }
 
-    /// What is set on the inputs of `id`, read through its pins: its placement's, wherever it is
-    /// placed ([`Self::placement`]), or a UiNode's own for one intrinsic to its scene - a Value's
-    /// value, an Input's default. What the value store and the controllers read.
-    pub fn input_values(&self, id: NodeId) -> Option<InputValues<'_>> {
-        if let Some(node) = self.node(id) {
-            return Some(node.payload.input_values());
-        }
-        if let Some((_, layer)) = self
-            .switcher_source_of(id)
-            .and_then(|source| source.layer_of_node(id))
-        {
-            return Some(layer.input_values());
-        }
-        Some(self.placement(id)?.input_values())
+    /// What is set on the inputs of `id`, read through its pins (`Holder::input_values`): what
+    /// the value store and the controllers read.
+    pub fn input_values(&self, id: impl Into<HolderId>) -> Option<InputValues<'_>> {
+        Some(self.holder(id)?.input_values())
     }
 
-    /// The entry of a simulation's value store the input `slot` of the UiNode
-    /// `node` is read through while nothing is wired into it.
-    pub fn unwired_input_key(&self, node: NodeId, slot: &SlotId) -> Option<ValueKey> {
+    /// The entry of a simulation's value store the input `slot` of `holder` is read through while
+    /// nothing is wired into it.
+    pub fn unwired_input_key(&self, holder: impl Into<HolderId>, slot: &SlotId) -> Option<ValueKey> {
+        let holder = holder.into();
         Some(ValueKey::AuthoredValue {
-            scene: self.scene_of(node)?,
-            of: node.as_authored(),
+            scene: self.scene_of(holder)?,
+            of: holder.as_authored(),
             slot: SlotPath::of_slot(slot.clone()),
         })
     }
 
-    /// The inputs of the UiNode or the placement `node` something feeds: a wire, or a placement
-    /// nested in it.
-    pub fn wired_inputs(&self, node: NodeId) -> BTreeSet<InputId> {
-        let wired = (self.graph_of(node).into_iter())
-            .flat_map(|graph| graph.wires())
-            .filter(|wire| wire.to.node == node)
+    /// The inputs of `holder` something feeds: a wire, or a placement nested in it.
+    pub fn wired_inputs(&self, holder: impl Into<HolderId>) -> BTreeSet<InputId> {
+        let holder = holder.into();
+        let wired = (holder.node().and_then(|node| Some((node, self.graph_of(node)?))))
+            .into_iter()
+            .flat_map(|(node, graph)| (graph.wires().iter()).filter(move |wire| wire.to.node == node))
             .map(|wire| wire.to.input);
-        let nested = (self.nested_in_inputs_of(node).into_iter())
+        let nested = (self.nested_in_inputs_of(holder).into_iter())
             .flat_map(|nested| nested.keys())
             .map(|input| input_id(input.as_str()));
         wired.chain(nested).collect()
     }
 
-    /// Whether the input `slot` of the UiNode or the placement `node` is used, as its
-    /// `used_when` says from the values of the inputs it reads: a wired
-    /// one's is unknown, which counts as holding.
-    pub fn is_input_used(&self, node: NodeId, slot: &InputSlot) -> bool {
+    /// Whether the input `slot` of `holder` is used, as its `used_when` says from the values of
+    /// the inputs it reads: a wired one's is unknown, which counts as holding.
+    pub fn is_input_used(&self, holder: impl Into<HolderId>, slot: &InputSlot) -> bool {
+        let node = holder.into();
         let Some(condition) = &slot.contract.used_when else {
             return true;
         };
@@ -958,33 +957,14 @@ impl Document {
         self.graph_source_of(id)?.node(id)
     }
 
-    /// What the projection derives of the UiNode or the placement `id`: its pins.
-    pub fn derived(&self, id: NodeId) -> Option<&Derived> {
-        if let Some(node) = self.node(id) {
-            return Some(node.payload.derived());
-        }
-        if let Some((_, layer)) = self
-            .switcher_source_of(id)
-            .and_then(|source| source.layer_of_node(id))
-        {
-            return Some(layer.derived());
-        }
-        Some(self.placement(id)?.derived())
+    /// What the projection derives of `id`: its pins.
+    pub fn derived(&self, id: impl Into<HolderId>) -> Option<&Derived> {
+        Some(self.holder(id)?.derived())
     }
 
-    /// What the UiNode or the placement `id` is called (`ProjectedNode::name`); `None` once it is
-    /// gone.
-    pub fn name_of(&self, id: NodeId) -> Option<String> {
-        if let Some(node) = self.node(id) {
-            return Some(node.payload.name(self.entries()));
-        }
-        if let Some((_, layer)) = self
-            .switcher_source_of(id)
-            .and_then(|source| source.layer_of_node(id))
-        {
-            return Some(layer.name.clone());
-        }
-        Some(self.placement(id)?.name(self.entries()))
+    /// What `id` is called (`Holder::name`); `None` once it is gone.
+    pub fn name_of(&self, id: impl Into<HolderId>) -> Option<String> {
+        Some(self.holder(id)?.name(self.entries()))
     }
 
     /// The scene placed as `id`, and where: what the Inspector and the commands on a placement
@@ -1013,7 +993,7 @@ impl Document {
         })
     }
 
-    /// Where the placement `id` nested in an input is; `None` for a canvas UiNode.
+    /// Where the placement `id` nested in an input is; `None` for a canvas UiNode or a clip.
     pub fn nested_at(&self, id: NodeId) -> Option<&NestedAt> {
         match self.switcher_source_of(id) {
             Some(switcher) => switcher.nested_at(id),
@@ -1021,15 +1001,12 @@ impl Document {
         }
     }
 
-    /// The placements nested in the inputs of the UiNode or the placement `holder`, by input.
+    /// The placements nested in the inputs of `holder`, by input.
     pub fn nested_in_inputs_of(
         &self,
-        holder: NodeId,
+        holder: impl Into<HolderId>,
     ) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
-        match self.switcher_source_of(holder) {
-            Some(switcher) => switcher.nested_in_inputs_of(holder),
-            None => self.graph_source_of(holder)?.nested_in_inputs_of(holder),
-        }
+        Some(self.holder(holder)?.nested())
     }
 
     /// The values to set on the inputs of a UiNode or a placement becoming one of `kind`,
@@ -1070,8 +1047,8 @@ impl Document {
             .collect()
     }
 
-    pub fn contains(&self, id: NodeId) -> bool {
-        self.scene_of.contains_key(&id)
+    pub fn contains(&self, id: impl Into<HolderId>) -> bool {
+        self.scene_of.contains_key(&id.into())
     }
 
     /// Every UiNode, of every scene.

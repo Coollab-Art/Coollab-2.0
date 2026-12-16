@@ -376,7 +376,7 @@ fn outline_of_an_edited_square(editor: &mut TestEditor) -> (NodeId, NodeId) {
     let square = owned(editor, outline, "shape");
     editor
         .run_command(SetSlotValue {
-            node: square,
+            holder: square.into(),
             slot: SlotId::new("size").unwrap(),
             value: Some(QUARTER),
         })

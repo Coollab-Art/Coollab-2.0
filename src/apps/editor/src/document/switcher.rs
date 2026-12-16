@@ -10,7 +10,7 @@ use super::projection::{
 use super::store::{StoredClipFields, StoredLayer, StoredSwitcher};
 use super::translation::{compiled_nested, compiled_placement};
 use super::{
-    AuthoredSceneSpec, Changes, Derived, Document, InputValues, NestedAt, NestedPath,
+    AuthoredSceneSpec, Changes, Derived, Document, HolderId, InputValues, NestedAt, NestedPath,
     NestedPlacement, NodeId, Placement, PlacementAt, PlacementView, SceneId, UiNodeKind, store,
 };
 pub use coollab_formats::GridCell;
@@ -32,8 +32,7 @@ pub struct SwitcherSource {
     pub(super) layers: BTreeMap<LayerId, ProjectedLayer>,
     pub(super) clips: BTreeMap<NodeId, ProjectedClip>,
     /// Where each placement nested in an input of a clip or a layer is, at any depth, by its id
-    /// (`GraphSource::nested`): its path starts at the clip's id, or the layer's
-    /// ([`layer_node_id`]).
+    /// (`GraphSource::nested`): its path starts at the clip, or the layer.
     pub(super) nested: BTreeMap<NodeId, NestedAt>,
     /// As the document stored it when projected: what tells a clip or a layer that changed.
     stored: StoredSwitcher,
@@ -59,11 +58,6 @@ pub struct ProjectedClip {
     pub placement: Placement,
     /// `None` for its Switcher's default.
     pub while_hidden: Option<WhileHidden>,
-}
-
-/// The id a layer is keyed by among UiNodes and placements: the value store keys its values by it.
-pub fn layer_node_id(layer: LayerId) -> NodeId {
-    NodeId::from_authored(layer.as_authored())
 }
 
 impl SwitcherSource {
@@ -112,17 +106,11 @@ impl SwitcherSource {
             .map(|(id, _)| *id)
     }
 
-    /// The layer keyed by `id` among UiNodes ([`layer_node_id`]).
-    pub fn layer_of_node(&self, id: NodeId) -> Option<(LayerId, &ProjectedLayer)> {
-        let layer = LayerId::from_authored(id.as_authored());
-        Some((layer, self.layers.get(&layer)?))
-    }
-
     /// Every id it holds: its clips', its layers', and those of the placements nested in them.
-    pub fn ids(&self) -> impl Iterator<Item = NodeId> + '_ {
-        (self.clips.keys().copied())
-            .chain(self.layers.keys().map(|layer| layer_node_id(*layer)))
-            .chain(self.nested.keys().copied())
+    pub fn ids(&self) -> impl Iterator<Item = HolderId> + '_ {
+        (self.clips.keys().copied().map(HolderId::Node))
+            .chain(self.layers.keys().copied().map(HolderId::Layer))
+            .chain(self.nested.keys().copied().map(HolderId::Node))
     }
 
     /// Every placement it holds - its clips, and those nested in a clip or a layer - by id.
@@ -158,28 +146,11 @@ impl SwitcherSource {
     /// The placement nested at `path`, from a clip or a layer.
     fn nested_placement(&self, path: &NestedPath) -> Option<&Placement> {
         let (first, deeper) = path.inputs.split_first()?;
-        let mut placement = &self.nested_in_inputs_of(path.node)?.get(first)?.placement;
+        let mut placement = &self.nested_in_inputs_of(path.root)?.get(first)?.placement;
         for input in deeper {
             placement = &placement.nested.get(input)?.placement;
         }
         Some(placement)
-    }
-
-    /// The placements nested in `holder` - a clip, a layer or a placement nested in either - at
-    /// any depth.
-    pub(super) fn nested_under(&self, holder: NodeId) -> Vec<NodeId> {
-        (self.nested.keys().copied())
-            .filter(|nested| {
-                let mut held_by = self.nested.get(nested).map(|at| at.holder);
-                while let Some(holding) = held_by {
-                    if holding == holder {
-                        return true;
-                    }
-                    held_by = self.nested.get(&holding).map(|at| at.holder);
-                }
-                false
-            })
-            .collect()
     }
 
     /// Where the placement `id` nested in an input is.
@@ -189,17 +160,15 @@ impl SwitcherSource {
 
     /// The placements nested in the inputs of `holder` - a clip, a layer, or a placement nested
     /// in either - by input.
-    pub fn nested_in_inputs_of(
-        &self,
-        holder: NodeId,
-    ) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
-        if let Some(clip) = self.clips.get(&holder) {
+    fn nested_in_inputs_of(&self, holder: HolderId) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
+        let node = match holder {
+            HolderId::Layer(layer) => return Some(&self.layers.get(&layer)?.nested),
+            HolderId::Node(node) => node,
+        };
+        if let Some(clip) = self.clips.get(&node) {
             return Some(&clip.placement.nested);
         }
-        if let Some((_, layer)) = self.layer_of_node(holder) {
-            return Some(&layer.nested);
-        }
-        let at = self.nested.get(&holder)?;
+        let at = self.nested.get(&node)?;
         Some(&self.nested_placement(&at.path)?.nested)
     }
 }
@@ -275,39 +244,39 @@ impl Document {
                 }
                 changes.note_wires(id);
                 let changed = changed_holders(&previous.stored, &stored);
-                let held_by_changed = |node: &NodeId| {
-                    changed.contains(node)
-                        || (previous.nested.get(node))
-                            .is_some_and(|at| changed.contains(&at.path.node))
+                let held_by_changed = |holder: &HolderId| {
+                    changed.contains(holder)
+                        || (holder.node().and_then(|node| previous.nested.get(&node)))
+                            .is_some_and(|at| changed.contains(&at.path.root))
                 };
-                let gone: Vec<NodeId> = previous.ids().filter(held_by_changed).collect();
+                let gone: Vec<HolderId> = previous.ids().filter(held_by_changed).collect();
                 (changed, gone)
             }
             None => {
                 changes.scenes.insert(id);
-                let changed = (stored.clips.keys().copied())
-                    .chain(stored.layers.keys().map(|layer| layer_node_id(*layer)))
+                let changed = (stored.clips.keys().copied().map(HolderId::Node))
+                    .chain(stored.layers.keys().copied().map(HolderId::Layer))
                     .collect();
                 (changed, Vec::new())
             }
         };
-        for node in gone {
-            self.forget_node(node, id);
-            changes.note_node(id, node);
+        for holder in gone {
+            self.forget_holder(holder, id);
+            changes.note_node(id, holder);
         }
         let mut switcher = build_switcher(&stored, |placement| {
             refresh_placement(placement, &self.entries, AuthoredSceneSpec::Switcher);
         })?;
         switcher.stored = stored;
-        for node in switcher.ids().collect::<Vec<_>>() {
-            self.scene_of.insert(node, id);
+        for holder in switcher.ids().collect::<Vec<_>>() {
+            self.scene_of.insert(holder, id);
         }
         // What a clip or a layer that changed holds is new: its interfaces read, its tables
         // changed.
         let fresh: Vec<(NodeId, BTreeSet<slots::SlotPath>)> = (switcher.placements())
             .filter(|(node, _)| {
-                changed.contains(node)
-                    || (switcher.nested.get(node)).is_some_and(|at| changed.contains(&at.path.node))
+                changed.contains(&HolderId::Node(*node))
+                    || (switcher.nested.get(node)).is_some_and(|at| changed.contains(&at.path.root))
             })
             .map(|(node, placement)| {
                 (
@@ -377,17 +346,16 @@ impl Document {
     }
 }
 
-/// The clips and the layers - by the id their placements are keyed by - that `now` adds, changes
-/// or removes from `before`.
-fn changed_holders(before: &StoredSwitcher, now: &StoredSwitcher) -> BTreeSet<NodeId> {
+/// The clips and the layers that `now` adds, changes or removes from `before`.
+fn changed_holders(before: &StoredSwitcher, now: &StoredSwitcher) -> BTreeSet<HolderId> {
     let clips = (before.clips.keys().chain(now.clips.keys()))
         .filter(|clip| before.clips.get(clip) != now.clips.get(clip))
-        .copied();
+        .map(|clip| HolderId::Node(*clip));
     // A layer's values' slots follow the columns.
     let columns_changed = before.columns != now.columns;
     let layers = (before.layers.keys().chain(now.layers.keys()))
         .filter(|layer| columns_changed || before.layers.get(layer) != now.layers.get(layer))
-        .map(|layer| layer_node_id(*layer));
+        .map(|layer| HolderId::Layer(*layer));
     clips.chain(layers).collect()
 }
 
@@ -417,12 +385,12 @@ fn build_switcher(
             owned,
         } = serde_json::from_value(raw.clone())
             .internal_context("a layer in the document is malformed")?;
-        let node = layer_node_id(*layer_id);
+        let holder = HolderId::Layer(*layer_id);
         let path = NestedPath {
-            node,
+            root: holder,
             inputs: Vec::new(),
         };
-        let mut nested = nested_tree(nested_of(owned)?, node, &path, &mut at)?;
+        let mut nested = nested_tree(nested_of(owned)?, holder, &path, &mut at)?;
         for nested in nested.values_mut() {
             refresh(&mut nested.placement);
         }
@@ -447,11 +415,12 @@ fn build_switcher(
         else {
             return Err(internal_error!("clip {clip_id} places no scene"));
         };
+        let holder = HolderId::Node(*clip_id);
         let path = NestedPath {
-            node: *clip_id,
+            root: holder,
             inputs: Vec::new(),
         };
-        placement.nested = nested_tree(nested, *clip_id, &path, &mut at)?;
+        placement.nested = nested_tree(nested, holder, &path, &mut at)?;
         refresh(&mut placement);
         clips.insert(
             *clip_id,
@@ -607,7 +576,7 @@ mod tests {
         let (scene, layer, _) = switcher(&mut document, &mut minter);
         let columns = document.switcher(scene).unwrap().settings().columns.clone();
         let second_column = Value::Enum(EnumValue::from_option(&selection_options(&columns)[2]));
-        let node = layer_node_id(layer);
+        let node = HolderId::Layer(layer);
         Edit::SetSlotValue {
             id: node,
             input: input_id(SELECTION_INPUT),

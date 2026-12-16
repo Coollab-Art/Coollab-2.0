@@ -14,7 +14,7 @@ use crate::command::commands::switcher::{
 use crate::command::commands::{Placing, graph, nodes_menu};
 use crate::command_button::command_button_with;
 use crate::document::{
-    Document, GridCell, NodeId, SceneId, SwitcherSource, ValueAddress, layer_node_id,
+    Document, GridCell, HolderId, NodeId, SceneId, SwitcherSource, ValueAddress,
 };
 use crate::editor_state::{ThumbnailImage, Thumbnails};
 use crate::inspector::slot_value_widget;
@@ -64,13 +64,17 @@ pub(super) struct GridContext<'a> {
     pub switchers_shown: &'a SwitchersShown,
     pub thumbnails: &'a mut Thumbnails,
     /// What the Inspector shows: a clip or a layer, highlighted.
-    pub selected: Option<NodeId>,
+    pub selected: Option<HolderId>,
     pub commands: &'a mut CommandQueue,
 }
 
 /// Draws the grid of the Switcher `context.scene`; the clip or the layer clicked, to show in the
 /// Inspector.
-pub(super) fn show(ui: &mut Ui, view: &mut GridView, mut context: GridContext) -> Option<NodeId> {
+pub(super) fn show(
+    ui: &mut Ui,
+    view: &mut GridView,
+    mut context: GridContext,
+) -> Option<HolderId> {
     let mut clicked = None;
     egui::ScrollArea::both()
         .id_salt(("switcher_grid", context.scene))
@@ -95,7 +99,7 @@ pub(super) fn show(ui: &mut Ui, view: &mut GridView, mut context: GridContext) -
                 ui.horizontal(|ui| {
                     let name = projected.name.clone();
                     if layer_header(ui, view, &mut context, (index, layer, &name), layer_count) {
-                        clicked = Some(layer_node_id(layer));
+                        clicked = Some(layer.into());
                     }
                     let shown =
                         (context.switchers_shown).clips_of(context.document, context.scene, layer);
@@ -106,7 +110,7 @@ pub(super) fn show(ui: &mut Ui, view: &mut GridView, mut context: GridContext) -
                         };
                         let labels = (name.as_str(), column_name(&columns, column.id));
                         if let Some(clip) = show_cell(ui, &mut context, cell, labels, shown) {
-                            clicked = Some(clip);
+                            clicked = Some(clip.into());
                         }
                     }
                 });
@@ -204,7 +208,7 @@ fn layer_header(
     (index, layer, name): (usize, LayerId, &str),
     layer_count: usize,
 ) -> bool {
-    let id = layer_node_id(layer);
+    let id = HolderId::Layer(layer);
     let renamed = Renamed::Layer(layer);
     let size = vec2(LAYER_HEADER_WIDTH, THUMBNAIL.y + NAME_HEIGHT);
     let mut clicked = false;
@@ -256,7 +260,7 @@ fn layer_header(
             if let Some(blend) = document.owned_at(id, &blend_input()) {
                 ui.horizontal(|ui| {
                     ui.label("Opacity");
-                    slot_value_widget(ui, document, (blend, &opacity_input()), commands);
+                    slot_value_widget(ui, document, (blend.into(), &opacity_input()), commands);
                 });
             }
         });
@@ -297,7 +301,7 @@ fn select_column(
     column: Option<GridColumnId>,
 ) -> graph::SetSlotValue {
     graph::SetSlotValue {
-        node: layer_node_id(layer),
+        holder: layer.into(),
         slot: selection_input(),
         value: selection_value(&switcher.settings().columns, column),
     }
@@ -380,7 +384,7 @@ fn show_cell(
                 FontId::proportional(12.0),
                 visuals.text_color(),
             );
-            if context.selected == Some(clip) {
+            if context.selected == Some(clip.into()) {
                 painter.rect_stroke(rect, corner, visuals.selection.stroke, StrokeKind::Inside);
             }
             if shown.current == Some(clip) {
@@ -488,8 +492,8 @@ fn map_to_a_controller(ui: &mut Ui, context: &mut GridContext, cell: GridCell) {
         return;
     };
     let learn = Learn {
-        target: ValueAddress::NodeInput {
-            node: layer_node_id(cell.layer),
+        target: ValueAddress::Input {
+            holder: cell.layer.into(),
             slot: selection_input(),
         },
         action: Some(Action::Button(ButtonAction::Set(value))),

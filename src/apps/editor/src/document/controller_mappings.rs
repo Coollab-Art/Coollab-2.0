@@ -3,7 +3,7 @@
 //! control driving several values. Saved, undone and synced with the rest of
 //! the document. See `355-Controller Mappings.md`.
 
-use super::{Derived, Document, NodeId};
+use super::{Derived, Document, HolderId};
 use crate::random::random_u64;
 use control::{ControlChangeId, MappableKind, Mapping, Reading};
 use schemars::JsonSchema;
@@ -31,10 +31,15 @@ impl MappingId {
 /// resolves to, and the commands driving it, are `mappable_value.rs`'s.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub enum ValueAddress {
-    /// The value the input `slot` of the UiNode `node` takes while nothing is wired into it, which
-    /// every placement of the UiNode's scene shares. `own_value` for a Value UiNode's value or an
-    /// Input UiNode's default.
-    NodeInput { node: NodeId, slot: SlotId },
+    /// The value the input `slot` of `holder` takes while nothing is wired into it: a UiNode's,
+    /// which every placement of its scene shares - `own_value` for a Value UiNode's value or an
+    /// Input UiNode's default -, a placement's, or a Switcher layer's.
+    #[serde(alias = "NodeInput")]
+    Input {
+        #[serde(alias = "node")]
+        holder: HolderId,
+        slot: SlotId,
+    },
     /// A value of the preview's playback.
     Preview(PreviewValue),
     /// An Event of the preview's playback.
@@ -57,8 +62,9 @@ pub enum PreviewEvent {
     ResetTime,
 }
 
-/// A control mapped onto the value at `target`. One onto a UiNode's input lives as long as its
-/// UiNode (`Edit::RemoveNode`); one onto the preview is never broken by an edit of the graph.
+/// A control mapped onto the value at `target`. One onto an input lives as long as what holds it
+/// (`Edit::RemoveNode`, `Edit::RemoveLayer`); one onto the preview is never broken by an edit of
+/// the graph.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ControllerMapping {
     pub target: ValueAddress,
@@ -91,23 +97,23 @@ impl Document {
         (self.controller_mappings()).filter(move |(_, mapping)| mapping.target == *target)
     }
 
-    /// The mappings onto an input of a UiNode `targets` accepts.
+    /// The mappings onto an input of what `targets` accepts.
     pub(super) fn controller_mappings_targeting(
         &self,
-        mut targets: impl FnMut(NodeId) -> bool,
+        mut targets: impl FnMut(HolderId) -> bool,
     ) -> Vec<MappingId> {
         (self.controller_mappings())
             .filter(|(_, mapping)| match &mapping.target {
-                ValueAddress::NodeInput { node, .. } => targets(*node),
+                ValueAddress::Input { holder, .. } => targets(*holder),
                 ValueAddress::Preview(_) | ValueAddress::PreviewEvent(_) => false,
             })
             .map(|(id, _)| id)
             .collect()
     }
 
-    /// Removes the mappings onto an input of one of `nodes`: what goes with them.
-    pub(super) fn remove_mappings_onto(&self, nodes: &BTreeSet<NodeId>) -> Result<()> {
-        for mapping in self.controller_mappings_targeting(|node| nodes.contains(&node)) {
+    /// Removes the mappings onto an input of one of `holders`: what goes with them.
+    pub(super) fn remove_mappings_onto(&self, holders: &BTreeSet<HolderId>) -> Result<()> {
+        for mapping in self.controller_mappings_targeting(|holder| holders.contains(&holder)) {
             super::store::remove_controller_mapping(&self.loro, mapping)?;
         }
         Ok(())
@@ -133,4 +139,35 @@ pub(crate) fn mappable_value_type(node: &Derived, slot: &InputSlot) -> Result<Va
             )
             .fix("map a number, an integer, a Bool, an Enum or an Event instead")
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::NodeId;
+    use coollab_formats::LayerId;
+
+    fn address(holder: impl Into<HolderId>) -> ValueAddress {
+        ValueAddress::Input {
+            holder: holder.into(),
+            slot: SlotId::new("radius").unwrap(),
+        }
+    }
+
+    /// A mapping saved before layers held values, as `NodeInput { node }`, still names its UiNode.
+    #[test]
+    fn an_address_of_an_older_build_reads() {
+        let older = serde_json::json!({"NodeInput": {"node": NodeId::new(1, 2), "slot": "radius"}});
+        let read: ValueAddress = serde_json::from_value(older).unwrap();
+        assert_eq!(read, address(NodeId::new(1, 2)));
+    }
+
+    /// A UiNode's holder and a layer's, of the same numbers, read back as what they were.
+    #[test]
+    fn a_holder_reads_back_as_its_kind() {
+        for written in [address(NodeId::new(1, 2)), address(LayerId::new(1, 2))] {
+            let json = serde_json::to_value(&written).unwrap();
+            assert_eq!(serde_json::from_value::<ValueAddress>(json).unwrap(), written);
+        }
+    }
 }

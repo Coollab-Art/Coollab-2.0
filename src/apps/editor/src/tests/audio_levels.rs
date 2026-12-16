@@ -141,7 +141,7 @@ fn setting_a_band_s_center_recompiles_nothing() {
 
     editor
         .run_command(SetSlotValue {
-            node: levels,
+            holder: levels.into(),
             slot: SlotId::new(format!("{}_center", output_pin(BASS))).unwrap(),
             value: Some(Value::Frequency(FrequencyValue(80.0))),
         })
@@ -262,8 +262,8 @@ fn a_mapping_stays_on_its_band_through_a_move_and_a_rename() {
         .target;
     assert_eq!(
         *target,
-        ValueAddress::NodeInput {
-            node: levels,
+        ValueAddress::Input {
+            holder: levels.into(),
             slot: SlotId::new(&center).unwrap()
         }
     );
@@ -517,8 +517,8 @@ fn bands_of(editor: &TestEditor, node: NodeId) -> Vec<BandId> {
 /// at once.
 fn map_slider(editor: &mut TestEditor, node: NodeId, slot: &str) -> MappingId {
     let answer = editor.run_command_json(controllers::Map {
-        target: ValueAddress::NodeInput {
-            node,
+        target: ValueAddress::Input {
+            holder: node.into(),
             slot: SlotId::new(slot).unwrap(),
         },
         control: VirtualController::control(ControlKind::Slider(0)),

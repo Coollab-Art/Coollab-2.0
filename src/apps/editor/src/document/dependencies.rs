@@ -6,7 +6,7 @@
 //! copy its UiNode places from the others. See `309-Default Functions.md` and
 //! `312-Project Copy Dependencies.md`.
 
-use super::{Document, EntryInProject, NodeId, SceneId, UiNode, input_id};
+use super::{Document, EntryInProject, HolderId, NodeId, SceneId, UiNode, input_id};
 use compiler::{
     GenericBindings, ModulePath, ModuleResolver, ResolvedModule, SharedModuleResolver,
     module_file_read_by,
@@ -204,8 +204,8 @@ impl Document {
                 held.push(holder);
             }
             held.extend(
-                self.nested_in(holder)
-                    .into_iter()
+                (self.nested_in(holder).into_iter())
+                    .filter_map(HolderId::node)
                     .filter(|it| *it != holder),
             );
         }

@@ -3,7 +3,7 @@
 //! handing egui its image.
 
 use crate::debug_options::{self, FAULT_OUT_OF_GPU_MEMORY};
-use crate::document::{Document, NodeId, TableAt};
+use crate::document::{Document, HolderId, TableAt};
 use crate::preview::BoundTexture;
 use runtime::{
     Clock, Data, DeviceLost, EntryParameter, ImageData, Key, Live, LiveEvaluation, OpProfiler,
@@ -18,33 +18,35 @@ use utils::{Error, ImageSize, Result, user_error};
 
 /// Writes into `simulation`, for each value its graph reads, what `document` says it holds: the
 /// value the user set on an input left unwired, or its default, and each Value's value. The store
-/// drops a write that changes nothing. Returns, by UiNode, a value that no longer fits its input -
+/// drops a write that changes nothing. Returns, by what holds it, a value that no longer fits its input -
 /// its shader changed the input's type since - which keeps its default.
 pub(super) fn write_authored_values(
     document: &Document,
     simulation: &mut Simulation,
-) -> BTreeMap<NodeId, Error> {
+) -> BTreeMap<HolderId, Error> {
     let mut misfits = BTreeMap::new();
     let keys: Vec<ValueKey> = simulation.values().keys().cloned().collect();
     for key in keys {
         let ValueKey::AuthoredValue {
             scene,
-            of: node,
+            of,
             slot,
         } = &key
         else {
             continue; // None yet.
         };
-        let node = NodeId::from_authored(*node);
-        let Some((value, misfit)) = (document.scene_of(node) == Some(*scene))
-            .then(|| document.input_values(node))
+        let Some(holder) = document.holder_named(*of) else {
+            continue; // Gone from the document since it compiled.
+        };
+        let Some((value, misfit)) = (document.scene_of(holder) == Some(*scene))
+            .then(|| document.input_values(holder))
             .flatten()
             .and_then(|values| values.unwired_value(slot))
         else {
             continue; // Gone from the document since it compiled.
         };
         if let Some(misfit) = misfit {
-            misfits.insert(node, misfit);
+            misfits.insert(holder, misfit);
         }
         match simulation
             .values_mut()
@@ -56,7 +58,7 @@ pub(super) fn write_authored_values(
             // way, which declares it anew.
             Ok(SetOutcome::TypeChanged) => {}
             Err(error) => {
-                misfits.insert(node, error);
+                misfits.insert(holder, error);
             }
         }
     }
@@ -201,8 +203,8 @@ impl DrivenSimulation {
 
 /// What [`DrivenSimulation::project`] wrote that did not fit.
 pub(super) struct Projected {
-    /// The values that no longer fit their inputs, by UiNode.
-    pub misfits: BTreeMap<NodeId, Error>,
+    /// The values that no longer fit their inputs, by what holds them.
+    pub misfits: BTreeMap<HolderId, Error>,
     /// The tables whose cells could not be read.
     pub table_failures: Vec<Error>,
 }

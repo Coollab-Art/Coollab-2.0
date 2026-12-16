@@ -104,7 +104,7 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
     // The preview is still by now: a value set after a frame's preview is
     // rendered by the next frame, the one the read runs in.
     let mut answer = editor.queue_command(graph::SetSlotValue {
-        node,
+        holder: node.into(),
         slot: SlotId::new("amount").unwrap(),
         value: Some(Value::Number(NumberValue(0.75))),
     });

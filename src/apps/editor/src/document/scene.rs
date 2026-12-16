@@ -7,7 +7,8 @@
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{
-    AssetId, AuthoredIdMinter, Dependencies, Edit, NestedPath, NestedPlacement, NodeId, Placement,
+    AssetId, AuthoredIdMinter, Dependencies, Edit, HolderId, NestedPath, NestedPlacement, NodeId,
+    Placement,
     ProjectedNode, ProjectedPlug, SceneId, SwitcherSource,
 };
 use compiler::ModulePath;
@@ -157,8 +158,8 @@ pub struct GraphSource {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NestedAt {
     pub path: NestedPath,
-    /// The placement whose input it feeds: the canvas UiNode, or one nested in it.
-    pub holder: NodeId,
+    /// What holds the input it feeds: its path's root, or a placement nested in it.
+    pub holder: HolderId,
     /// The input of `holder` it feeds: the last of its path.
     pub input: SlotId,
     /// Its output feeding that input, as the document stores it: what its pins resolve.
@@ -438,7 +439,7 @@ impl GraphSource {
     pub fn nested_placement(&self, path: &NestedPath) -> Option<&Placement> {
         let (first, deeper) = path.inputs.split_first()?;
         let mut placement = &self
-            .node(path.node)?
+            .node(path.root.node()?)?
             .payload
             .node
             .nested()

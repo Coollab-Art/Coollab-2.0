@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 fn set_amount(editor: &mut TestEditor, node: NodeId, value: Option<Value>) {
     editor
         .run_command(graph::SetSlotValue {
-            node,
+            holder: node.into(),
             slot: SlotId::new("amount").unwrap(),
             value,
         })
@@ -77,7 +77,7 @@ fn a_value_that_does_not_fit_the_input_is_refused() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     let set = |slot: &str, value: Value| graph::SetSlotValue {
-        node,
+        holder: node.into(),
         slot: SlotId::new(slot).unwrap(),
         value: Some(value),
     };
@@ -112,11 +112,11 @@ fn a_value_that_no_longer_fits_its_input_is_reported_on_the_node() {
         .run_command(crate::command::commands::scene::UpdateAllFromOrigin)
         .unwrap();
     editor.settle();
-    assert!(editor.errors.status(&StatusKey::SlotValue(node)).is_some());
+    assert!(editor.errors.status(&StatusKey::SlotValue(node.into())).is_some());
     assert!(editor.take_error().is_some(), "the status was surfaced");
 
     set_amount(&mut editor, node, None);
-    assert!(editor.errors.status(&StatusKey::SlotValue(node)).is_none());
+    assert!(editor.errors.status(&StatusKey::SlotValue(node.into())).is_none());
 }
 
 /// Two placements of one scene keep the values of their unwired inputs apart,

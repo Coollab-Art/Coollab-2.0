@@ -5,7 +5,7 @@
 //! Tables of a population or a Table spawner its rules override, and the
 //! hints about what their rules leave to defaults.
 
-use super::{Document, Edit, EntryInProject, NodeId, Origin, SceneId, input_id};
+use super::{Document, Edit, EntryInProject, HolderId, NodeId, Origin, SceneId, input_id};
 use compiler::particles::{ParticleFilter, RuleDeclaration, drive_toggle_id};
 use coollab_formats::ui_graph::{
     self, ColumnOverride, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff, UiGraph,
@@ -84,12 +84,16 @@ impl Document {
                 }
                 changes.scenes.insert(*scene);
             }
-            Edit::AddOwned { owner, .. } => changes.scenes.extend(scene_of(*owner)),
+            Edit::AddOwned { owner, .. } => changes.scenes.extend(self.scene_of(*owner)),
             // A filter changed may reach other births: its UiNode wins.
             Edit::SetEnabled { id, enabled: true } | Edit::SetFilter { id, .. } => {
                 changes.winners.insert(*id);
             }
             Edit::SetSlotValue { id, input, value } => {
+                // A layer's value is none a particle scene reads.
+                let HolderId::Node(id) = id else {
+                    return;
+                };
                 let Some(slot) = (self.node(*id))
                     .and_then(|node| node.payload.derived().scene_input(*input))
                     .filter(|slot| slot.contract.compile_time)
@@ -255,7 +259,7 @@ impl Document {
                 turned_off.push(self.describe(&turn_off));
                 edits.push(match turn_off {
                     TurnOff::Drive { node, role } => Edit::SetSlotValue {
-                        id: node,
+                        id: node.into(),
                         input: input_id(drive_toggle_id(role).as_str()),
                         value: Some(Value::Bool(BoolValue(false))),
                     },

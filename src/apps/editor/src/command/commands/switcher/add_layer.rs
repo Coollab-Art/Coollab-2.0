@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NodeId, SceneId, layer_node_id, output_id};
+use crate::document::{Edit, NodeId, SceneId, output_id};
 use coollab_formats::{LayerId, blend_input, transition_input};
 use coollab_scenes::Group;
 use schemars::JsonSchema;
@@ -102,7 +102,7 @@ fn nest_default(
     let id: NodeId = ctx.node_ids.mint();
     ctx.apply(Edit::AddOwned {
         id,
-        owner: layer_node_id(layer),
+        owner: layer.into(),
         input,
         output: feeding,
         kind,

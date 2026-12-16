@@ -6,7 +6,7 @@
 //! canvas draws and wires: a slot, or a member of a Bundle slot the user
 //! split, drawn under it (`PinAddress`).
 
-use super::{Derived, DerivedEntries, GridCell, NodeId, ProjectedNode, SceneId};
+use super::{Derived, DerivedEntries, GridCell, HolderId, NodeId, ProjectedNode, SceneId};
 use compiler::particles::ParticleFilter;
 pub use coollab_formats::StoredKind;
 use coollab_formats::ui_graph;
@@ -138,20 +138,20 @@ impl From<ui_graph::Owner> for Owner {
 pub enum PlacementAt {
     /// Held by a UiNode on the canvas of the authored scene `scene`.
     OnCanvas { scene: SceneId },
-    /// Nested in the input `input` of the placement `owner` - a canvas UiNode's, or one nested in
-    /// turn, a Switcher's clip or layer - as the function placed there
+    /// Nested in the input `input` of `owner` - a canvas UiNode, a Switcher's clip or layer, or a
+    /// placement nested in turn - as the function placed there
     /// (`scene_format::ScenePlacement::nested`).
-    Nested { owner: NodeId, input: SlotId },
+    Nested { owner: HolderId, input: SlotId },
     /// A clip, in the cell `cell` of the Switcher scene `scene`.
     InCell { scene: SceneId, cell: GridCell },
 }
 
-/// The way to a placement nested in an input: the canvas UiNode holding it, then the input of
-/// each placement down to it, outermost first. What
+/// The way to a placement nested in an input: what holds it off any other - a canvas UiNode, a
+/// Switcher's clip or layer -, then the input of each placement down to it, outermost first. What
 /// [`Document::placement`](super::Document::placement) walks, from the id of the placement.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NestedPath {
-    pub node: NodeId,
+    pub root: HolderId,
     pub inputs: Vec<SlotId>,
 }
 

@@ -30,6 +30,7 @@ mod value_widgets;
 mod wire;
 
 use crate::command::CommandQueue;
+use crate::document::HolderId;
 use crate::editor_state::WidgetRenders;
 use crate::errors::Errors;
 use crate::node_graph::NodeGraphState;
@@ -59,18 +60,21 @@ pub fn show_inspector(
         node.set_role(egui::accesskit::Role::Group);
         node.set_label(INSPECTOR_LABEL);
     });
+    if let Some(holder) = node_graph.selected_holder() {
+        let switcher = (document.scene_of(holder))
+            .and_then(|scene| Some((scene, document.switcher(scene)?)));
+        return match (switcher, holder) {
+            (Some(switcher), holder) => {
+                show_in_switcher(ui, &context, switcher, holder, widget_renders, commands);
+            }
+            (None, HolderId::Node(node)) => {
+                show_node(ui, &context, node, widget_renders, errors, commands);
+            }
+            (None, HolderId::Layer(_)) => hint(ui, "That layer is gone."),
+        };
+    }
     let selection = node_graph.canvas.selection();
     match (selection.nodes.first(), selection.wires.first()) {
-        (Some(node), None) if selection.nodes.len() == 1 => {
-            let switcher = (document.scene_of(*node))
-                .and_then(|scene| Some((scene, document.switcher(scene)?)));
-            match switcher {
-                Some(switcher) => {
-                    show_in_switcher(ui, &context, switcher, *node, widget_renders, commands);
-                }
-                None => show_node(ui, &context, *node, widget_renders, errors, commands),
-            }
-        }
         (None, Some(wire)) if selection.wires.len() == 1 => {
             show_wire(ui, &context, *wire, widget_renders, commands);
         }

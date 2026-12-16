@@ -60,7 +60,7 @@ fn moving_a_slider_recompiles_nothing() {
     for step in 0..100 {
         editor
             .run_command(graph::SetSlotValue {
-                node,
+                holder: node.into(),
                 slot: SlotId::new("amount").unwrap(),
                 value: Some(Value::Number(NumberValue(f64::from(step) / 100.0))),
             })
@@ -81,7 +81,7 @@ fn moving_a_bricks_slider_recompiles_nothing() {
     for step in 0..10 {
         editor
             .run_command(graph::SetSlotValue {
-                node,
+                holder: node.into(),
                 slot: SlotId::new("radius").unwrap(),
                 value: Some(Value::Length(LengthValue(f64::from(step) / 10.0))),
             })
@@ -292,7 +292,7 @@ fn a_slot_value_shows_in_the_preview_the_frame_after_it_is_set() {
     editor.step();
     assert!(!preview_ran_ops(&editor), "a still preview runs nothing");
     let mut answer = editor.queue_command(graph::SetSlotValue {
-        node,
+        holder: node.into(),
         slot: SlotId::new("amount").unwrap(),
         value: Some(Value::Number(NumberValue(0.75))),
     });
@@ -409,7 +409,7 @@ fn switching_a_colour_space_recompiles_nothing() {
         });
         editor
             .run_command(graph::SetSlotValue {
-                node,
+                holder: node.into(),
                 slot: SlotId::new("space").unwrap(),
                 value: Some(Value::Enum(linear)),
             })
@@ -428,8 +428,8 @@ fn slider_driving_amount(editor: &mut TestEditor) -> NodeId {
     let node = place(editor, "float_then_image.fs", Pos2::ZERO);
     editor.settle();
     let answer = editor.run_command_json(controllers::Map {
-        target: ValueAddress::NodeInput {
-            node,
+        target: ValueAddress::Input {
+            holder: node.into(),
             slot: SlotId::new("amount").unwrap(),
         },
         control: VirtualController::control(ControlKind::Slider(0)),

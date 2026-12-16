@@ -137,7 +137,7 @@ fn a_graph_scene_runs_inside_another_with_the_value_set_on_its_input() {
 
     editor
         .run_command(SetSlotValue {
-            node: placed,
+            holder: placed.into(),
             slot: SlotId::new("number").unwrap(),
             value: Some(Value::Number(NumberValue(3.0))),
         })
@@ -222,7 +222,7 @@ fn wire_into_output(editor: &mut TestEditor, from: NodeId, output: &str, to: Nod
 fn set_number(editor: &mut TestEditor, node: NodeId, number: f64) {
     editor
         .run_command(SetSlotValue {
-            node,
+            holder: node.into(),
             slot: SlotId::new(VALUE_INPUT).unwrap(),
             value: Some(Value::Number(NumberValue(number))),
         })
@@ -411,7 +411,7 @@ fn a_percentage_is_remapped_onto_the_range_the_input_showed_when_connected() {
     );
     editor
         .run_command(SetSlotValue {
-            node: level,
+            holder: level.into(),
             slot: SlotId::new(VALUE_INPUT).unwrap(),
             value: Some(Value::Percentage(PercentageValue(0.5))),
         })
@@ -485,7 +485,7 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
     // Reset, it takes the default set on the Input now, not its type's.
     editor
         .run_command(SetSlotValue {
-            node: placed,
+            holder: placed.into(),
             slot: SlotId::new("number").unwrap(),
             value: None,
         })

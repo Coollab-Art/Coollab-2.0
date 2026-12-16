@@ -2,7 +2,7 @@
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
 use super::{
-    Document, InputValues, NestedPlacement, NodeId, Placement, ProjectedNode, SceneId, UiNodeKind,
+    Document, HolderId, InputValues, NestedPlacement, NodeId, Placement, ProjectedNode, SceneId, UiNodeKind,
     output_id,
 };
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
@@ -34,9 +34,10 @@ impl Document {
         let mut index = 0;
         while let Some(&at) = reached.get(index) {
             index += 1;
-            let mut ids: BTreeSet<NodeId> = (self.placements_in(at)).map(|(id, _)| id).collect();
+            let mut ids: BTreeSet<HolderId> =
+                (self.placements_in(at)).map(|(id, _)| id.into()).collect();
             if let Some(source) = self.scene(at).and_then(|scene| scene.graph_source()) {
-                ids.extend(source.nodes().map(|(id, _)| id));
+                ids.extend(source.nodes().map(|(id, _)| HolderId::Node(id)));
             }
             if let Some(switcher) = self.switcher(at) {
                 ids.extend(switcher.ids());

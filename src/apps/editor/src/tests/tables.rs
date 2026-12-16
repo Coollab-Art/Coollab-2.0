@@ -742,7 +742,7 @@ fn a_built_in_scene_keeps_the_first_rows_of_a_table() {
     let compiles = editor.compiles_ended();
     editor
         .run_command(SetSlotValue {
-            node: first_rows,
+            holder: first_rows.into(),
             slot: SlotId::new("count").unwrap(),
             value: Some(Value::Integer(IntegerValue(2))),
         })
@@ -788,7 +788,7 @@ fn sort_is_bound_to_each_table_it_is_placed_on() {
     let set = |editor: &mut TestEditor, slot: &str, value: Value| {
         editor
             .run_command(SetSlotValue {
-                node: sorts_words,
+                holder: sorts_words.into(),
                 slot: SlotId::new(slot).unwrap(),
                 value: Some(value),
             })
@@ -829,7 +829,7 @@ fn a_built_in_scene_is_there_again_after_a_restart() {
     let (_, first_rows) = first_rows_of_a_new_table(&mut editor);
     editor
         .run_command(SetSlotValue {
-            node: first_rows,
+            holder: first_rows.into(),
             slot: SlotId::new("count").unwrap(),
             value: Some(Value::Integer(IntegerValue(1))),
         })

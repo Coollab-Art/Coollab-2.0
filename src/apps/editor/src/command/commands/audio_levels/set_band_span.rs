@@ -34,7 +34,7 @@ impl SetBandSpan {
     fn slot_values(&self, band: &AudioBand) -> Result<[SetSlotValue; 2]> {
         let (center, width) = band_center_and_width(self.low_in_hertz, self.high_in_hertz);
         let set = |slot, value| SetSlotValue {
-            node: self.node,
+            holder: self.node.into(),
             slot,
             value: Some(value),
         };

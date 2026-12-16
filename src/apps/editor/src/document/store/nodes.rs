@@ -7,7 +7,7 @@ use super::{
     to_loro,
 };
 use crate::document::Owner;
-use crate::document::{NodeId, PinAddress, QualityTrade, SceneId, StoredKind, input_id};
+use crate::document::{HolderId, NodeId, PinAddress, QualityTrade, SceneId, StoredKind, input_id};
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use coollab_formats::InlineScene;
@@ -195,7 +195,7 @@ pub(in crate::document) fn insert_node(
 pub(in crate::document) fn insert_owned(
     doc: &LoroDoc,
     scene: SceneId,
-    owner: NodeId,
+    owner: &StoredAt,
     input: &SlotId,
     id: NodeId,
     output: OutputId,
@@ -236,94 +236,93 @@ pub(super) fn write_fresh_node_fields(node: &LoroMap, kind: &StoredKind) -> Resu
 pub(in crate::document) fn set_resolution_scale(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     scale: ResolutionScale,
 ) -> Result<()> {
-    write_resolution_scale(&node(doc, scene, id)?, scale)
+    write_resolution_scale(&node(doc, scene, at)?, scale)
 }
 
 pub(in crate::document) fn set_bake(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     bake: BakeSetting,
 ) -> Result<()> {
-    write_bake(&node(doc, scene, id)?, bake)
+    write_bake(&node(doc, scene, at)?, bake)
 }
 
 pub(in crate::document) fn set_owner(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     owner: Option<&Owner>,
     values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
 ) -> Result<()> {
-    write_owner(&node(doc, scene, id)?, owner, values_set_by_owner)
+    write_owner(&node(doc, scene, at)?, owner, values_set_by_owner)
 }
 
 pub(in crate::document) fn set_enabled(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     enabled: bool,
 ) -> Result<()> {
-    write_enabled(&node(doc, scene, id)?, enabled)
+    write_enabled(&node(doc, scene, at)?, enabled)
 }
 
 pub(in crate::document) fn set_filter(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     filter: &ParticleFilter<NodeId>,
 ) -> Result<()> {
-    write_filter(&node(doc, scene, id)?, filter)
+    write_filter(&node(doc, scene, at)?, filter)
 }
 
-/// Removes the UiNode `id`, on the canvas or nested in its owner, with those it owns: or a
-/// Switcher's clip or layer, or a placement nested in one.
-pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<()> {
-    let holders = holders(doc, scene)?;
-    if let Some(holder) =
-        (holders.iter()).find(|holder| child_map(holder, &id.to_string()).is_some())
-    {
-        return holder
-            .delete(&id.to_string())
+/// Removes what is stored `at`, with what is nested in it: a UiNode on the canvas or nested in
+/// its owner, a Switcher's clip or layer, or a placement nested in one.
+pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, at: &StoredAt) -> Result<()> {
+    let Some((input, holder)) = at.inputs.split_last() else {
+        return (scene_child(doc, scene, at.kind.key())?)
+            .delete(&at.root_key())
             .internal_context("could not remove a node from the document");
-    }
-    let (owned, input, _) = (holders.iter())
-        .find_map(|holder| find_owned(holder, id))
-        .with_internal_context(|| format!("node {id} is not in scene {scene}"))?;
-    owned
-        .delete(&input)
+    };
+    let holder = StoredAt {
+        inputs: holder.to_vec(),
+        ..at.clone()
+    };
+    child_map(&node(doc, scene, &holder)?, OWNED)
+        .with_internal_context(|| format!("{} holds nothing nested", holder.root))?
+        .delete(input.as_str())
         .internal_context("could not remove an owned node from the document")
 }
 
 pub(in crate::document) fn set_pos(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     pos: Pos2,
 ) -> Result<()> {
-    write_pos(&node(doc, scene, id)?, pos)
+    write_pos(&node(doc, scene, at)?, pos)
 }
 
 pub(in crate::document) fn set_kind(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     kind: &StoredKind,
 ) -> Result<()> {
-    write_kind(&node(doc, scene, id)?, kind)
+    write_kind(&node(doc, scene, at)?, kind)
 }
 
 pub(in crate::document) fn set_slot_value(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     input: InputId,
     value: Option<&Value>,
 ) -> Result<()> {
-    let values = child_map(&node(doc, scene, id)?, SLOT_VALUES)
+    let values = child_map(&node(doc, scene, at)?, SLOT_VALUES)
         .internal_context("a node in the document has no slot values")?;
     write_slot_value(&values, input, value)
 }
@@ -332,11 +331,11 @@ pub(in crate::document) fn set_slot_value(
 pub(in crate::document) fn set_split(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     pin: &PinAddress,
     split: bool,
 ) -> Result<()> {
-    let splits = child_map(&node(doc, scene, id)?, SPLIT_PINS)
+    let splits = child_map(&node(doc, scene, at)?, SPLIT_PINS)
         .internal_context("a node in the document has no split pins")?;
     let key = pin.key();
     if split {
@@ -368,52 +367,99 @@ pub(in crate::document) fn parse_node(node: serde_json::Value) -> Result<StoredN
     serde_json::from_value(node).internal_context("a node in the document is malformed")
 }
 
-/// The map of the UiNode `id`: on the canvas, or nested in its owner ([`OWNED`]); or of a
-/// Switcher's clip or layer, or a placement nested in one, which hold a UiNode's fields.
-pub(super) fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
-    let holders = holders(doc, scene)?;
-    (holders.iter())
-        .find_map(|holder| child_map(holder, &id.to_string()))
-        .or_else(|| {
-            (holders.iter()).find_map(|holder| find_owned(holder, id).map(|(_, _, node)| node))
-        })
-        .with_internal_context(|| format!("node {id} is not in scene {scene}"))
+/// The map stored `at`, holding a UiNode's fields: a canvas UiNode, a Switcher's clip or layer
+/// (which holds its values and what is nested in it), or a placement nested in one ([`OWNED`]).
+pub(super) fn node(doc: &LoroDoc, scene: SceneId, at: &StoredAt) -> Result<LoroMap> {
+    let gone = || format!("{} is not in scene {scene}", at.root);
+    let mut map =
+        child_map(&scene_child(doc, scene, at.kind.key())?, &at.root_key()).with_internal_context(gone)?;
+    for input in &at.inputs {
+        map = (child_map(&map, OWNED))
+            .and_then(|owned| child_map(&owned, input.as_str()))
+            .with_internal_context(|| format!("{} holds nothing nested in '{input}'", at.root))?;
+    }
+    Ok(map)
 }
 
-/// The maps of the scene `scene` holding maps of a UiNode's fields by id: a graph's UiNodes, a
-/// Switcher's clips and layers.
-fn holders(doc: &LoroDoc, scene: SceneId) -> Result<Vec<LoroMap>> {
-    let scene = super::scene(doc, scene)?;
-    Ok(([NODES, CLIPS, LAYERS].into_iter())
-        .filter_map(|key| child_map(&scene, key))
-        .collect())
+/// The maps of a scene holding what holds inputs, each keyed by id: the one table of them, which
+/// the writers ([`StoredAt`]) and the merge review (`field_at`) read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::document) enum HolderKind {
+    /// A graph's UiNodes, and a document of format 13 or older's placements nested in an input.
+    Node,
+    /// A Switcher's clips.
+    Clip,
+    /// A Switcher's layers.
+    Layer,
 }
 
-/// The placement `id` nested in a UiNode of `nodes`, at any depth: the map of the placements
-/// nested in its holder, the input it is held under there, and its own map.
-fn find_owned(nodes: &LoroMap, id: NodeId) -> Option<(LoroMap, String, LoroMap)> {
-    let wanted = id.to_string();
-    let mut owners: Vec<LoroMap> = (nodes.keys())
-        .filter_map(|key| child_map(nodes, &key))
-        .collect();
-    while let Some(owner) = owners.pop() {
-        let Some(owned) = child_map(&owner, OWNED) else {
-            continue;
-        };
-        let inputs: Vec<String> = owned.keys().map(|input| input.to_string()).collect();
-        for input in inputs {
-            let Some(node) = child_map(&owned, &input) else {
-                continue;
-            };
-            let is_it = matches!(node.get(OWNED_ID),
-                Some(ValueOrContainer::Value(LoroValue::String(held))) if *held == wanted);
-            if is_it {
-                return Some((owned, input, node));
-            }
-            owners.push(node);
+impl HolderKind {
+    const ALL: [HolderKind; 3] = [HolderKind::Node, HolderKind::Clip, HolderKind::Layer];
+
+    /// The key of its map in its scene's.
+    pub fn key(self) -> &'static str {
+        match self {
+            HolderKind::Node => NODES,
+            HolderKind::Clip => CLIPS,
+            HolderKind::Layer => LAYERS,
         }
     }
-    None
+
+    /// The kind whose map is keyed `key` in a scene's; `None` for any other key.
+    pub fn of_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.key() == key)
+    }
+
+    /// What holds inputs keyed `key` in its map.
+    pub fn holder(self, key: &str) -> Result<HolderId> {
+        Ok(match self {
+            HolderKind::Node | HolderKind::Clip => HolderId::Node(key.parse()?),
+            HolderKind::Layer => HolderId::Layer(key.parse()?),
+        })
+    }
+}
+
+/// Where the map of what holds inputs is in its scene: keyed by `root` in the map of `kind`, then
+/// nested in the input of each placement down to it, outermost first ([`OWNED`]).
+#[derive(Clone, Debug)]
+pub(in crate::document) struct StoredAt {
+    pub kind: HolderKind,
+    pub root: HolderId,
+    pub inputs: Vec<SlotId>,
+}
+
+impl StoredAt {
+    /// `root`, in the map of `kind`.
+    pub fn root(kind: HolderKind, root: HolderId) -> Self {
+        Self {
+            kind,
+            root,
+            inputs: Vec::new(),
+        }
+    }
+
+    /// What is nested in the input `input` of what is stored here.
+    pub fn nested_in(&self, input: &SlotId) -> Self {
+        let mut inputs = self.inputs.clone();
+        inputs.push(input.clone());
+        Self {
+            inputs,
+            ..self.clone()
+        }
+    }
+
+    /// What is nested, through `inputs` outermost first, in what is stored here.
+    pub fn nested(mut self, inputs: Vec<SlotId>) -> Self {
+        self.inputs.extend(inputs);
+        self
+    }
+
+    fn root_key(&self) -> String {
+        match self.root {
+            HolderId::Node(node) => node.to_string(),
+            HolderId::Layer(layer) => layer.to_string(),
+        }
+    }
 }
 
 /// `kind` as a map of its variant, under [`KIND_VARIANT`], and of each of its

@@ -376,7 +376,7 @@ pub fn node_toggles(
         };
         if icon_toggle(ui, attribute_icon(role), on, ink, &name, &hover).clicked() {
             commands.push(commands::graph::SetSlotValue {
-                node: id,
+                holder: id.into(),
                 slot,
                 value: Some(Value::Bool(BoolValue(!on))),
             });

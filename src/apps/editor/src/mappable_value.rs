@@ -5,7 +5,7 @@ use crate::command::commands::controllers::DriveValue;
 use crate::command::commands::preview;
 use crate::command::{CoalesceKey, Command};
 use crate::document::{
-    ControllerMapping, Document, NodeId, PreviewEvent, PreviewValue, ValueAddress, input_id,
+    ControllerMapping, Document, HolderId, NodeId, PreviewEvent, PreviewValue, ValueAddress, input_id,
     mappable_value_type,
 };
 use crate::preview::{PLAYBACK_SPEED_DOMAIN, playback_speed_spec};
@@ -35,18 +35,20 @@ impl<'a> ValueSources<'a> {
 }
 
 impl ValueAddress {
-    /// The value it names, or why no control can drive it: a UiNode or its input gone, a wire
-    /// into it, a type no single control drives.
+    /// The value it names, or why no control can drive it: what holds its input or the input
+    /// gone, a wire into it, a type no single control drives.
     pub fn resolve(&self, sources: ValueSources) -> Result<MappableValue> {
         match self {
-            ValueAddress::NodeInput { node, slot } => {
+            ValueAddress::Input { holder, slot } => {
                 let document = sources.document;
-                let (values, declared) = document.node_input(*node, slot)?;
-                let to = InPin {
-                    node: *node,
-                    input: input_id(slot.as_str()),
-                };
-                if document.shows_wire_into(to) {
+                let (values, declared) = document.node_input(*holder, slot)?;
+                let wired = (holder.node()).is_some_and(|node| {
+                    document.shows_wire_into(InPin {
+                        node,
+                        input: input_id(slot.as_str()),
+                    })
+                });
+                if wired {
                     return Err(user_error!("a wire feeds input '{slot}'")
                         .fix("remove the wire for a controller to drive the value"));
                 }
@@ -92,14 +94,14 @@ impl ValueAddress {
     /// `preview.reset_time`.
     pub fn drive_command(&self, value: Value) -> Result<Box<dyn Command>> {
         Ok(match (self, value) {
-            (ValueAddress::NodeInput { node, slot }, Value::Event(_)) => {
+            (ValueAddress::Input { holder, slot }, Value::Event(_)) => {
                 Box::new(preview::TriggerEvent {
-                    node: *node,
+                    holder: *holder,
                     slot: slot.clone(),
                 })
             }
             (
-                ValueAddress::NodeInput { .. } | ValueAddress::Preview(PreviewValue::Speed),
+                ValueAddress::Input { .. } | ValueAddress::Preview(PreviewValue::Speed),
                 value,
             ) => Box::new(DriveValue {
                 target: self.clone(),
@@ -127,16 +129,16 @@ impl ValueAddress {
     /// record.
     pub(crate) fn coalesce_key(&self) -> Option<CoalesceKey> {
         match self {
-            ValueAddress::NodeInput { node, slot } => Some(CoalesceKey::slot_value(*node, slot)),
+            ValueAddress::Input { holder, slot } => Some(CoalesceKey::slot_value(*holder, slot)),
             ValueAddress::Preview(PreviewValue::Speed) => Some(CoalesceKey::PlaybackSpeed),
             ValueAddress::Preview(PreviewValue::Playing) | ValueAddress::PreviewEvent(_) => None,
         }
     }
 
-    /// The UiNode it is an input of, if it is one.
+    /// The UiNode or the placement it is an input of, if it is one.
     pub fn node(&self) -> Option<NodeId> {
         match self {
-            ValueAddress::NodeInput { node, .. } => Some(*node),
+            ValueAddress::Input { holder, .. } => holder.node(),
             ValueAddress::Preview(_) | ValueAddress::PreviewEvent(_) => None,
         }
     }
@@ -144,14 +146,18 @@ impl ValueAddress {
     /// "Blur - radius", "Preview speed": what the user knows it by, a UiNode's gone included.
     pub fn label(&self, document: &Document) -> String {
         match self {
-            ValueAddress::NodeInput { node, slot } => {
-                let Some(pins) = document.derived(*node) else {
+            ValueAddress::Input { holder, slot } => {
+                let Some(pins) = document.derived(*holder) else {
                     return format!("a deleted node - {slot}");
                 };
                 let input = (pins.scene_input(input_id(slot.as_str())))
                     .map(|input| input.label(pins.dimension()).into_owned())
                     .unwrap_or_else(|| slot.to_string());
-                format!("{} - {input}", document.label_of(*node))
+                let holder = match holder {
+                    HolderId::Node(node) => document.label_of(*node),
+                    HolderId::Layer(_) => (document.name_of(*holder)).unwrap_or_default(),
+                };
+                format!("{holder} - {input}")
             }
             ValueAddress::Preview(PreviewValue::Speed) => "Preview speed".to_owned(),
             ValueAddress::Preview(PreviewValue::Playing) => "Preview play / pause".to_owned(),

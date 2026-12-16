@@ -7,7 +7,7 @@
 
 use crate::command::commands::controllers;
 use crate::command::{Command, CommandContext};
-use crate::document::{Document, Edit, MappingId, NodeId, SceneId, ValueAddress};
+use crate::document::{Document, Edit, HolderId, MappingId, SceneId, ValueAddress};
 use crate::errors::{Errors, Location, StatusKey};
 use crate::mappable_value::ValueSources;
 use crate::switchers_shown::SwitchersShown;
@@ -214,7 +214,7 @@ impl<'a> PreviewReach<'a> {
             let newly_reached: Vec<SceneId> = (document.placements_everywhere())
                 .filter_map(|(id, placement)| {
                     let scene = placement.placed.scene()?;
-                    (!reach.scenes.contains(&scene) && reach.reaches_id(id)).then_some(scene)
+                    (!reach.scenes.contains(&scene) && reach.reaches_id(id.into())).then_some(scene)
                 })
                 .collect();
             if newly_reached.is_empty() {
@@ -227,27 +227,30 @@ impl<'a> PreviewReach<'a> {
     /// Whether the preview shows `target`; a value of its playback always.
     fn reaches(&self, target: &ValueAddress) -> bool {
         match target {
-            ValueAddress::NodeInput { node, .. } => self.reaches_id(*node),
+            ValueAddress::Input { holder, .. } => self.reaches_id(*holder),
             ValueAddress::Preview(_) | ValueAddress::PreviewEvent(_) => true,
         }
     }
 
-    /// Whether the preview shows the UiNode, the clip, the layer or the placement `id`.
-    fn reaches_id(&self, id: NodeId) -> bool {
-        let Some(scene) = self.document.scene_of(id) else {
+    /// Whether the preview shows `holder`: a UiNode, a clip, a layer or a placement nested in one.
+    fn reaches_id(&self, holder: HolderId) -> bool {
+        let Some(scene) = self.document.scene_of(holder) else {
             return false;
         };
         let Some(switcher) = self.document.switcher(scene) else {
             return self.scenes.contains(&scene);
         };
-        let holder = switcher.nested_at(id).map_or(id, |at| at.path.node);
-        match switcher.clips().get(&holder) {
-            Some(clip) => {
+        let root = (holder.node())
+            .and_then(|node| switcher.nested_at(node))
+            .map_or(holder, |at| at.path.root);
+        let clip = (root.node()).and_then(|node| Some((node, switcher.clips().get(&node)?)));
+        match clip {
+            Some((clip, projected)) => {
                 self.scenes.contains(&scene)
                     && (self.switchers_shown).is_clip_shown(
                         self.document,
                         scene,
-                        (holder, clip.cell),
+                        (clip, projected.cell),
                     )
             }
             None => true,

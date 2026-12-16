@@ -10,7 +10,7 @@ use crate::command::CommandQueue;
 use crate::command::commands::switcher::{SetWhileHidden, WhileHiddenOf};
 use crate::command::commands::{graph, history};
 use crate::document::{
-    Document, NodeId, PlacementAt, SceneId, SwitcherSource, ValueAddress, layer_node_id,
+    Document, HolderId, NodeId, PlacementAt, SceneId, SwitcherSource, ValueAddress,
 };
 use crate::editor_state::WidgetRenders;
 use coollab_formats::{LayerId, blend_input, transition_input};
@@ -19,27 +19,30 @@ use runtime::operations::prelude::WhileHidden;
 use slots::SlotId;
 use strum::IntoEnumIterator;
 
-/// The Inspector of `id`, a clip, a layer, or a placement nested in either, of the Switcher
+/// The Inspector of `holder`, a clip, a layer, or a placement nested in either, of the Switcher
 /// `switcher`.
 pub(super) fn show_in_switcher(
     ui: &mut Ui,
     context: &InspectorContext,
     (scene, switcher): (SceneId, &SwitcherSource),
-    id: NodeId,
+    holder: HolderId,
     widget_renders: &mut WidgetRenders,
     commands: &mut CommandQueue,
 ) {
     let document = context.document();
-    if let Some((layer, _)) = switcher.layer_of_node(id) {
-        return show_layer(
-            ui,
-            context,
-            (scene, switcher),
-            layer,
-            widget_renders,
-            commands,
-        );
-    }
+    let id = match holder {
+        HolderId::Layer(layer) => {
+            return show_layer(
+                ui,
+                context,
+                (scene, switcher),
+                layer,
+                widget_renders,
+                commands,
+            );
+        }
+        HolderId::Node(id) => id,
+    };
     let Some(placed) = document.placement(id) else {
         return hint(ui, "That clip is gone.");
     };
@@ -52,7 +55,7 @@ pub(super) fn show_in_switcher(
     let shown = show_inputs(
         ui,
         context,
-        (id, placed.input_values()),
+        (id.into(), placed.input_values()),
         &document.wired_inputs(id),
         widget_renders,
         commands,
@@ -109,7 +112,7 @@ fn show_layer(
     commands: &mut CommandQueue,
 ) {
     let document = context.document();
-    let id = layer_node_id(layer);
+    let id = HolderId::Layer(layer);
     let Some(values) = document.input_values(id) else {
         return hint(ui, "That layer is gone.");
     };
@@ -175,13 +178,13 @@ fn nested_pick(
     owned_inspector(ui, context, nested, widget_renders, commands, |_, _| {});
 }
 
-/// The widget of the input `slot` of the placement `id`, as the Inspector shows it, issuing
+/// The widget of the input `slot` of `id`, as the Inspector shows it, issuing
 /// `graph.set_slot_value`, one undo entry per gesture; nothing for an input it has not, or one
 /// no widget edits: `None`.
 pub(crate) fn slot_value_widget(
     ui: &mut Ui,
     document: &Document,
-    (id, slot): (NodeId, &SlotId),
+    (id, slot): (HolderId, &SlotId),
     commands: &mut CommandQueue,
 ) -> Option<()> {
     let values = document.input_values(id)?;
@@ -193,13 +196,13 @@ pub(crate) fn slot_value_widget(
     let (edited, released) = value_widget(ui, widget_id, held, input, dimension)?;
     if edited != *held {
         commands.push(graph::SetSlotValue {
-            node: id,
+            holder: id,
             slot: slot.clone(),
             value: Some(edited),
         });
     }
-    let target = ValueAddress::NodeInput {
-        node: id,
+    let target = ValueAddress::Input {
+        holder: id,
         slot: slot.clone(),
     };
     if released && let Some(key) = target.coalesce_key() {

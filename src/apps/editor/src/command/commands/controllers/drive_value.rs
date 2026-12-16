@@ -19,7 +19,7 @@ const GESTURE_ENDS_AFTER: Duration = Duration::from_secs(1);
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DriveValue {
-    /// `{"NodeInput": {"node": "1:2", "slot": "radius"}}`, or `{"Preview": "Speed"}`.
+    /// `{"Input": {"holder": "1:2", "slot": "radius"}}` (a layer's holder `{"layer": "1:2"}`), or `{"Preview": "Speed"}`.
     pub target: ValueAddress,
     /// Of the type the target shows.
     pub value: Value,
@@ -28,8 +28,8 @@ pub struct DriveValue {
 impl Command for DriveValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let set: Box<dyn Command> = match self.target {
-            ValueAddress::NodeInput { node, slot } => Box::new(SetSlotValue {
-                node,
+            ValueAddress::Input { holder, slot } => Box::new(SetSlotValue {
+                holder,
                 slot,
                 value: Some(self.value),
             }),
@@ -50,8 +50,8 @@ impl Command for DriveValue {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match &self.target {
-            ValueAddress::NodeInput { node, slot } => {
-                slot_value_availability(ctx, *node, slot, Some(&self.value))
+            ValueAddress::Input { holder, slot } => {
+                slot_value_availability(ctx, *holder, slot, Some(&self.value))
             }
             ValueAddress::Preview(PreviewValue::Speed) => match self.value.scalar() {
                 Some(speed) => speed_availability(ctx, speed),

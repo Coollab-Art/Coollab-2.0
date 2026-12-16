@@ -444,8 +444,8 @@ fn deleting_a_node_leaves_the_preview_mappings_alone() {
 
 /// Maps the virtual controller's slider `index` onto the input `slot` of `node`.
 fn map_slider(editor: &mut TestEditor, node: NodeId, slot: &str, index: u8) -> MappingId {
-    let target = ValueAddress::NodeInput {
-        node,
+    let target = ValueAddress::Input {
+        holder: node.into(),
         slot: SlotId::new(slot).unwrap(),
     };
     map_control(editor, target, ControlKind::Slider(index))
@@ -478,8 +478,8 @@ fn target(editor: &TestEditor, id: MappingId) -> NodeId {
 
 /// The value of the Value UiNode `node`, as a mapping names it.
 fn value_address(node: NodeId) -> ValueAddress {
-    ValueAddress::NodeInput {
-        node,
+    ValueAddress::Input {
+        holder: node.into(),
         slot: value_input_id(),
     }
 }

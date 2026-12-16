@@ -1,4 +1,4 @@
-use crate::document::{Document, NodeId};
+use crate::document::Document;
 use egui_extras::{Column, TableBuilder};
 use runtime::{AppliedWrite, ValueKey, ValueStore};
 use std::time::Duration;
@@ -49,18 +49,16 @@ pub fn show_value_changes(ui: &mut egui::Ui, values: Option<&ValueStore>, docume
         });
 }
 
-/// `key` as the user names what it is the value of: the input of a UiNode
-/// by their names, when the document still has them.
+/// `key` as the user names what it is the value of: the input of a UiNode, a placement or a
+/// layer by their names, when the document still has them.
 fn describe_key(key: &ValueKey, document: &Document) -> String {
     match key {
         ValueKey::AuthoredValue {
             scene,
-            of: node,
+            of,
             slot,
         } => {
-            let node_name = document
-                .node(NodeId::from_authored(*node))
-                .map(|placed| placed.payload.name(document.entries()));
+            let node_name = (document.holder_named(*of)).and_then(|holder| document.name_of(holder));
             let scene_name = document.scene(*scene).map(|scene| scene.name());
             match (node_name, scene_name) {
                 (Some(node_name), Some(scene_name)) => {

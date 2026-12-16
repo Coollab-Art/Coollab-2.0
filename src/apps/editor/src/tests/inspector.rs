@@ -358,7 +358,7 @@ fn a_value_past_the_domain_is_brought_into_it() {
     );
 
     let answer = editor.run_command_json(SetSlotValue {
-        node: rings,
+        holder: rings.into(),
         slot: SlotId::new("count").unwrap(),
         value: Some(Value::Integer(IntegerValue(-2))),
     });
@@ -386,7 +386,7 @@ fn a_percentage_past_its_range_is_kept_as_it_is() {
 
     editor
         .run_command(SetSlotValue {
-            node: value,
+            holder: value.into(),
             slot: SlotId::new(VALUE_INPUT).unwrap(),
             value: Some(Value::Percentage(PercentageValue(-2.0))),
         })

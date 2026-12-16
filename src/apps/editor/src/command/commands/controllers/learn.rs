@@ -17,7 +17,7 @@ use utils::Result;
 #[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Learn {
-    /// `{"NodeInput": {"node": "1:2", "slot": "radius"}}` for an input of a UiNode nothing is
+    /// `{"Input": {"holder": "1:2", "slot": "radius"}}` (a layer's holder `{"layer": "1:2"}`) for an input of a UiNode nothing is
     /// wired into (`own_value` for a Value UiNode's value or an Input UiNode's default), or
     /// `{"Preview": "Speed" | "Playing"}`, `{"PreviewEvent": "ResetTime"}`.
     pub target: ValueAddress,

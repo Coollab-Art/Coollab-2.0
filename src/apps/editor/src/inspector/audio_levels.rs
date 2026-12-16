@@ -486,7 +486,7 @@ impl BandEdits<'_> {
 
     fn set_slot_command(&self, slot: &SlotId, value: Value) -> graph::SetSlotValue {
         graph::SetSlotValue {
-            node: self.node,
+            holder: self.node.into(),
             slot: slot.clone(),
             value: Some(value),
         }
@@ -503,8 +503,8 @@ impl BandEdits<'_> {
                 });
             }
         };
-        let address = ValueAddress::NodeInput {
-            node: self.node,
+        let address = ValueAddress::Input {
+            holder: self.node.into(),
             slot: slot.clone(),
         };
         address.coalesce_key().map(|key| history::EndEntry { key })

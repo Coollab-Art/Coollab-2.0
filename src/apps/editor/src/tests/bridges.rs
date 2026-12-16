@@ -107,7 +107,7 @@ fn the_scenes_a_wire_goes_through_are_set_and_removed_with_it() {
     };
     editor
         .run_command(SetSlotValue {
-            node: step,
+            holder: step.into(),
             slot: SlotId::new("thickness").unwrap(),
             value: Some(Value::Length(LengthValue(0.05))),
         })

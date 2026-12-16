@@ -245,7 +245,7 @@ fn a_paused_preview_takes_an_edit() {
     let stepped_on = editor.preview_stepped_on();
     editor
         .run_command(commands::graph::SetSlotValue {
-            node,
+            holder: node.into(),
             slot: SlotId::new("amount").unwrap(),
             value: Some(Value::Number(NumberValue(0.25))),
         })

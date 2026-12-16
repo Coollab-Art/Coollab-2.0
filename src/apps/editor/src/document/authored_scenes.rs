@@ -747,7 +747,7 @@ mod tests {
         );
         let set_default = |document: &mut Document, value: f64| {
             Edit::SetSlotValue {
-                id: speed,
+                id: speed.into(),
                 input: own_value_input(),
                 value: Some(number(value)),
             }

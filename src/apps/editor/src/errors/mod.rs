@@ -23,7 +23,7 @@ mod window;
 pub use widget::{highlight_nodes, show_error_body, show_location_link, take_highlighted_nodes};
 pub use window::{show_errors_menu, show_errors_window};
 
-use crate::document::{AssetId, Document, MappingId, NodeId};
+use crate::document::{AssetId, Document, HolderId, MappingId, NodeId};
 use crate::node_graph::shown_nodes;
 use coollab_formats::ui_graph::ParticleHint;
 use coollab_scenes::EntryLocation;
@@ -80,8 +80,8 @@ pub enum StatusKey {
     LibraryFolder,
     /// Two entries of one package share an id, which identifies neither.
     LibraryIds,
-    /// A value set on one of the UiNode's inputs no longer fits it.
-    SlotValue(NodeId),
+    /// A value set on one of the inputs of a UiNode, a placement or a layer no longer fits it.
+    SlotValue(HolderId),
     /// The UiNode has no pins: its scene or its rule does not load, its rule does not compile in
     /// its particle scene's dimension, a pack's Inputs collide (`InterfaceState::Failed`).
     Interface(NodeId),

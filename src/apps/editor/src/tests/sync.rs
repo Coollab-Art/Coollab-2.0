@@ -908,14 +908,14 @@ fn a_slot_value_both_set_is_offered_and_settled() {
     let mut teammate = Teammate::join(&folder(&editor));
     editor
         .run_command(graph::SetSlotValue {
-            node,
+            holder: node.into(),
             slot: SlotId::new("amount").unwrap(),
             value: Some(Value::Number(NumberValue(0.25))),
         })
         .unwrap();
     editor.settle();
     teammate.apply(Edit::SetSlotValue {
-        id: node,
+        id: node.into(),
         input: input_id("amount"),
         value: Some(Value::Number(NumberValue(0.75))),
     });
@@ -923,7 +923,7 @@ fn a_slot_value_both_set_is_offered_and_settled() {
         !conflicts(editor).is_empty()
     });
     let (id, conflict) = field_conflict(&editor);
-    assert_eq!(conflict.field, Field::SlotValue(node, input_id("amount")));
+    assert_eq!(conflict.field, Field::SlotValue(node.into(), input_id("amount")));
 
     editor.run_command(conflicts::UseOther { id }).unwrap();
     let value = editor

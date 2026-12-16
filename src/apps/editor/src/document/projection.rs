@@ -8,7 +8,7 @@ use super::events::Touched;
 use super::store::{StoredGraph, StoredNode, StoredOwned};
 use super::{
     AuthoredSceneSpec, AuthoredUiNode, Changes, Derived, DerivedEntries, Document, EntryInProject,
-    EntrySource, GraphSource, NestedAt, NestedPath, NestedPlacement, NodeId, Placement,
+    EntrySource, GraphSource, HolderId, NestedAt, NestedPath, NestedPlacement, NodeId, Placement,
     ProjectedNode, SceneId, TableAt, UiNode, UiNodeKind, output_id, own_value_input, store,
 };
 use coollab_formats::Placing;
@@ -177,7 +177,7 @@ impl Document {
             if self.scene_of(id) == Some(scene) {
                 let removed = self.graph_source_mut(scene)?.remove_canvas_node(id);
                 for node in removed {
-                    self.forget_node(node, scene);
+                    self.forget_holder(node, scene);
                     changes.note_node(scene, node);
                 }
                 return Ok(Some(NodeChange::Pins));
@@ -192,14 +192,14 @@ impl Document {
             && previous != scene
         {
             for node in self.graph_source_mut(previous)?.remove_canvas_node(id) {
-                self.forget_node(node, previous);
+                self.forget_holder(node, previous);
                 changes.note_node(previous, node);
             }
         }
         let node = store::parse_node(raw.clone())?;
         changes.note_node(scene, id);
         self.projected.insert(id, raw);
-        self.scene_of.insert(id, scene);
+        self.scene_of.insert(id.into(), scene);
         let entries = &self.entries;
         let Some((placed_in, graph)) = (self.scenes.get_mut(&scene)).and_then(|scene| {
             let placed_in = scene.authored_spec()?;
@@ -303,12 +303,12 @@ impl Document {
             }
             changes.scenes.insert(id);
         }
-        // A UiNode's are forgotten with it (`Self::forget_node`).
+        // A UiNode's are forgotten with it (`Self::forget_holder`).
         let scene_of = &self.scene_of;
         self.table_changed_at.retain(|table, _| match table {
             TableAt::Scene(id) => stored.get(id).is_some_and(|scene| scene.table().is_some()),
             TableAt::NodeInput { node, .. } => {
-                (scene_of.get(node)).is_some_and(|scene| stored.contains_key(scene))
+                (scene_of.get(&HolderId::Node(*node))).is_some_and(|scene| stored.contains_key(scene))
             }
         });
         // A UiNode now in another scene leaves the one it was in first.
@@ -327,7 +327,7 @@ impl Document {
                         None => vec![*node],
                     };
                     for removed in removed {
-                        self.forget_node(removed, previous);
+                        self.forget_holder(removed, previous);
                     }
                 }
             }
@@ -429,7 +429,7 @@ impl Document {
             .collect();
         for node in gone {
             for removed in scene.remove_canvas_node(node) {
-                self.forget_node(removed, id);
+                self.forget_holder(removed, id);
                 changes.note_node(id, removed);
             }
         }
@@ -440,7 +440,7 @@ impl Document {
             changes.note_node(id, node_id);
             let node = store::parse_node(raw.clone())?;
             self.projected.insert(node_id, raw);
-            self.scene_of.insert(node_id, id);
+            self.scene_of.insert(node_id.into(), id);
             let outcome = scene.set_node(node_id, node, (&self.entries, spec))?;
             self.interfaces_read.insert(node_id);
             self.note_node_outcome(id, outcome, changes);
@@ -458,7 +458,8 @@ impl Document {
         for node in shaped {
             scene.refresh_from_entries(node, &self.entries, spec);
             self.interfaces_read.insert(node);
-            let nested = (scene.nested.iter()).filter(|(_, at)| at.path.node == node);
+            let nested =
+                (scene.nested.iter()).filter(|(_, at)| at.path.root == HolderId::Node(node));
             self.interfaces_read
                 .extend(nested.map(|(nested, _)| *nested));
         }
@@ -476,12 +477,12 @@ impl Document {
     fn forget_graph(&mut self, id: SceneId, scene: &EntryInProject) {
         if let Some(graph) = scene.graph_source() {
             for (node, _) in graph.graph.nodes() {
-                self.forget_node(node, id);
+                self.forget_holder(node, id);
             }
         }
         if let Some(switcher) = scene.switcher_source() {
             for node in switcher.ids() {
-                self.forget_node(node, id);
+                self.forget_holder(node, id);
             }
         }
     }
@@ -490,12 +491,12 @@ impl Document {
     /// in `scene`.
     fn note_node_outcome(&mut self, scene: SceneId, outcome: NodeOutcome, changes: &mut Changes) {
         for node in outcome.nested {
-            self.scene_of.insert(node, scene);
+            self.scene_of.insert(node.into(), scene);
             self.interfaces_read.insert(node);
             changes.note_node(scene, node);
         }
         for node in outcome.nested_gone {
-            self.forget_node(node, scene);
+            self.forget_holder(node, scene);
             changes.note_node(scene, node);
         }
         for (node, tables) in outcome.tables {
@@ -503,14 +504,19 @@ impl Document {
         }
     }
 
-    pub(super) fn forget_node(&mut self, node: NodeId, scene: SceneId) {
-        self.table_changed_at.retain(|table, _| {
-            !matches!(table, TableAt::NodeInput { node: held_by, .. } if *held_by == node)
-        });
-        self.interfaces_read.insert(node);
-        self.projected.remove(&node);
-        if self.scene_of.get(&node) == Some(&scene) {
-            self.scene_of.remove(&node);
+    /// Forgets `holder`, gone from `scene`: where it is, and for a UiNode or a placement what the
+    /// document derives of it.
+    pub(super) fn forget_holder(&mut self, holder: impl Into<HolderId>, scene: SceneId) {
+        let holder = holder.into();
+        if let HolderId::Node(node) = holder {
+            self.table_changed_at.retain(|table, _| {
+                !matches!(table, TableAt::NodeInput { node: held_by, .. } if *held_by == node)
+            });
+            self.interfaces_read.insert(node);
+            self.projected.remove(&node);
+        }
+        if self.scene_of.get(&holder) == Some(&scene) {
+            self.scene_of.remove(&holder);
         }
     }
 }
@@ -735,12 +741,11 @@ pub(super) fn authored(mut node: StoredNode) -> Result<(AuthoredUiNode, Pos2)> {
     Ok((authored, node.pos))
 }
 
-/// `stored`, nested in the inputs of the placement `holder`, at `path`: each a placement, nothing
-/// derived of it yet, its output not resolved ([`resolve_outputs`]). Where each is goes onto
-/// `at`.
+/// `stored`, nested in the inputs of `holder`, at `path`: each a placement, nothing derived of it
+/// yet, its output not resolved ([`resolve_outputs`]). Where each is goes onto `at`.
 pub(super) fn nested_tree(
     stored: Vec<StoredNested>,
-    holder: NodeId,
+    holder: HolderId,
     path: &NestedPath,
     at: &mut Vec<(NodeId, NestedAt)>,
 ) -> Result<BTreeMap<SlotId, NestedPlacement>> {
@@ -763,7 +768,7 @@ pub(super) fn nested_tree(
                 "node {id}, nested in an input, places no scene"
             ));
         };
-        placement.nested = nested_tree(nested, id, &path, at)?;
+        placement.nested = nested_tree(nested, id.into(), &path, at)?;
         let nested_at = NestedAt {
             path,
             holder,
@@ -898,7 +903,7 @@ impl GraphSource {
     /// Forgets where the placements nested in the canvas UiNode `node` are: their ids.
     fn take_nested_index(&mut self, node: NodeId) -> Vec<NodeId> {
         let ids: Vec<NodeId> = (self.nested.iter())
-            .filter(|(_, at)| at.path.node == node)
+            .filter(|(_, at)| at.path.root == HolderId::Node(node))
             .map(|(id, _)| *id)
             .collect();
         for id in &ids {
@@ -977,12 +982,12 @@ impl GraphSource {
         let (authored, pos) = authored(node)?;
         let mut at = Vec::new();
         let canvas = NestedPath {
-            node: id,
+            root: id.into(),
             inputs: Vec::new(),
         };
-        let tree = nested_tree(stored_nested, id, &canvas, &mut at)?;
+        let tree = nested_tree(stored_nested, id.into(), &canvas, &mut at)?;
         let held_at: BTreeMap<NodeId, NestedAt> = (self.nested.iter())
-            .filter(|(_, at)| at.path.node == id)
+            .filter(|(_, at)| at.path.root == HolderId::Node(id))
             .map(|(nested, at)| (*nested, at.clone()))
             .collect();
         self.take_nested_index(id);

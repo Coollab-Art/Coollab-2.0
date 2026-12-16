@@ -6,8 +6,8 @@
 //! each command, and after what changes it off the history
 //! ([`Document::converge_owned_nodes_and_tables`]).
 
-use super::scene::GraphSource;
-use super::{Document, Edit, NodeId, StoredKind, input_id, output_id};
+use super::scene::{GraphSource, NestedAt};
+use super::{Document, Edit, HolderId, NodeId, StoredKind, input_id, output_id};
 use coollab_formats::UiNodeKind;
 use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
@@ -52,8 +52,8 @@ impl FunctionInput<'_> {
 }
 
 impl Document {
-    /// The placement nested in the input `input` of the UiNode or the placement `owner`.
-    pub fn owned_at(&self, owner: NodeId, input: &SlotId) -> Option<NodeId> {
+    /// The placement nested in the input `input` of `owner`.
+    pub fn owned_at(&self, owner: impl Into<HolderId>, input: &SlotId) -> Option<NodeId> {
         let nested = self.nested_in_inputs_of(owner)?.get(input)?;
         Some(NodeId::placing(nested.placement.id))
     }
@@ -144,17 +144,20 @@ impl Document {
         descendants
     }
 
-    /// The UiNode or the placement `node`, and the placements nested in it at any depth, as the
-    /// functions of their inputs: what removing it removes with it.
-    pub fn nested_in(&self, node: NodeId) -> BTreeSet<NodeId> {
-        let mut nested = BTreeSet::from([node]);
-        if let Some(source) = self.graph_source_of(node) {
-            nested.extend(source.nested_under(node));
-        }
-        if let Some(source) = self.switcher_source_of(node) {
-            nested.extend(source.nested_under(node));
-        }
-        nested
+    /// `holder`, and the placements nested in it at any depth, as the functions of their inputs:
+    /// what removing it removes with it.
+    pub fn nested_in(&self, holder: impl Into<HolderId>) -> BTreeSet<HolderId> {
+        let holder = holder.into();
+        let index = (self.scene_of(holder).and_then(|scene| self.scene(scene)))
+            .and_then(|scene| match (scene.graph_source(), scene.switcher_source()) {
+                (Some(graph), _) => Some(&graph.nested),
+                (None, Some(switcher)) => Some(&switcher.nested),
+                (None, None) => None,
+            });
+        let nested = (index.into_iter()).flat_map(|index| nested_under(index, holder));
+        std::iter::once(holder)
+            .chain(nested.map(HolderId::Node))
+            .collect()
     }
 
     /// The canvas UiNode the canvas shows `node` inside: the one holding it for a placement
@@ -162,8 +165,8 @@ impl Document {
     /// when none owns it, or its scene does (a renderer it places).
     pub fn outermost_owner(&self, node: NodeId) -> NodeId {
         let mut outermost = (self.graph_source_of(node))
-            .and_then(|source| source.nested_at(node))
-            .map_or(node, |at| at.path.node);
+            .and_then(|source| source.nested_at(node)?.path.root.node())
+            .unwrap_or(node);
         while let Some(owner) = (self.node(outermost))
             .and_then(|it| it.payload.node.owner())
             .and_then(ui_graph::Owner::node)
@@ -266,7 +269,7 @@ impl Document {
 
 /// What nests `nested` in the input `input` of `owner` - a UiNode, a Switcher's clip or layer, or
 /// a placement nested in turn: a scene the user picks there, or a default.
-pub fn nesting_edit(owner: NodeId, input: SlotId, nested: NestedToPlace) -> Edit {
+pub fn nesting_edit(owner: HolderId, input: SlotId, nested: NestedToPlace) -> Edit {
     Edit::AddOwned {
         id: NodeId::placing(nested.id),
         owner,
@@ -283,12 +286,12 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
     // One nested in another removed goes with it.
     let removed: BTreeSet<NodeId> = plan.removed.iter().copied().map(node_of).collect();
     let nested_in_removed = |node: NodeId| {
-        let mut holder = source.nested_at(node).map(|at| at.holder);
+        let mut holder = source.nested_at(node).and_then(|at| at.holder.node());
         while let Some(held_by) = holder {
             if removed.contains(&held_by) {
                 return true;
             }
-            holder = source.nested_at(held_by).map(|at| at.holder);
+            holder = source.nested_at(held_by).and_then(|at| at.holder.node());
         }
         false
     };
@@ -319,7 +322,7 @@ fn plan_edits(source: &GraphSource, scene: SceneId, plan: OwnedPlan) -> Result<V
         });
     }
     for (owner, input, nested) in plan.nested {
-        edits.push(nesting_edit(node_of(owner), input, nested));
+        edits.push(nesting_edit(node_of(owner).into(), input, nested));
     }
     for (node, slot, table) in plan.tables {
         let node = node_of(node);
@@ -353,21 +356,23 @@ impl GraphSource {
         }
     }
 
-    /// The placements nested, at any depth, in the UiNode or the placement `holder`.
-    pub(super) fn nested_under(&self, holder: NodeId) -> Vec<NodeId> {
-        (self.nested.keys().copied())
-            .filter(|nested| {
-                let mut held_by = self.nested_at(*nested).map(|at| at.holder);
-                while let Some(holding) = held_by {
-                    if holding == holder {
-                        return true;
-                    }
-                    held_by = self.nested_at(holding).map(|at| at.holder);
-                }
-                false
-            })
-            .collect()
-    }
+}
+
+/// The placements of `index` nested, at any depth, in `holder`.
+pub(super) fn nested_under(
+    index: &BTreeMap<NodeId, NestedAt>,
+    holder: HolderId,
+) -> impl Iterator<Item = NodeId> + '_ {
+    (index.keys().copied()).filter(move |nested| {
+        let mut held_by = index.get(nested).map(|at| at.holder);
+        while let Some(holding) = held_by {
+            if holding == holder {
+                return true;
+            }
+            held_by = (holding.node()).and_then(|holding| Some(index.get(&holding)?.holder));
+        }
+        false
+    })
 }
 
 /// What [`plan_owned_nodes`] reads of a graph: its canvas UiNodes and the placements nested in
@@ -401,7 +406,7 @@ impl<'a> PlanView<'a> {
                 id: Producer::Placement(id.of_its_placement()),
                 kind: UiNodeKind::Placement(placement.with_values(())),
                 owner: None,
-                nested_in: Some((source.producer_of(at.holder), at.input.clone())),
+                nested_in: Some((source.producer_of(at.holder.node()?), at.input.clone())),
                 enabled: true,
             })
         });

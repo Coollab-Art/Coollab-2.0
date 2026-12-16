@@ -10,7 +10,7 @@ use crate::command::commands::switcher::{
 };
 use crate::command::{Command, CommandCompletion};
 use crate::document::test_support::entry_id;
-use crate::document::{GridCell, NodeId, PlacementAt, SceneId, layer_node_id};
+use crate::document::{GridCell, HolderId, NodeId, PlacementAt, SceneId};
 use crate::test_harness::TestEditor;
 use coollab_formats::{
     GridColumnId, LayerId, SELECTION_INPUT, blend_input, selection_options, transition_input,
@@ -221,10 +221,10 @@ fn a_column_is_selected_through_the_layer_selection() {
         .columns
         .clone();
     let second = Value::Enum(EnumValue::from_option(&selection_options(&columns)[2]));
-    let node = layer_node_id(layer);
+    let node = HolderId::Layer(layer);
     editor
         .run_command(SetSlotValue {
-            node,
+            holder: node,
             slot: SlotId::new(SELECTION_INPUT).unwrap(),
             value: Some(second.clone()),
         })
@@ -298,11 +298,11 @@ fn removing_a_column_left_of_the_selected_one_keeps_the_selection_on_its_column(
         .columns
         .clone();
     let third = Value::Enum(EnumValue::from_option(&selection_options(&before)[3]));
-    let node = layer_node_id(layer);
+    let node = HolderId::Layer(layer);
     let slot = SlotId::new(SELECTION_INPUT).unwrap();
     editor
         .run_command(SetSlotValue {
-            node,
+            holder: node,
             slot: slot.clone(),
             value: Some(third),
         })

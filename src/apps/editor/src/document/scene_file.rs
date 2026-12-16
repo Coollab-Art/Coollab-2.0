@@ -6,7 +6,7 @@
 //! UiNode fresh ids, so the same ones can be added twice.
 
 use super::{
-    Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, PinAddress,
+    Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, HolderId, NodeId, Origin, PinAddress,
     PortableScene, QualityTrade, SceneId, StoredKind, input_id,
 };
 use crate::document::Owner;
@@ -168,12 +168,17 @@ impl PortableNodes {
             .collect();
         let with_nested: BTreeSet<NodeId> = (nodes.iter())
             .flat_map(|node| document.nested_in(*node))
+            .filter_map(HolderId::node)
             .collect();
         let mut nesting_wires = Vec::new();
         for &nested_id in &with_nested {
             let (Some(at), Some(placed)) =
                 (document.nested_at(nested_id), document.placement(nested_id))
             else {
+                continue;
+            };
+            // A graph's are nested in its UiNodes.
+            let Some(holder) = at.holder.node() else {
                 continue;
             };
             let Some(pos) = (document.node(document.outermost_owner(nested_id))).map(|it| it.pos)
@@ -193,14 +198,14 @@ impl PortableNodes {
                     enabled: true,
                     filter: ParticleFilter::default(),
                     owner: Some(Owner::Input {
-                        node: at.holder,
+                        node: holder,
                         input: at.input.clone(),
                     }),
                     values_set_by_owner: placement.values_set_by_owner.clone(),
                     quality: placement.quality,
                 });
                 let to = InPin {
-                    node: at.holder,
+                    node: holder,
                     input: input_id(at.input.as_str()),
                 };
                 let from = OutPin {
@@ -208,7 +213,7 @@ impl PortableNodes {
                     output: at.output,
                 };
                 // One alone, its holder left out, feeds no input of the others.
-                if with_nested.contains(&at.holder) {
+                if with_nested.contains(&holder) {
                     nesting_wires.push(PortableWire {
                         wire: Wire { from, to },
                         conversion: None,

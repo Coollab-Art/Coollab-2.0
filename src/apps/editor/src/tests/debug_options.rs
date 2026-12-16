@@ -62,7 +62,7 @@ fn the_value_changes_window_lists_a_value_set_on_an_input() {
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
     editor
         .run_command(graph::SetSlotValue {
-            node,
+            holder: node.into(),
             slot: SlotId::new("amount").unwrap(),
             value: Some(Value::Number(NumberValue(0.75))),
         })

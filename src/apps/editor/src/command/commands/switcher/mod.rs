@@ -1,6 +1,6 @@
 //! Editing a Switcher scene: filling its cells with clips, moving and removing them, its layers
 //! and its columns, and what its clips do while hidden. A layer's selection and transition
-//! duration are set as any value is (`graph.set_slot_value`, on the layer's id), its transition
+//! duration are set as any value is (`graph.set_slot_value`, on the layer), its transition
 //! and blend picked as a Blend node's are (`graph.pick_implementation`).
 
 pub(in crate::command) mod add_column;
@@ -30,7 +30,7 @@ pub use rename_layer::RenameLayer;
 pub use set_while_hidden::{SetWhileHidden, WhileHiddenOf};
 
 use crate::command::{Availability, CommandContext};
-use crate::document::{GridCell, NodeId, SceneId, SwitcherSource, layer_node_id};
+use crate::document::{GridCell, NodeId, SceneId, SwitcherSource};
 use coollab_formats::{GridColumnId, LayerId};
 use utils::{OptionExt, Result, user_error};
 
@@ -46,7 +46,7 @@ fn switcher_of_layer<'a>(
     ctx: &'a CommandContext,
     layer: LayerId,
 ) -> Result<(SceneId, &'a SwitcherSource)> {
-    let scene = (ctx.document.scene_of(layer_node_id(layer)))
+    let scene = (ctx.document.scene_of(layer))
         .with_context(|| format!("layer {layer} is no longer in the project"))?;
     Ok((scene, switcher(ctx, scene)?))
 }

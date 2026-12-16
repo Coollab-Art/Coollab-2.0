@@ -11,7 +11,7 @@ pub use undo::Undo;
 pub use undo_if_last::UndoIfLast;
 
 use crate::command::CommandContext;
-use crate::document::{Changes, SceneId};
+use crate::document::{Changes, HolderId, NodeId, SceneId};
 use egui_noodle::Selection;
 
 /// Shows the scene an undo or a redo edited and selects the UiNodes it edited
@@ -38,10 +38,25 @@ fn show_changes(ctx: &mut CommandContext, mut changes: Changes) {
         return;
     };
     ctx.node_graph.show_scene(scene);
-    if let Some(edited) = changes.edited.remove(&scene)
-        && !edited.is_empty()
-    {
-        ctx.node_graph
-            .set_selection(ctx.document, Selection::of_nodes(edited));
+    let Some(edited) = changes.edited.remove(&scene) else {
+        return;
+    };
+    // Of a Switcher, its clips and layers: what its grid selects.
+    let in_switcher = ctx.document.switcher(scene).is_some();
+    let nodes: Vec<NodeId> = (edited.iter().filter_map(|holder| holder.node()))
+        .filter(|node| !in_switcher || ctx.document.nested_at(*node).is_none())
+        .collect();
+    let layer = edited.iter().find_map(|holder| match holder {
+        HolderId::Layer(layer) => Some(*layer),
+        HolderId::Node(_) => None,
+    });
+    match layer {
+        // A layer edited alone: what the grid selects of it.
+        Some(layer) if nodes.is_empty() => ctx.node_graph.select_layer(layer),
+        _ if !nodes.is_empty() => {
+            ctx.node_graph
+                .set_selection(ctx.document, Selection::of_nodes(nodes));
+        }
+        _ => {}
     }
 }

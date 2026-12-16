@@ -56,7 +56,7 @@ fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
 fn set_number(editor: &mut TestEditor, node: NodeId, input: &str, number: f64) {
     editor
         .run_command(SetSlotValue {
-            node,
+            holder: node.into(),
             slot: SlotId::new(input).unwrap(),
             value: Some(Value::Number(NumberValue(number))),
         })

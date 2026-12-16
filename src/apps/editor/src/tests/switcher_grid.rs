@@ -8,7 +8,7 @@ use crate::command::commands::scene::{Add, NewScene};
 use crate::command::commands::switcher::FillCell;
 use crate::command::commands::{SceneToRun, controllers, virtual_controller};
 use crate::document::test_support::entry_id;
-use crate::document::{GridCell, NodeId, SceneId, ValueAddress, layer_node_id};
+use crate::document::{GridCell, HolderId, NodeId, SceneId, ValueAddress};
 use crate::node_graph::{cell_label, column_name, selection_value};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -21,11 +21,11 @@ use std::time::Duration;
 
 /// What the layer `layer` selects.
 fn selection_of(editor: &TestEditor, layer: LayerId) -> Value {
-    value_of(editor, layer_node_id(layer), SELECTION_INPUT)
+    value_of(editor, layer, SELECTION_INPUT)
 }
 
 /// The value the input `slot` of `id` takes while nothing is wired into it.
-fn value_of(editor: &TestEditor, id: NodeId, slot: &str) -> Value {
+fn value_of(editor: &TestEditor, id: impl Into<HolderId>, slot: &str) -> Value {
     let values = editor.document().input_values(id).unwrap();
     let path = SlotPath::of_slot(SlotId::new(slot).unwrap());
     let (value, _) = values.unwired_value(&path).unwrap();
@@ -37,7 +37,7 @@ fn select(editor: &mut TestEditor, scene: SceneId, layer: LayerId, column: GridC
     let value = selection_value(&settings_columns(editor, scene), Some(column));
     editor
         .run_command(SetSlotValue {
-            node: layer_node_id(layer),
+            holder: layer.into(),
             slot: SlotId::new(SELECTION_INPUT).unwrap(),
             value,
         })
@@ -54,7 +54,7 @@ fn settings_columns(editor: &TestEditor, scene: SceneId) -> Vec<coollab_formats:
 fn label_of(editor: &TestEditor, scene: SceneId, cell: GridCell) -> String {
     let layer = editor
         .document()
-        .name_of(layer_node_id(cell.layer))
+        .name_of(cell.layer)
         .unwrap();
     cell_label(
         &layer,
@@ -122,8 +122,8 @@ fn a_pad_selects_a_cell() {
     let value = selection_value(&settings_columns(&editor, scene), Some(columns[2])).unwrap();
     editor
         .run_command(controllers::Map {
-            target: ValueAddress::NodeInput {
-                node: layer_node_id(layer),
+            target: ValueAddress::Input {
+                holder: layer.into(),
                 slot: SlotId::new(SELECTION_INPUT).unwrap(),
             },
             control: VirtualController::control(ControlKind::Button(0)),
@@ -147,8 +147,8 @@ fn a_mapping_onto_a_hidden_clip_drives_it_once_shown() {
     select(&mut editor, scene, layer, columns[0]);
     editor
         .run_command(controllers::Map {
-            target: ValueAddress::NodeInput {
-                node: hidden,
+            target: ValueAddress::Input {
+                holder: hidden.into(),
                 slot: SlotId::new("mode").unwrap(),
             },
             control: VirtualController::control(ControlKind::Button(0)),

@@ -52,7 +52,7 @@ pub(super) use controller_mappings::{
     set_controller_mapping,
 };
 pub(super) use nodes::{
-    StoredNode, StoredOwned, fed_owner, insert_node, insert_owned, kind_with_field, node_read,
+    HolderKind, StoredAt, StoredNode, StoredOwned, fed_owner, insert_node, insert_owned, kind_with_field, node_read,
     parse_node, remove_node, set_bake, set_enabled, set_filter, set_kind, set_owner, set_pos,
     set_resolution_scale, set_slot_value, set_split,
 };
@@ -73,7 +73,8 @@ pub(super) use wires::{
 };
 
 use super::{
-    AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, NodeId, Origin,
+    AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, HolderId, NodeId,
+    Origin,
     Person, PinAddress, PortableScene, SceneId,
 };
 use compiler::particles::Dimension;
@@ -480,10 +481,10 @@ pub(super) fn sessions(doc: &LoroDoc) -> Result<BTreeMap<String, Person>> {
     from_loro(doc.get_map(SESSIONS).get_deep_value())
 }
 
-/// What the field at `path` of `doc`, from its root, is - as far as the
-/// merge review tells fields apart.
-pub(super) fn field_at(doc: &LoroDoc, path: &[Index]) -> Field {
-    let mut keys: Vec<String> = path
+/// What the field at `path` of `doc`, from its root, is - as far as the merge review tells fields
+/// apart. An internal error for a path naming what holds inputs by a malformed key.
+pub(super) fn field_at(doc: &LoroDoc, path: &[Index]) -> Result<Field> {
+    let keys: Vec<String> = path
         .iter()
         .map(|index| match index {
             Index::Key(key) => key.to_string(),
@@ -491,55 +492,47 @@ pub(super) fn field_at(doc: &LoroDoc, path: &[Index]) -> Field {
             Index::Node(node) => format!("{node:?}"),
         })
         .collect();
-    // A UiNode nested in its owner ([`OWNED`]) is named by the id its map holds, not by its path.
-    // A Switcher's clips and layers hold a UiNode's fields too.
-    if keys.len() > 3 && keys[0] == SCENES && [NODES, CLIPS, LAYERS].contains(&keys[2].as_str()) {
-        // `path[..end]` is the map of the UiNode `node`.
-        let (mut end, mut node) = (4, keys[3].clone());
-        while keys.get(end).map(String::as_str) == Some(OWNED) && end + 1 < keys.len() {
-            let id_path = [&path[..end + 2], &[Index::Key(OWNED_ID.into())]].concat();
-            let Some(ValueOrContainer::Value(LoroValue::String(id))) = doc.get_by_path(&id_path)
-            else {
-                break;
-            };
-            (end, node) = (end + 2, id.to_string());
-        }
-        keys.splice(3..end, [node]);
-    }
-    let mut keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
     let path_text = keys.join("/");
-    let clip_cell = keys.len() == 5 && keys[2] == CLIPS && keys[4] == switcher::CELL;
-    if keys.len() > 3 && (keys[2] == CLIPS || keys[2] == LAYERS) {
-        keys[2] = NODES;
-    }
-    let parsed = match keys.as_slice() {
-        [SCENES, _, NODES, clip, _] if clip_cell => clip.parse().ok().map(Field::ClipCell),
-        [SCENES, scene, NAME] => scene.parse().ok().map(Field::SceneName),
-        [SCENES, scene, RESOLUTION_SCALE] => scene.parse().ok().map(Field::SceneResolutionScale),
-        [SCENES, _, NODES, node, POS] => node.parse().ok().map(Field::NodePosition),
-        [SCENES, _, NODES, node, ENABLED] => node.parse().ok().map(Field::NodeEnabled),
-        [SCENES, _, NODES, node, FILTER] => node.parse().ok().map(Field::NodeFilter),
-        [SCENES, _, NODES, node, RESOLUTION_SCALE] => {
-            node.parse().ok().map(Field::NodeResolutionScale)
+    match keys.as_slice() {
+        [SCENES, scene, NAME] => return Ok(Field::SceneName(scene.parse()?)),
+        [SCENES, scene, RESOLUTION_SCALE] => {
+            return Ok(Field::SceneResolutionScale(scene.parse()?));
         }
-        [SCENES, _, NODES, node, BAKE_SETTING] => node.parse().ok().map(Field::NodeBake),
-        [SCENES, _, NODES, node, NODE_KIND, key] => node
-            .parse()
-            .ok()
-            .map(|node| Field::NodeKind(node, (*key).to_owned())),
-        [SCENES, _, NODES, node, SLOT_VALUES, input] => node
-            .parse()
-            .ok()
-            .zip(input.parse().ok())
-            .map(|(node, input)| Field::SlotValue(node, InputId(input))),
-        [SCENES, _, NODES, node, SPLIT_PINS, key] => node
-            .parse()
-            .ok()
-            .zip(PinAddress::from_key(key).ok())
-            .map(|(node, pin)| Field::SplitPin(node, pin)),
-        _ => None,
+        _ => {}
+    }
+    let [SCENES, _, map, root, ..] = keys.as_slice() else {
+        return Ok(Field::Other(path_text));
     };
-    parsed.unwrap_or(Field::Other(path_text))
+    let Some(kind) = HolderKind::of_key(map) else {
+        return Ok(Field::Other(path_text));
+    };
+    // One nested in its holder ([`OWNED`]) is named by the id its map holds, not by its path:
+    // `path[..end]` is the map of `holder`.
+    let (mut end, mut holder) = (4, kind.holder(root)?);
+    while keys.get(end) == Some(&OWNED) && end + 1 < keys.len() {
+        let id_path = [&path[..end + 2], &[Index::Key(OWNED_ID.into())]].concat();
+        let Some(ValueOrContainer::Value(LoroValue::String(id))) = doc.get_by_path(&id_path) else {
+            return Ok(Field::OfGone(path_text));
+        };
+        (end, holder) = (end + 2, HolderId::Node(id.parse()?));
+    }
+    let node = holder.node();
+    let field = match (keys.get(end..).unwrap_or_default(), node) {
+        ([SLOT_VALUES, input], _) => Field::SlotValue(holder, InputId(input.parse()?)),
+        ([switcher::CELL], Some(clip)) if kind == HolderKind::Clip && end == 4 => {
+            Field::ClipCell(clip)
+        }
+        ([POS], Some(node)) => Field::NodePosition(node),
+        ([ENABLED], Some(node)) => Field::NodeEnabled(node),
+        ([FILTER], Some(node)) => Field::NodeFilter(node),
+        ([RESOLUTION_SCALE], Some(node)) => Field::NodeResolutionScale(node),
+        ([BAKE_SETTING], Some(node)) => Field::NodeBake(node),
+        ([NODE_KIND, key], Some(node)) => Field::NodeKind(node, (*key).to_owned()),
+        ([SPLIT_PINS, key], Some(node)) => Field::SplitPin(node, PinAddress::from_key(key)?),
+        _ => Field::Other(path_text),
+    };
+    Ok(field)
 }
 
 pub(super) fn remove_scene(doc: &LoroDoc, id: SceneId) -> Result<()> {
@@ -768,7 +761,7 @@ mod tests {
         let kind = StoredKind::placing_scene(SceneId::from_raw(2));
         insert_node(&doc, id, node_id, &kind, Pos2::ZERO).unwrap();
         scene(&doc, id).unwrap().delete(RESOLUTION_SCALE).unwrap();
-        let stored_node = node(&doc, id, node_id).unwrap();
+        let stored_node = node(&doc, id, &StoredAt::root(HolderKind::Node, node_id.into())).unwrap();
         stored_node.delete(RESOLUTION_SCALE).unwrap();
         stored_node.delete(BAKE_SETTING).unwrap();
 

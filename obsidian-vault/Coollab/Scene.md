@@ -139,7 +139,6 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## Design friction, from step 6b of the slots plan (the Switcher scene)
 
-- The document store finds what holds a placement by searching the canvas UiNodes, then the Switcher's clips, then its layers (`node()`, `remove_node()`): a placement's id does not say which holder it lives in.
 - Every Switcher edit re-projects the whole Switcher (`TODO(Switcher)` in `events.rs`), and the defaults and tables of its placements do not converge across sessions the way a graph's do.
 - A clip or a layer is selected through the canvas's `Selection<NodeId>`, though a Switcher has no canvas: the selection belongs to the shown scene. Canvas-wide shortcuts (Delete, paste, nudge) are not guarded while a Switcher is shown.
 - `PreviewSource` grows one method per piece of preview state the commands read (`switchers_shown` the latest).

@@ -238,14 +238,14 @@ fn value_edits(
         }
         // Gone from its input: moved, or the picked scene has no input of its type to take it.
         cleared.push(Edit::SetSlotValue {
-            id,
+            id: id.into(),
             input: source,
             value: None,
         });
         // Moved onto the pin playing its main pin's part.
         if fits {
             set.push(Edit::SetSlotValue {
-                id,
+                id: id.into(),
                 input: target,
                 value: Some(value.clone()),
             });

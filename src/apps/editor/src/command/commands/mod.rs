@@ -44,7 +44,7 @@ pub mod window;
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::Owner;
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, AuthoredIdMinter, Document, Edit, NewVersion, NodeId,
+    AssetFile, AssetId, AssetPlan, AuthoredIdMinter, Document, Edit, HolderId, NewVersion, NodeId,
     PortableAsset, PortableNode, PortableNodes, PortableScene, PortableWire, QualityTrade, SceneId,
     StoredKind, ValueAddress, input_id, new_scene_id,
 };
@@ -605,7 +605,7 @@ fn add_portable_nodes(
                 let output = wires.remove(nesting).wire.from.output;
                 ctx.apply(Edit::AddOwned {
                     id,
-                    owner,
+                    owner: owner.into(),
                     input,
                     output,
                     kind,
@@ -630,7 +630,7 @@ fn add_portable_nodes(
         }
         for (input, value) in node.slot_values {
             ctx.apply(Edit::SetSlotValue {
-                id,
+                id: id.into(),
                 input,
                 value: Some(value),
             })?;
@@ -802,14 +802,16 @@ fn add_again_under_id(
         .filter(|wire| !moved.contains(&wire.from.node) || !moved.contains(&wire.to.node))
         .collect();
     // Nested in an input, it feeds it as a wire would: wired into it once on the canvas.
-    if let Some(at) = ctx.document.nested_at(id) {
+    if let Some(at) = ctx.document.nested_at(id)
+        && let Some(holder) = at.holder.node()
+    {
         outside.insert(Wire {
             from: OutPin {
                 node: id,
                 output: at.output,
             },
             to: InPin {
-                node: at.holder,
+                node: holder,
                 input: input_id(at.input.as_str()),
             },
         });
@@ -874,7 +876,11 @@ fn add_again_under_id(
         ctx.apply(Edit::SetFilter { id: node, filter })?;
     }
     for (id, mut mapping) in mappings {
-        if let ValueAddress::NodeInput { node, .. } = &mut mapping.target {
+        if let ValueAddress::Input {
+            holder: HolderId::Node(node),
+            ..
+        } = &mut mapping.target
+        {
             *node = renamed(*node);
         }
         ctx.apply(Edit::AddControllerMapping { id, mapping })?;

@@ -1,9 +1,9 @@
 use super::{
     ALPHA, COLUMN_ORDER, COLUMNS, KIND, NAME, ORIGIN, ROLE, ROW_ORDER, ROWS, SCENES, SOURCE,
     SceneFields, SourceFields, TABLE_SCENE, TABLES, VALUE_TYPE, child_list, child_map, from_loro,
-    new_scene, nodes, scene, to_loro, write_fields,
+    StoredAt, new_scene, nodes, scene, to_loro, write_fields,
 };
-use crate::document::{NodeId, Origin, SceneId, TableAt};
+use crate::document::{Origin, SceneId, TableAt};
 use loro::{LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
 use runtime::ColumnId;
 use scene_format::EntryMetadata;
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use slots::{Role, SlotPath, ValueType};
 use std::collections::BTreeMap;
 use table::{AuthoredTable, Column, ColumnAlpha, Row, RowId};
-use utils::{OptionExt, Result, ResultExt};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// The fields of a column [`set_column`] writes, each on its own, which an
 /// undo keeps a teammate's change to.
@@ -133,25 +133,25 @@ fn write_table(scene: &LoroMap, table: &AuthoredTable) -> Result<()> {
     write_table_parts(scene, table)
 }
 
-/// The table the UiNode `node` of the scene `scene` holds for its input `slot` while nothing is
+/// The table what is stored `at` in the scene `scene` holds for its input `slot` while nothing is
 /// wired into it, holding `table` from now on.
 pub(in crate::document) fn insert_node_table(
     doc: &LoroDoc,
     scene: SceneId,
-    node: NodeId,
+    at: &StoredAt,
     slot: &SlotPath,
     table: &AuthoredTable,
 ) -> Result<()> {
-    let map = node_tables(doc, scene, node)?
+    let map = node_tables(doc, scene, at)?
         .insert_container(&slot.to_string(), LoroMap::new())
         .internal_context("could not write a node's table")?;
     write_table_parts(&map, table)
 }
 
-/// The map of the tables the UiNode `node` of the scene `scene` holds, by input.
-fn node_tables(doc: &LoroDoc, scene: SceneId, node: NodeId) -> Result<LoroMap> {
-    child_map(&nodes::node(doc, scene, node)?, TABLES)
-        .with_internal_context(|| format!("node {node} in the document holds no tables"))
+/// The map of the tables what is stored `at` in the scene `scene` holds, by input.
+fn node_tables(doc: &LoroDoc, scene: SceneId, at: &StoredAt) -> Result<LoroMap> {
+    child_map(&nodes::node(doc, scene, at)?, TABLES)
+        .with_internal_context(|| format!("{} in the document holds no tables", at.root))
 }
 
 /// Its columns and rows, each in its order, into `map`.
@@ -219,7 +219,7 @@ pub(in crate::document) fn add_column(
     at: usize,
 ) -> Result<()> {
     let (columns, order) =
-        table_map(doc, scene, &TableAt::Scene(scene))?.part(COLUMNS, COLUMN_ORDER)?;
+        table_map(doc, scene, &TableAt::Scene(scene), None)?.part(COLUMNS, COLUMN_ORDER)?;
     insert_column(&columns, &order, column, at)
 }
 
@@ -231,7 +231,7 @@ pub(in crate::document) fn set_column(
     column: &Column,
 ) -> Result<()> {
     let (columns, _) =
-        table_map(doc, scene, &TableAt::Scene(scene))?.part(COLUMNS, COLUMN_ORDER)?;
+        table_map(doc, scene, &TableAt::Scene(scene), None)?.part(COLUMNS, COLUMN_ORDER)?;
     let map = child_map(&columns, &column.id.to_string())
         .with_internal_context(|| format!("column {} is not in table {scene}", column.id))?;
     let values: [LoroValue; 4] = [
@@ -255,7 +255,7 @@ pub(in crate::document) fn remove_column(
     column: ColumnId,
 ) -> Result<()> {
     let (columns, order) =
-        table_map(doc, scene, &TableAt::Scene(scene))?.part(COLUMNS, COLUMN_ORDER)?;
+        table_map(doc, scene, &TableAt::Scene(scene), None)?.part(COLUMNS, COLUMN_ORDER)?;
     let key = column.to_string();
     columns
         .delete(&key)
@@ -301,17 +301,21 @@ pub(in crate::document) struct TableMap<'a> {
     at: &'a TableAt,
 }
 
-/// The map of the table `at`, in the scene `scene`.
+/// The map of the table `at`, in the scene `scene`: one a UiNode holds, stored at `holder`.
 pub(in crate::document) fn table_map<'a>(
     doc: &LoroDoc,
     scene: SceneId,
     at: &'a TableAt,
+    holder: Option<&StoredAt>,
 ) -> Result<TableMap<'a>> {
-    let map = match at {
-        TableAt::Scene(_) => self::scene(doc, scene)?,
-        TableAt::NodeInput { node, slot } => {
-            child_map(&node_tables(doc, scene, *node)?, &slot.to_string())
+    let map = match (at, holder) {
+        (TableAt::Scene(_), _) => self::scene(doc, scene)?,
+        (TableAt::NodeInput { node, slot }, Some(holder)) => {
+            child_map(&node_tables(doc, scene, holder)?, &slot.to_string())
                 .with_internal_context(|| format!("node {node} holds no table for '{slot}'"))?
+        }
+        (TableAt::NodeInput { .. }, None) => {
+            return Err(internal_error!("writing to {at}, not knowing where its node is"));
         }
     };
     Ok(TableMap { map, at })

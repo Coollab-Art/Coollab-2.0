@@ -132,7 +132,7 @@ fn set_slot_value_until_shown(sampler: &Sampler) -> Result<ScenarioMeasurements>
         sample += 1;
         editor
             .run_command(SetSlotValue {
-                node,
+                holder: node.into(),
                 slot: amount.clone(),
                 value: Some(Value::Number(NumberValue(f64::from(sample % 100) / 100.0))),
             })

@@ -4,7 +4,7 @@
 
 use crate::command::{CommandQueue, commands};
 use crate::document::{
-    CellConflict, CellSettlement, Conflict, Document, Field, FieldConflict, NodeId,
+    CellConflict, CellSettlement, Conflict, Document, Field, FieldConflict, HolderId, NodeId,
 };
 use crate::project::Session;
 use crate::widgets::{Enabled, add_enabled};
@@ -12,21 +12,28 @@ use crate::widgets::{Enabled, add_enabled};
 /// What the conflicting field is, as the user knows it: "the position of
 /// node blur.fs".
 pub fn describe(document: &Document, field: &Field) -> String {
-    let node_name = |node| {
-        document.name_of(node).map_or_else(
-            || "a deleted node".to_owned(),
-            |name| format!("node {name}"),
-        )
+    let node_name = |holder: HolderId| {
+        let name = document.name_of(holder);
+        match holder {
+            HolderId::Node(_) => name.map_or_else(
+                || "a deleted node".to_owned(),
+                |name| format!("node {name}"),
+            ),
+            HolderId::Layer(_) => name.map_or_else(
+                || "a deleted layer".to_owned(),
+                |name| format!("layer {name}"),
+            ),
+        }
     };
     match field {
-        Field::NodePosition(node) => format!("the position of {}", node_name(*node)),
-        Field::NodeEnabled(node) => format!("whether {} is enabled", node_name(*node)),
-        Field::NodeFilter(node) => format!("the filter of {}", node_name(*node)),
+        Field::NodePosition(node) => format!("the position of {}", node_name((*node).into())),
+        Field::NodeEnabled(node) => format!("whether {} is enabled", node_name((*node).into())),
+        Field::NodeFilter(node) => format!("the filter of {}", node_name((*node).into())),
         Field::NodeResolutionScale(node) => {
-            format!("the resolution scale of {}", node_name(*node))
+            format!("the resolution scale of {}", node_name((*node).into()))
         }
-        Field::NodeBake(node) => format!("the bake switch of {}", node_name(*node)),
-        Field::NodeKind(node, key) => format!("the {key} of {}", node_name(*node)),
+        Field::NodeBake(node) => format!("the bake switch of {}", node_name((*node).into())),
+        Field::NodeKind(node, key) => format!("the {key} of {}", node_name((*node).into())),
         Field::SlotValue(node, input) => {
             let slot = document
                 .derived(*node)
@@ -38,7 +45,7 @@ pub fn describe(document: &Document, field: &Field) -> String {
             format!("{slot} on {}", node_name(*node))
         }
         Field::SplitPin(node, pin) => {
-            format!("whether {} on {} is split", pin.path, node_name(*node))
+            format!("whether {} on {} is split", pin.path, node_name((*node).into()))
         }
         Field::SceneName(scene) => format!(
             "the name of scene {}",
@@ -52,7 +59,8 @@ pub fn describe(document: &Document, field: &Field) -> String {
                 .scene(*scene)
                 .map_or("(deleted)", |scene| scene.name())
         ),
-        Field::ClipCell(clip) => format!("the cell of {}", node_name(*clip)),
+        Field::ClipCell(clip) => format!("the cell of {}", node_name((*clip).into())),
+        Field::OfGone(path) => format!("a change to something deleted since ({path})"),
         Field::Other(path) => format!("another change ({path})"),
     }
 }

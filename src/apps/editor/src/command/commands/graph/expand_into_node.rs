@@ -30,7 +30,7 @@ impl Command for ExpandIntoNode {
         let at = (ctx.document.nested_at(self.node)).with_internal_context(|| {
             format!("expanding node {}, which is nested in no input", self.node)
         })?;
-        let owner_pos = (ctx.document.node(at.holder))
+        let owner_pos = (at.holder.node().and_then(|holder| ctx.document.node(holder)))
             .with_internal_context(|| format!("node {} is nested in a node gone", self.node))?
             .pos;
         let interface = ctx.document.entry_interface(self.node).cloned();
@@ -63,7 +63,7 @@ impl Command for ExpandIntoNode {
         let Some(at) = ctx.document.nested_at(self.node) else {
             return require_nodes(ctx, [&self.node]);
         };
-        let shown_inside_another = (ctx.document.node(at.holder))
+        let shown_inside_another = (at.holder.node().and_then(|holder| ctx.document.node(holder)))
             .is_none_or(|holder| holder.payload.node.owner().is_some());
         if shown_inside_another {
             return Availability::unavailable(

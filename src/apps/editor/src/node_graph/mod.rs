@@ -21,8 +21,9 @@ pub(crate) use switcher_grid::{cell_label, column_name, selection_value};
 use crate::command::commands::Placing;
 use crate::command::keymap::Chord;
 use crate::command::{CoalesceKey, CommandQueue, commands};
+use coollab_formats::LayerId;
 use crate::document::{
-    Document, GridCell, NodeId, OutputUiNode, Pin, PinKind, ProjectedNode, SceneId, UiNodeKind,
+    Document, GridCell, HolderId, NodeId, OutputUiNode, Pin, PinKind, ProjectedNode, SceneId, UiNodeKind,
     WirePlug, output_ui_nodes,
 };
 use crate::editor_state::Thumbnails;
@@ -47,6 +48,11 @@ use switcher_grid::{GridContext, GridView};
 pub struct NodeGraphState {
     /// The shown scene's: its pan, zoom and selection.
     pub canvas: Canvas<NodeId>,
+    /// The layer of the shown Switcher its grid selects, in place of what `canvas` selects: its
+    /// clips, keyed as UiNodes, ride the canvas's selection.
+    // TODO(Switcher) the grid's selection of its own, a clip's or a layer's, in place of this and
+    // of its clips riding the canvas's.
+    selected_layer: Option<LayerId>,
     pub style: CanvasStyle,
     /// What `style` and the type colours are for.
     pub theme: Theme,
@@ -89,6 +95,7 @@ pub struct NodeGraphState {
 #[derive(Default)]
 struct SceneView {
     canvas: Canvas<NodeId>,
+    selected_layer: Option<LayerId>,
     last_single_selection: Option<NodeId>,
     picked_output: Option<SlotId>,
 }
@@ -151,6 +158,7 @@ impl NodeGraphState {
     pub fn new() -> Self {
         Self {
             canvas: Canvas::new(),
+            selected_layer: None,
             style: canvas_style(Theme::default()),
             theme: Theme::default(),
             last_single_selection: None,
@@ -200,6 +208,7 @@ impl NodeGraphState {
         let view = self.stashed.remove(&scene).unwrap_or_default();
         let previous = SceneView {
             canvas: std::mem::replace(&mut self.canvas, view.canvas),
+            selected_layer: std::mem::replace(&mut self.selected_layer, view.selected_layer),
             last_single_selection: std::mem::replace(
                 &mut self.last_single_selection,
                 view.last_single_selection,
@@ -285,7 +294,25 @@ impl NodeGraphState {
         if let Some(&only) = single(&selection.nodes) {
             self.last_single_selection = Some(only);
         }
+        self.selected_layer = None;
         self.canvas.set_selection(selection);
+    }
+
+    /// Selects the layer `layer` of the Switcher shown, alone.
+    pub fn select_layer(&mut self, layer: LayerId) {
+        self.canvas.set_selection(Selection::default());
+        self.selected_layer = Some(layer);
+    }
+
+    /// What the Inspector shows, when it shows one thing that holds inputs: the layer of the
+    /// Switcher shown its grid selects, or the one UiNode or clip the canvas selects.
+    pub fn selected_holder(&self) -> Option<HolderId> {
+        let selection = self.canvas.selection();
+        match self.selected_layer {
+            Some(layer) => Some(layer.into()),
+            None if selection.wires.is_empty() => single(&selection.nodes).map(|node| (*node).into()),
+            None => None,
+        }
     }
 
     /// Draws the canvas, or the grid of a Switcher scene, and turns what the user did into
@@ -324,11 +351,13 @@ impl NodeGraphState {
                 switcher,
                 switchers_shown,
                 thumbnails,
-                selected: single(&self.canvas.selection().nodes).copied(),
+                selected: self.selected_holder(),
                 commands,
             };
-            if let Some(clicked) = switcher_grid::show(ui, &mut self.grid, context) {
-                self.set_selection(document, Selection::of_nodes([clicked]));
+            match switcher_grid::show(ui, &mut self.grid, context) {
+                Some(HolderId::Node(clip)) => self.select_only(document, clip),
+                Some(HolderId::Layer(layer)) => self.select_layer(layer),
+                None => {}
             }
             return;
         }

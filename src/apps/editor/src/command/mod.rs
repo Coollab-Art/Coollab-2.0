@@ -30,7 +30,7 @@ pub use palette::{Palette, PaletteRow};
 use crate::command::commands::table::RowAt;
 use crate::controllers::Controllers;
 use crate::document::{
-    AuthoredIdMinter, Changes, Document, Edit, MappingId, NodeId, ParticleChanges, SceneId, TableAt,
+    AuthoredIdMinter, Changes, Document, Edit, HolderId, MappingId, NodeId, ParticleChanges, SceneId, TableAt,
 };
 use crate::errors::Errors;
 use crate::feedback::Feedback;
@@ -452,9 +452,9 @@ pub struct Coalesce {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 pub enum CoalesceKey {
     NodePositions(BTreeSet<NodeId>),
-    /// The value set on an input of a UiNode, by its slot.
+    /// The value set on an input, by its slot.
     SlotValue {
-        node: NodeId,
+        holder: HolderId,
         slot: SlotId,
     },
     /// The conversion of the wire into this input.
@@ -484,11 +484,11 @@ pub enum CoalesceKey {
 }
 
 impl CoalesceKey {
-    /// The key of the value of the input `slot` of `node`, whatever sets it: its widget or a
+    /// The key of the value of the input `slot` of `holder`, whatever sets it: its widget or a
     /// controller.
-    pub fn slot_value(node: NodeId, slot: &SlotId) -> Self {
+    pub fn slot_value(holder: HolderId, slot: &SlotId) -> Self {
         CoalesceKey::SlotValue {
-            node,
+            holder,
             slot: slot.clone(),
         }
     }

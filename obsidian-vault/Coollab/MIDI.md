@@ -8,7 +8,7 @@ Expose all MIDI info (velocity, etc.)
 - **Per-device filtering**: Currently two identical controllers share mappings; add disambiguation if needed.
 - **Button value picker UI**: A button learned onto a number sets the value it had when learned (`ButtonAction::Set`); the Controllers window edits a Bool's toggle or hold, but not the value a button sets, which only `controllers.set_action` changes.
 - **Components of vectors and colours**: no single control drives them yet (`TODO(MIDI)` in `control::MappableKind::of`).
-- **A split Bundle's member is not mappable**: a mapping's `ValueAddress::NodeInput` names a slot, not a `SlotPath`, though a Number member is a whole value. Add a `SlotPath` there with the first request.
+- **A split Bundle's member is not mappable**: a mapping's `ValueAddress::Input` names a slot, not a `SlotPath`, though a Number member is a whole value. Add a `SlotPath` there with the first request.
 - **One speed per project, not per scene**: the preview plays one scene at a time. The Switcher gives each clip its own clock but no speed of its own (`371-Switcher Scene.md`): a per-clip speed would be a Retime, from the Time plan.
 - **The preview's time is not mappable** (scrubbing with a fader): a TimePoint has no range for a fader's travel to span. A `PreviewValue::Time` with a range chosen at learn, once someone asks.
 - **No encoders on the virtual controller**: it only sends positions and presses, so no editor test learns an encoder through the router (the `control` tests cover that path).

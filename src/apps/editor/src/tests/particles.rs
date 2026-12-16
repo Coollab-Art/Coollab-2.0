@@ -891,7 +891,7 @@ fn place_particles_previewed(
 fn set_min_rate(editor: &mut TestEditor, placed: NodeId, rate_in_hertz: f64) {
     editor
         .run_command(graph::SetSlotValue {
-            node: placed,
+            holder: placed.into(),
             slot: SlotId::new(MIN_RATE_INPUT).unwrap(),
             value: Some(Value::Frequency(FrequencyValue(rate_in_hertz))),
         })
@@ -1414,7 +1414,7 @@ fn a_rule_s_value_set_in_2d_keeps_its_z_in_3d() {
     let shown = serde_json::from_str::<Value>(r#"{"Displacement2D": [1, 2]}"#).unwrap();
     editor
         .run_command(graph::SetSlotValue {
-            node: push,
+            holder: push.into(),
             slot: SlotId::new("offset").unwrap(),
             value: Some(shown),
         })

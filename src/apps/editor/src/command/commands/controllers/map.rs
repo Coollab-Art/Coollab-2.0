@@ -21,7 +21,7 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Map {
-    /// `{"NodeInput": {"node": "1:2", "slot": "radius"}}` for an input of a UiNode (`own_value`
+    /// `{"Input": {"holder": "1:2", "slot": "radius"}}` (a layer's holder `{"layer": "1:2"}`) for an input of a UiNode (`own_value`
     /// for a Value UiNode's value or an Input UiNode's default), or
     /// `{"Preview": "Speed" | "Playing"}`, `{"PreviewEvent": "ResetTime"}`.
     pub target: ValueAddress,
