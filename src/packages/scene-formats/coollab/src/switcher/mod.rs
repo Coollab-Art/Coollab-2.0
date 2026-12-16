@@ -17,14 +17,14 @@ use crate::ui_node_kind::value_encoding;
 use crate::{AuthoredSceneKind, NestedUiPlacement, Placement};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirSwitcher, baked_as_image_data};
+use compiler::ir::{DEFAULT_TRANSITION_DURATION_IN_SECONDS, HirSwitcher, baked_as_image_data};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyEnum, DtyNumber, WhileHidden};
 use runtime::{EntryDeclaration, Key, UiNodePath, ValueKey};
 use scene_format::{
     InterfaceState, SceneFormat, SceneId, ScenePlacementId, Scenes, Wire, unwired_image_data,
 };
-use slots::prelude::{EnumOption, EnumValue, NumberValue, Value};
+use slots::prelude::{DurationValue, EnumOption, EnumValue, Value};
 use slots::{
     AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, InputSlot,
     InputSlotContract, Interface, LeafType, ProducedEncoding, ResolutionScale, SlotId, SlotPath,
@@ -163,7 +163,7 @@ pub const TRANSITION_INPUT: &str = "transition";
 pub const BLEND_INPUT: &str = "blend";
 /// The id of a layer's value naming the column it shows.
 pub const SELECTION_INPUT: &str = "selection";
-/// The id of a layer's value saying how long a transition lasts, in seconds.
+/// The id of a layer's value saying how long a transition lasts.
 pub const TRANSITION_DURATION_INPUT: &str = "transition_duration";
 
 #[expect(clippy::unwrap_used, reason = "a constant following the id convention")]
@@ -186,21 +186,20 @@ pub fn selection_input_id() -> SlotId {
 /// transition lasts.
 pub fn layer_inputs(columns: &[GridColumn]) -> Result<Vec<InputSlot>> {
     let selection = selection_slot(columns);
-    let duration_type = LeafType::single(ValueType::Number);
+    let duration_type = LeafType::single(ValueType::Duration);
     let duration = InputSlot::new(InputSlotContract::new(
         SlotId::new(TRANSITION_DURATION_INPUT)?,
         duration_type.clone(),
         AcceptedEncodings::only(value_encoding(&duration_type)?),
     ))
-    // Its own default rather than a number's, whose zero would make every switch a cut.
+    // Its own default rather than a duration's, whose zero would make every switch a cut.
     .with_default(
-        Value::Number(NumberValue(0.5)),
+        Value::Duration(DurationValue::from_seconds_f64(
+            DEFAULT_TRANSITION_DURATION_IN_SECONDS,
+        )),
         EditingSpec::of_soft_range(0.0, 10.0),
     )
-    .with_label(
-        Some("Transition duration".to_owned()),
-        Some("In seconds".to_owned()),
-    );
+    .with_label(Some("Transition duration".to_owned()), None);
     Ok(vec![selection, duration])
 }
 

@@ -251,7 +251,10 @@ fn crossfading_clips(arrange: impl FnOnce(&mut OpSwitcher)) -> Arc<Executable> {
             };
             switcher.transition = Some(crate::operations::Transition {
                 function: functions.add(transition).unwrap(),
-                duration: InputPin::new(constant(pool, Value::Number(NumberValue(1.0)))),
+                duration: InputPin::new(constant(
+                    pool,
+                    Value::Duration(DurationValue::from_seconds_f64(1.0)),
+                )),
             });
             // The transition's body sits after the clips'.
             switcher.roles.per_body.insert(2, Vec::new());

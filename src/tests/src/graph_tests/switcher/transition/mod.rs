@@ -57,7 +57,7 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     switcher.set_transition(Some(Box::new(crossfade()?)));
     switcher
         .input_pin("transition_duration")?
-        .connect(graph.add_node(HirConstant::new(NumberValue(0.25))))?;
+        .connect(graph.add_node(HirConstant::new(DurationValue::from_seconds_f64(0.25))))?;
 
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);

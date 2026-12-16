@@ -8,6 +8,7 @@ use runtime::operations::prelude::{OpSwitcher, Operation};
 use scene_format::{Placed, PlacedAs, Scene, SceneHashes, ScenePlacementId};
 use shader_utils::NAGA_STACK_SIZE;
 use slots::SlotType;
+use slots::prelude::NumberValue;
 use tasks::{Config, Tasks};
 
 const ROOT: SceneId = SceneId::from_raw(0);

@@ -15,7 +15,8 @@ use runtime::{AuthoredId, UiNodePath};
 use runtime::{EntryDeclaration, SceneId, ValueKey};
 use slots::SlotPath;
 use slots::prelude::{
-    ColorValue, EnumValue, FrequencyValue, IntegerValue, NumberValue, PathValue, Value,
+    ColorValue, DurationValue, EnumValue, FrequencyValue, IntegerValue, NumberValue, PathValue,
+    Value,
 };
 use slots::{
     AcceptedEncodings, AlphaEncoding, BoundTypes, Bundle, BundleContract, Encoding, InheritedRole,
@@ -395,7 +396,7 @@ fn with_transition(
     transition: Box<dyn ErasedHirNode>,
 ) -> Result<()> {
     switcher.set_transition(Some(transition));
-    let duration = graph.add_node(HirConstant::new(NumberValue(1.0)));
+    let duration = graph.add_node(HirConstant::new(DurationValue::from_seconds_f64(1.0)));
     switcher
         .input_pin("transition_duration")?
         .connect(duration)?;

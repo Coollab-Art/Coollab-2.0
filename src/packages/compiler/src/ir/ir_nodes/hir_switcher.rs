@@ -10,7 +10,7 @@ use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
 use runtime::{AuthoredId, Key, UiNodePath};
 use slots::EditingSpec;
-use slots::prelude::{ColorValue, NumberValue, Value};
+use slots::prelude::{ColorValue, DurationValue, Value};
 use slots::{AcceptedEncodings, AlphaEncoding, ClockRole, ColorAccepts, InheritedRole, Role};
 use utils::{OptionExt, Result, internal_error};
 
@@ -28,9 +28,9 @@ pub struct HirSwitcher {
     /// The option naming the column whose clip to show, by its label (`SwitcherColumn::label`):
     /// one naming no column shows nothing, one naming an empty cell keeps what it shows.
     pub selection: InputPin<DtyEnum>,
-    /// In seconds. Exists only while a transition does - see `set_transition`.
+    /// Exists only while a transition does - see `set_transition`.
     #[hir_node(no_setter)]
-    transition_duration: Option<InputPin<DtyNumber>>,
+    transition_duration: Option<InputPin<DtyDuration>>,
     #[hir_node(callees)]
     clips: Vec<SwitcherClip>,
     columns: Vec<SwitcherColumn>,
@@ -43,6 +43,9 @@ pub struct HirSwitcher {
     /// roles its clips, transition and `transparent_fill` read, which it forwards.
     role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
+
+/// How long a transition lasts until the user says otherwise.
+pub const DEFAULT_TRANSITION_DURATION_IN_SECONDS: f64 = 0.2;
 
 /// One clip of a switcher (`runtime`'s `Clip`).
 #[derive(Debug, Clone)]
@@ -225,11 +228,12 @@ impl HirSwitcher {
     /// builds rather than declares.
     pub fn set_transition(&mut self, transition: Option<Box<dyn ErasedHirNode>>) {
         self.transition_duration = transition.is_some().then(|| {
-            // Its own default rather than a number's, whose zero would make every switch an
+            // Its own default rather than a duration's, whose zero would make every switch an
             // instant cut and the transition dead on arrival for anyone who just picks one.
-            InputPin::new("transition_duration")
-                .with_description("In seconds")
-                .with_default(Value::Number(NumberValue(0.5)))
+            InputPin::new_accepting_cpu_value("transition_duration")
+                .with_default(Value::Duration(DurationValue::from_seconds_f64(
+                    DEFAULT_TRANSITION_DURATION_IN_SECONDS,
+                )))
                 .with_editing_spec(EditingSpec::of_soft_range(0.0, 10.0))
         });
         self.transition = transition.map(|transition| {
@@ -280,7 +284,7 @@ fn shown_as_a_color() -> BodyOutput {
 /// A switcher's crossfade: what it runs, and how long it lasts.
 pub struct SwitcherTransition<'a> {
     pub body: &'a Callee,
-    pub duration: &'a InputPin<DtyNumber>,
+    pub duration: &'a InputPin<DtyDuration>,
 }
 
 // Boxed: the pins plus the held clips and transition make it the largest variant by far.

@@ -72,8 +72,7 @@ pub struct Transition {
     /// `(outgoing image, incoming image, progress) -> image`.
     #[callee]
     pub function: DataFunctionId,
-    /// In seconds.
-    pub duration: InputPin<DtyNumber>,
+    pub duration: InputPin<DtyDuration>,
 }
 
 /// The parts of the clock a switcher receives that its clips' clocks are derived from.
@@ -431,16 +430,15 @@ impl OpSwitcher {
         })
     }
 
-    /// How long a crossfade lasts; `None` without a transition, zero for a negative duration, a
-    /// NaN one taken as negative.
+    /// How long a crossfade lasts; `None` without a transition, zero for a negative duration.
     fn crossfade_duration(&self, ctx: &PlanContext<'_>) -> Result<Option<Duration>> {
         let Some(transition) = &self.transition else {
             return Ok(None);
         };
-        let NumberValue(seconds) = ctx.resolve(&transition.duration)?;
-        Ok(Some(
-            Duration::try_from_secs_f64(seconds.max(0.0)).unwrap_or(Duration::MAX),
-        ))
+        let DurationValue(nanoseconds) = ctx.resolve(&transition.duration)?;
+        Ok(Some(Duration::from_nanos(
+            u64::try_from(nanoseconds).unwrap_or(0),
+        )))
     }
 
     /// The arguments of the call of `callee`: its role pins, its clock roles given `clock` for a
