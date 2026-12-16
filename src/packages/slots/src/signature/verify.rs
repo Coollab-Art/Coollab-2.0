@@ -435,6 +435,13 @@ impl Signature {
                 })
                 .map(|output| &output.id)
                 .collect();
+            if for_outputs.is_empty() && image_outputs.len() > 1 {
+                return Err(user_error!(
+                    "its render size names no output, but the scene has {} image outputs",
+                    image_outputs.len()
+                )
+                .fix("name the outputs it is for"));
+            }
             if let Some(other) = for_outputs
                 .iter()
                 .find(|output| !image_outputs.contains(output))
@@ -1160,7 +1167,7 @@ mod tests {
     }
 
     #[test]
-    fn a_render_size_names_image_outputs_or_none() {
+    fn a_render_size_names_image_outputs_or_the_only_one_or_none() {
         let named = |outputs| signature(vec![render_size(outputs)]).verify();
         assert!(named(vec![id("image")]).is_ok());
         assert!(named(vec![]).is_ok());
@@ -1169,7 +1176,7 @@ mod tests {
             inputs: vec![render_size(vec![])],
             outputs: vec![image_output("left"), image_output("right")],
         };
-        assert!(two_images.verify().is_ok());
+        assert!(two_images.verify().is_err());
     }
 
     /// A scene with no image output renders at its caller's size, which an

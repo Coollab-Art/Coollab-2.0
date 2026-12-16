@@ -95,8 +95,8 @@ pub enum InheritedRole {
     Clock(ClockRole),
     CurrentDate,
     /// The size its caller asks `for_outputs` to render at. An empty
-    /// `for_outputs` means the size its caller renders at, for every output
-    /// of the scene, a scene with no image output included.
+    /// `for_outputs` means the scene's only image output, or, on a scene with
+    /// no image output, the size its caller renders at.
     RenderSize {
         for_outputs: Vec<SlotId>,
     },
