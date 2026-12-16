@@ -861,11 +861,11 @@ fn the_applied_minimum_rate_costs_no_projection_on_an_idle_frame() {
         .unwrap();
     editor.settle();
     assert!(editor.ui().query_by_label_contains("Applied:").is_some());
-    let built = editor.document().ui_graphs_built();
+    let built = editor.document().scenes_translated();
     for _ in 0..5 {
         editor.step();
     }
-    assert_eq!(editor.document().ui_graphs_built(), built);
+    assert_eq!(editor.document().scenes_translated(), built);
 }
 
 /// The particle scene `particles` placed in `graph`, previewed: answers the

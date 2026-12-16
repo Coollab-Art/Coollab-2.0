@@ -350,7 +350,7 @@ pub enum Edit {
         name: Option<String>,
     },
     /// What a clip of the Switcher `scene` setting none does while its layer shows another.
-    SetWhileHidden {
+    SetDefaultWhileHidden {
         scene: SceneId,
         while_hidden: WhileHidden,
     },
@@ -970,12 +970,12 @@ impl Edit {
                 verify_column(scene, id, "renaming a column of")?;
                 store::set_grid_column_name(loro, scene, id, name.as_deref())?;
             }
-            Edit::SetWhileHidden {
+            Edit::SetDefaultWhileHidden {
                 scene,
                 while_hidden,
             } => {
                 verify_switcher(scene, "setting what the clips do while hidden of")?;
-                store::set_while_hidden(loro, scene, while_hidden)?;
+                store::set_default_while_hidden(loro, scene, while_hidden)?;
             }
             Edit::AddControllerMapping { id, mapping } => {
                 if document.controller_mapping(id).is_some() {

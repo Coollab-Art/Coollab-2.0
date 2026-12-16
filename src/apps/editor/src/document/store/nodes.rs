@@ -349,11 +349,35 @@ pub(in crate::document) fn node_read(
     scene: SceneId,
     node: NodeId,
 ) -> Result<Option<serde_json::Value>> {
-    match scene_child(doc, scene, NODES)?.get(&node.to_string()) {
+    holder_read(doc, scene, HolderKind::Node, &node.to_string())
+}
+
+/// The clip or the layer `holder` of the Switcher `scene` as the document stores it; `None` once
+/// gone.
+pub(in crate::document) fn switcher_holder_read(
+    doc: &LoroDoc,
+    scene: SceneId,
+    holder: HolderId,
+) -> Result<Option<serde_json::Value>> {
+    match holder {
+        HolderId::Node(clip) => holder_read(doc, scene, HolderKind::Clip, &clip.to_string()),
+        HolderId::Layer(layer) => holder_read(doc, scene, HolderKind::Layer, &layer.to_string()),
+    }
+}
+
+/// What holds inputs keyed `key` in the map of `kind` of the scene `scene`, as the document stores
+/// it; `None` once gone.
+fn holder_read(
+    doc: &LoroDoc,
+    scene: SceneId,
+    kind: HolderKind,
+    key: &str,
+) -> Result<Option<serde_json::Value>> {
+    match scene_child(doc, scene, kind.key())?.get(key) {
         Some(ValueOrContainer::Container(Container::Map(map))) => {
             Ok(Some(from_loro(map.get_deep_value())?))
         }
-        Some(_) => Err(internal_error!("node {node} in the document is not a map")),
+        Some(_) => Err(internal_error!("{key} in the document is not a map")),
         None => Ok(None),
     }
 }

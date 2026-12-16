@@ -424,8 +424,8 @@ pub struct ProjectedNode {
 }
 
 impl ProjectedNode {
-    /// The UiNode `id` as `authored` places it, with `nested` in its inputs, its pins and theirs
-    /// read from `entries`. `id` is what separates two placements of one scene: it keys the values
+    /// The UiNode `id` as `authored` places it, nothing nested in its inputs, its pins read from
+    /// `entries`. `id` is what separates two placements of one scene: it keys the values
     /// of its unwired inputs. `placed_in` is what the scene it is placed in is: its kind, and for
     /// a particle scene, its dimension.
     pub fn new(
@@ -497,14 +497,14 @@ impl ProjectedNode {
         id: NodeId,
         placed_in: AuthoredSceneSpec,
     ) {
-        self.refresh_own(entries, id, placed_in);
+        self.refresh_without_nested(entries, id, placed_in);
         for nested in self.node.nested_mut().values_mut() {
             refresh_placement(&mut nested.placement, entries, placed_in);
         }
     }
 
-    /// [`Self::refresh_from_entries`], but for the placements nested in it.
-    pub(super) fn refresh_own(
+    /// [`Self::refresh_from_entries`], leaving the placements nested in it as they are.
+    pub(super) fn refresh_without_nested(
         &mut self,
         entries: &DerivedEntries,
         id: NodeId,
@@ -579,7 +579,7 @@ pub(super) fn refresh_placement(
     }
 }
 
-/// [`refresh_placement`], but for the placements nested in it.
+/// [`refresh_placement`], leaving the placements nested in it as they are.
 pub(super) fn refresh_one_placement(
     placement: &mut Placement,
     entries: &DerivedEntries,

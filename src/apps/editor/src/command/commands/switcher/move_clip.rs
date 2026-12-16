@@ -46,7 +46,7 @@ impl StaticRisk for MoveClip {
 fn verify_move(ctx: &CommandContext, clip: NodeId, to: GridCell) -> Result<()> {
     let (_, switcher) = switcher_of_clip(ctx, clip)?;
     verify_cell(switcher, to)?;
-    if switcher.clips_in(to).any(|held| held != clip) {
+    if switcher.clips_in(to).any(|(held, _)| held != clip) {
         return Err(user_error!("the cell holds another clip")
             .fix("move it to an empty cell, or remove the other clip first"));
     }

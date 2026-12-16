@@ -87,4 +87,4 @@ The shape the UI is heading for. A current best guess - expect it to evolve.
 	- => NO, keeping a render for every UiNode with a table: the executables' memory grows with the project, for widgets mostly never shown again.
 - Lengths typed and read in display units - pixels of the export or preview resolution, cm / mm in 3D - as percentages are shown in %, never stored ([[Length Unit]])?
 - A UiNode field saved in the document takes about twelve edits, which is why `QualityTrade` bundles the resolution scale and the bake setting: a field of its own each would have doubled them. One declaration per saved field, the rest derived, would make the next one cheap.
-- An open Inspector render builds a single-UiNode `UiGraph` every frame, which the `ui_graphs_built` tests do not count: a regression there would pass them.
+- An open Inspector render builds a single-UiNode `UiGraph` every frame, which the `scenes_translated` tests do not count: a regression there would pass them.

@@ -158,7 +158,7 @@ impl Document {
             | Edit::RemoveGridColumn { .. }
             | Edit::SetGridColumnOrder { .. }
             | Edit::RenameGridColumn { .. }
-            | Edit::SetWhileHidden { .. }
+            | Edit::SetDefaultWhileHidden { .. }
             | Edit::AddRow { .. }
             | Edit::RemoveRow { .. }
             | Edit::SetCell { .. }

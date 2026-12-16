@@ -277,7 +277,8 @@ impl Document {
             .scene(id)
             .with_internal_context(|| format!("deriving scene {id}, which is not there"))?;
         let name = entry.name().to_owned();
-        let switcher = self.to_switcher(id)?;
+        let source = (entry.switcher_source())
+            .with_internal_context(|| format!("deriving scene {id} as a Switcher, which it is not"))?;
         let runs: BTreeSet<SceneId> = self.with_dependencies(
             (self.placements_in(id)).filter_map(|(_, placement)| placement.placed.scene()),
         );
@@ -290,19 +291,21 @@ impl Document {
                 }
             })
         };
-        let compile_hash = session_hash_with(|hasher| {
-            (&name, entry.authored_spec()).hash(hasher);
-            switcher.compile_hash().hash(hasher);
-            hash_of_runs(Scene::compile_hash).hash(hasher);
-        });
-        // Its columns' names show in its layers' selections, which only its interface reads.
+        // Read before translating it: what it compiles to, or its interface, changes only with
+        // the revision it notes.
         let source_hash = session_hash_with(|hasher| {
-            (compile_hash, &switcher.settings).hash(hasher);
+            (&name, entry.authored_spec(), source.compiled_at).hash(hasher);
             hash_of_runs(Scene::source_hash).hash(hasher);
         });
         if is_known(source_hash) {
             return Ok(None);
         }
+        let switcher = self.to_switcher(id)?;
+        let compile_hash = session_hash_with(|hasher| {
+            (&name, entry.authored_spec()).hash(hasher);
+            switcher.compile_hash().hash(hasher);
+            hash_of_runs(Scene::compile_hash).hash(hasher);
+        });
         let hashes = SceneHashes {
             source: source_hash,
             compile: compile_hash,

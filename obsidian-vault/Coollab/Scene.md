@@ -139,7 +139,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## Design friction, from step 6b of the slots plan (the Switcher scene)
 
-- Every Switcher edit re-projects the whole Switcher (`TODO(Switcher)` in `events.rs`), and the defaults and tables of its placements do not converge across sessions the way a graph's do.
+- The defaults and tables of a Switcher's placements do not converge across sessions the way a graph's do.
 - `PreviewSource` grows one method per piece of preview state the commands read (`switchers_shown` the latest).
 - The layer's opacity control finds its blend's input by the id `opacity`, the library's Blends' convention: a blend without it shows none.
 

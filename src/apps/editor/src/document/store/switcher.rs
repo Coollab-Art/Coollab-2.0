@@ -8,8 +8,8 @@
 
 use super::nodes::{StoredAt, node, write_fresh_node_fields, write_owner};
 use super::{
-    NAME, ORDER, OWNED, SLOT_VALUES, child_of, insert_child, parse_keys, remove_child, scene,
-    to_loro,
+    NAME, ORDER, OWNED, SLOT_VALUES, child_of, from_loro, insert_child, parse_keys, remove_child,
+    scene, to_loro,
 };
 use crate::document::{GridCell, NodeId, SceneId, StoredKind};
 use coollab_formats::{GridColumn, GridColumnId, LayerId};
@@ -63,6 +63,17 @@ impl SwitcherFields {
 }
 
 impl StoredSwitcher {
+    /// One holding nothing.
+    pub fn empty() -> Self {
+        Self {
+            order: 0.0,
+            columns: BTreeMap::new(),
+            while_hidden: WhileHidden::default(),
+            layers: BTreeMap::new(),
+            clips: BTreeMap::new(),
+        }
+    }
+
     /// Its columns, left to right: by their order, then by their ids.
     pub fn ordered_columns(&self) -> Vec<GridColumn> {
         (sorted_by_order(&self.columns, |(id, column)| (column.order, **id)).into_iter())
@@ -72,6 +83,12 @@ impl StoredSwitcher {
             })
             .collect()
     }
+}
+
+/// The Switcher `id` as the document stores it.
+pub(in crate::document) fn switcher_read(doc: &LoroDoc, id: SceneId) -> Result<StoredSwitcher> {
+    let fields: SwitcherFields = from_loro(scene(doc, id)?.get_deep_value())?;
+    fields.read()
 }
 
 /// A column of a Switcher as the document holds it: its id is its key.
@@ -262,7 +279,7 @@ pub(in crate::document) fn set_grid_column_order(
 }
 
 /// What a clip of the Switcher `scene` setting none does while hidden.
-pub(in crate::document) fn set_while_hidden(
+pub(in crate::document) fn set_default_while_hidden(
     doc: &LoroDoc,
     scene: SceneId,
     while_hidden: WhileHidden,

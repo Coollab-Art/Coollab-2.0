@@ -3,10 +3,10 @@
 //! those. See `242-Projection from Change Events.md`.
 
 use super::store::{
-    ASSETS, AUDIO, CLIPS, CONTROL_READINGS, CONTROLLER_MAPPINGS, GRID_COLUMNS, LAYERS, MISSING,
-    NODES, PLAYBACK, SCENES, SESSIONS, WIRES, wire_key_input,
+    ASSETS, AUDIO, CLIPS, CONTROL_READINGS, CONTROLLER_MAPPINGS, GRID_COLUMNS, HolderKind, LAYERS,
+    MISSING, NODES, PLAYBACK, SCENES, SESSIONS, WIRES, wire_key_input,
 };
-use super::{NodeId, SceneId};
+use super::{HolderId, NodeId, SceneId};
 use egui_noodle::InPin;
 use loro::event::{Diff, DiffEvent};
 use loro::{ContainerID, Index, LoroDoc, Subscription};
@@ -28,6 +28,8 @@ pub(super) struct Touched {
     /// By scene, the wires added, removed or changed, by the input they go
     /// into.
     pub wires: BTreeMap<SceneId, BTreeSet<InPin<NodeId>>>,
+    /// By Switcher, what of its grid changed.
+    pub switchers: BTreeMap<SceneId, TouchedSwitcher>,
     /// The authored tables whose rows - their cells, their order - changed.
     pub table_rows: BTreeSet<SceneId>,
     /// The scenes whose categories, keywords or description changed: only
@@ -57,6 +59,7 @@ impl Touched {
             scenes,
             nodes: _,
             wires,
+            switchers,
             table_rows,
             metadata,
             assets,
@@ -70,6 +73,7 @@ impl Touched {
         } = self;
         scenes.is_empty()
             && wires.is_empty()
+            && switchers.is_empty()
             && table_rows.is_empty()
             && metadata.is_empty()
             && !assets
@@ -117,10 +121,22 @@ impl Touched {
             [SCENES, scene] | [SCENES, scene, "columns" | "column_order", ..] => {
                 self.scenes.insert(parse(scene)?);
             }
-            // TODO(Switcher) projects the whole document at each edit of a Switcher: project only
-            // the clip or the layer touched, as a graph's UiNodes are.
-            [SCENES, scene, CLIPS | LAYERS | GRID_COLUMNS, ..] => {
-                self.scenes.insert(parse(scene)?);
+            [SCENES, scene, GRID_COLUMNS, ..] => {
+                self.switchers.entry(parse(scene)?).or_default().columns = true;
+            }
+            [SCENES, scene, kind @ (CLIPS | LAYERS)] => {
+                let kind = HolderKind::of_key(kind)?;
+                let holders = updated()?
+                    .into_iter()
+                    .map(|key| kind.holder(key).ok())
+                    .collect::<Option<Vec<HolderId>>>()?;
+                let switcher = self.switchers.entry(parse(scene)?).or_default();
+                switcher.holders.extend(holders);
+            }
+            [SCENES, scene, kind @ (CLIPS | LAYERS), key, ..] => {
+                let holder = HolderKind::of_key(kind)?.holder(key).ok()?;
+                let switcher = self.switchers.entry(parse(scene)?).or_default();
+                switcher.holders.insert(holder);
             }
             [SCENES, scene, "metadata", ..] => {
                 self.metadata.insert(parse(scene)?);
@@ -162,6 +178,15 @@ impl Touched {
         }
         Some(())
     }
+}
+
+/// What of a Switcher's grid changed.
+#[derive(Default)]
+pub(super) struct TouchedSwitcher {
+    /// Its clips and its layers added, removed or changed.
+    pub holders: BTreeSet<HolderId>,
+    /// Its columns, which its layers' values follow: read whole again.
+    pub columns: bool,
 }
 
 fn parse<T: FromStr>(key: &str) -> Option<T> {

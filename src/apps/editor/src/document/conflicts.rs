@@ -19,7 +19,7 @@ use loro::{
     VersionVector,
 };
 use slots::prelude::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use utils::{OptionExt, Result, ResultExt};
 
 /// What this session and another changed at once.
@@ -226,16 +226,14 @@ impl Document {
             let Some(switcher) = entry.switcher_source() else {
                 continue;
             };
-            let cells: std::collections::BTreeSet<GridCell> =
-                switcher.clips().values().map(|clip| clip.cell).collect();
-            for cell in cells {
-                let Some(shown) = switcher.clip_shown_in(cell) else {
-                    continue;
-                };
-                let hidden: Vec<NodeId> = (switcher.clips_in(cell))
-                    .filter(|clip| *clip != shown)
-                    .collect();
-                if !hidden.is_empty() {
+            let mut hidden_in: BTreeMap<GridCell, Vec<NodeId>> = BTreeMap::new();
+            for (clip, projected) in switcher.clips() {
+                if switcher.clip_shown_in(projected.cell) != Some(*clip) {
+                    hidden_in.entry(projected.cell).or_default().push(*clip);
+                }
+            }
+            for (cell, hidden) in hidden_in {
+                if let Some(shown) = switcher.clip_shown_in(cell) {
                     shared.push((*scene, cell, shown, hidden));
                 }
             }
@@ -280,8 +278,8 @@ impl Document {
                 };
                 // The nearest, the one on the right first on a tie: an arbitrary pick.
                 let nearest = (1..columns.len())
-                    .flat_map(|distance| [from_index + distance, from_index.wrapping_sub(distance)])
-                    .filter_map(|index| columns.get(index))
+                    .flat_map(|distance| [Some(from_index + distance), from_index.checked_sub(distance)])
+                    .filter_map(|index| columns.get(index?))
                     .map(|column| column.id)
                     .find(|column| switcher.clips_in(to(*column)).next().is_none());
                 match nearest {

@@ -1088,7 +1088,7 @@ fn a_cell_both_filled_is_offered_and_moved_by_default() {
     assert_eq!(conflict.other, "Bob (laptop)");
     let switcher = editor.document().switcher(scene).unwrap();
     assert_eq!(
-        switcher.clips_in(cell).collect::<BTreeSet<_>>(),
+        (switcher.clips_in(cell).map(|(clip, _)| clip)).collect::<BTreeSet<_>>(),
         BTreeSet::from([mine, theirs])
     );
     let hidden = conflict.hidden;

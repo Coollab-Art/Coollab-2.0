@@ -53,7 +53,7 @@ pub(super) use controller_mappings::{
 };
 pub(super) use nodes::{
     HolderKind, StoredAt, StoredNode, StoredOwned, fed_owner, insert_node, insert_owned, kind_with_field, node_read,
-    parse_node, remove_node, set_bake, set_enabled, set_filter, set_kind, set_owner, set_pos,
+    parse_node, remove_node, set_bake, switcher_holder_read, set_enabled, set_filter, set_kind, set_owner, set_pos,
     set_resolution_scale, set_slot_value, set_split,
 };
 pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
@@ -61,7 +61,7 @@ pub(super) use switcher::{
     CLIPS, GRID_COLUMNS, LAYERS, StoredClipFields, StoredLayer, StoredSwitcher, insert_clip,
     insert_grid_column, insert_layer, remove_grid_column, set_clip_cell, set_clip_while_hidden,
     set_grid_column_name, set_grid_column_order, set_layer_name, set_layer_order,
-    set_while_hidden,
+    set_default_while_hidden, switcher_read,
 };
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,

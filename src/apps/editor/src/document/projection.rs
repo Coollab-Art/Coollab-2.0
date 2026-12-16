@@ -4,8 +4,9 @@
 
 use super::compilable::refresh_derived_entries;
 use super::derived::refresh_one_placement;
-use super::events::Touched;
+use super::events::{Touched, TouchedSwitcher};
 use super::store::{StoredGraph, StoredNode, StoredOwned};
+use super::switcher::{SwitcherRead, SwitcherSource};
 use super::{
     AuthoredSceneSpec, AuthoredUiNode, Changes, Derived, DerivedEntries, Document, EntryInProject,
     EntrySource, GraphSource, HolderId, NestedAt, NestedPath, NestedPlacement, NodeId, Placement,
@@ -106,6 +107,18 @@ impl Document {
         // means has to derive it again.
         if !only_moved {
             self.revision += 1;
+        }
+        for (&scene, switcher) in &touched.switchers {
+            let Some(change) = self.project_touched_switcher(scene, switcher, &mut changes)? else {
+                let mut whole = self.project()?;
+                whole.extend(changes);
+                return Ok(whole);
+            };
+            // A change of its values alone derives nothing again: the runtime reads them, as a
+            // UiNode's.
+            if change >= NodeChange::Graph {
+                scenes_to_derive.insert(scene);
+            }
         }
         for (&scene, inputs) in &touched.wires {
             for &input in inputs {
@@ -217,6 +230,41 @@ impl Document {
             self.interfaces_read.insert(id);
         }
         self.note_node_outcome(scene, outcome, changes);
+        Ok(Some(change))
+    }
+
+    /// The Switcher `scene` brought in line with what `touched` says changed of it: its clips and
+    /// its layers touched read again, or all of it once its columns were. Returns what of it
+    /// changed; `None` when the projection holds no such Switcher, for the whole document to be
+    /// read again.
+    fn project_touched_switcher(
+        &mut self,
+        scene: SceneId,
+        touched: &TouchedSwitcher,
+        changes: &mut Changes,
+    ) -> Result<Option<NodeChange>> {
+        let Some(source) =
+            (self.scenes.get_mut(&scene)).and_then(|scene| scene.source.switcher_source_mut())
+        else {
+            return Ok(None);
+        };
+        let previous = std::mem::replace(source, SwitcherSource::empty());
+        let read = if touched.columns {
+            SwitcherRead::Whole(store::switcher_read(&self.loro, scene)?)
+        } else {
+            let holders = (touched.holders.iter())
+                .map(|holder| Ok((*holder, store::switcher_holder_read(&self.loro, scene, *holder)?)))
+                .collect::<Result<_>>()?;
+            SwitcherRead::Holders(holders)
+        };
+        let unchanged = BTreeSet::new();
+        let (projected, change) =
+            self.project_switcher(scene, Some(previous), read, &unchanged, changes)?;
+        if let Some(source) =
+            (self.scenes.get_mut(&scene)).and_then(|scene| scene.source.switcher_source_mut())
+        {
+            *source = projected;
+        }
         Ok(Some(change))
     }
 
@@ -368,7 +416,14 @@ impl Document {
                     }
                 }
                 EntrySource::Switcher(switcher) => {
-                    EntrySource::Switcher(self.project_switcher(id, switcher, &mut changes)?)
+                    let previous = match self.scenes.remove(&id).map(|scene| scene.source) {
+                        Some(EntrySource::Switcher(previous)) => Some(previous),
+                        _ => None,
+                    };
+                    let read = SwitcherRead::Whole(switcher);
+                    let (projected, _) =
+                        self.project_switcher(id, previous, read, &changed_scenes, &mut changes)?;
+                    EntrySource::Switcher(projected)
                 }
             };
             if renamed
@@ -649,10 +704,20 @@ impl Document {
                 .collect()
         };
         assert_eq!(scenes(self), scenes(&fresh), "scenes differ");
-        let switchers = |document: &Document| -> Vec<(SceneId, coollab_formats::Switcher)> {
+        // Their values too, which the runtime reads and what they compile to leaves out.
+        let switchers = |document: &Document| -> Vec<(SceneId, coollab_formats::Switcher, u64)> {
             (document.scenes.iter())
-                .filter(|(_, scene)| scene.switcher_source().is_some())
-                .map(|(id, _)| (*id, document.to_switcher(*id).unwrap()))
+                .filter_map(|(id, scene)| {
+                    let source = scene.switcher_source()?;
+                    let mut values = std::collections::hash_map::DefaultHasher::new();
+                    for holder in source.ids() {
+                        holder.hash(&mut values);
+                        if let Some(held) = document.input_values(holder) {
+                            held.hash_slot_values(&mut values);
+                        }
+                    }
+                    Some((*id, source.compiled(*id), values.finish()))
+                })
                 .collect()
         };
         assert_eq!(switchers(self), switchers(&fresh), "switchers differ");
@@ -817,7 +882,7 @@ pub(super) fn resolve_outputs(
 /// `new` of its id placing the same scene, its label with it; each other placement of `new`
 /// derived from `entries`, placed in a scene such as `placed_in`. Returns whether every placement
 /// of `new` kept what was derived of it.
-fn carry_nested_derived(
+pub(super) fn carry_nested_derived(
     old: &mut BTreeMap<SlotId, NestedPlacement>,
     new: &mut BTreeMap<SlotId, NestedPlacement>,
     entries: &DerivedEntries,
@@ -826,6 +891,23 @@ fn carry_nested_derived(
     let mut held = BTreeMap::new();
     drain_derived(old, &mut held);
     carry_derived(new, &mut held, entries, placed_in)
+}
+
+/// [`carry_nested_derived`] for `old` and `new` themselves too, each a placement held by none.
+pub(super) fn carry_placement_derived(
+    old: &mut Placement,
+    new: &mut Placement,
+    entries: &DerivedEntries,
+    placed_in: AuthoredSceneSpec,
+) -> bool {
+    let kept = old.placed == new.placed;
+    if kept {
+        new.values.derived = std::mem::replace(&mut old.values.derived, Derived::pending());
+        new.label = std::mem::take(&mut old.label);
+    } else {
+        refresh_one_placement(new, entries, placed_in);
+    }
+    carry_nested_derived(&mut old.nested, &mut new.nested, entries, placed_in) && kept
 }
 
 /// What is derived of each placement of `nested`, at any depth, onto `held` by its id, with what
@@ -938,8 +1020,8 @@ impl GraphSource {
 
 /// What of an authored scene a UiNode the projection set changed, from least to most: the most
 /// of two changes is their `max`.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum NodeChange {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum NodeChange {
     /// Nothing it means: where it sits, or nothing at all.
     Layout,
     /// Nothing its graph reads: a slot value, a Value's value.
@@ -1089,7 +1171,7 @@ impl GraphSource {
         };
         existing.payload.node = new;
         if pins_changed {
-            existing.payload.refresh_own(entries, id, placed_in);
+            existing.payload.refresh_without_nested(entries, id, placed_in);
             resolve_outputs(existing.payload.node.nested_mut(), &self.nested);
         } else if split_changed {
             let (derived, split_pins) = existing.payload.derived_mut();

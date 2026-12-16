@@ -875,11 +875,11 @@ fn the_inspector_says_an_override_without_projecting_the_scene_every_frame() {
             .is_some()
     };
     assert!(says_it(&editor));
-    let built = editor.document().ui_graphs_built();
+    let built = editor.document().scenes_translated();
     for _ in 0..5 {
         editor.step();
     }
-    assert_eq!(editor.document().ui_graphs_built(), built);
+    assert_eq!(editor.document().scenes_translated(), built);
 
     editor
         .run_command(SetEnabled {

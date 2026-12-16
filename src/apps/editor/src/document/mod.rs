@@ -152,10 +152,10 @@ pub struct Document {
     /// What each commit, import, undo and rollback touched, for the
     /// projection to follow.
     change_events: ChangeEvents,
-    /// How many times `to_ui_graph` ran: what a test of what a frame costs
-    /// reads.
+    /// How many times a scene was translated to the form `coollab-formats` compiles
+    /// (`translation.rs`, `Self::to_switcher`): what a test of what a frame costs reads.
     #[cfg(any(test, feature = "test-support"))]
-    ui_graphs_built: std::sync::atomic::AtomicU64,
+    scenes_translated: std::sync::atomic::AtomicU64,
 }
 
 /// What runs right before a command's first commit.
@@ -244,14 +244,14 @@ impl Document {
             before_first_commit: None,
             edit_origin: None,
             #[cfg(any(test, feature = "test-support"))]
-            ui_graphs_built: std::sync::atomic::AtomicU64::new(0),
+            scenes_translated: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
-    /// How many times `to_ui_graph` ran this session.
+    /// How many times a scene was translated to the form `coollab-formats` compiles this session.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn ui_graphs_built(&self) -> u64 {
-        (self.ui_graphs_built).load(std::sync::atomic::Ordering::Relaxed)
+    pub fn scenes_translated(&self) -> u64 {
+        (self.scenes_translated).load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Moves whenever what the document means might have changed: not when

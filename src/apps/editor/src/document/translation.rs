@@ -63,7 +63,7 @@ impl Document {
     /// compiles.
     pub fn to_ui_graph(&self, scene: SceneId) -> Result<UiGraph> {
         #[cfg(any(test, feature = "test-support"))]
-        (self.ui_graphs_built).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        (self.scenes_translated).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let entry = (self.scene(scene))
             .with_internal_context(|| format!("compiling scene {scene}, which is gone"))?;
         let source = (entry.graph_source())
@@ -125,7 +125,7 @@ impl Document {
     /// UiNode read from it would find it built by nobody.
     pub fn ui_graph_of_node_alone(&self, scene: SceneId, node: NodeId) -> Result<UiGraph> {
         #[cfg(any(test, feature = "test-support"))]
-        (self.ui_graphs_built).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        (self.scenes_translated).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let source = (self.scene(scene).and_then(|scene| scene.graph_source()))
             .with_internal_context(|| format!("scene {scene} is no graph"))?;
         let alone = match (source.node(node), source.nested_placement_of(node)) {

@@ -45,7 +45,7 @@ impl Command for SetWhileHidden {
             WhileHiddenOf::Switcher {
                 scene,
                 while_hidden,
-            } => Edit::SetWhileHidden {
+            } => Edit::SetDefaultWhileHidden {
                 scene,
                 while_hidden,
             },
