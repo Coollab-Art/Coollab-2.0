@@ -80,7 +80,7 @@ pub(crate) use place::GraphIndex;
 pub(crate) use place::{HostScene, SceneLowering};
 use runtime::AuthoredId;
 use scene_format::{SceneId, ScenePlacementId, Scenes, output_stored_at};
-use slots::prelude::{Value, hash_value};
+use slots::prelude::Value;
 use slots::{
     BoundTypes, Conversion, InheritedRole, InputSlot, Interface, LeafType, LibraryEntryId,
     OutputSlot, ResolutionScale, Role, SlotId, SlotPath, SlotType,
@@ -369,19 +369,13 @@ impl UiNode {
         } = self;
         (self.id(), split_inputs).hash(compiled);
         (enabled, filter, owner).hash(compiled);
-        let nested_in_intrinsic = (intrinsic.iter()).flat_map(|intrinsic| &intrinsic.nested);
-        for (input, function) in nested_in_intrinsic.clone() {
+        for (input, function) in (intrinsic.iter()).flat_map(|intrinsic| &intrinsic.nested) {
             (input, &function.output).hash(compiled);
             function.placement.hash_compiled(compiled);
+            function.placement.hash_values(compiled);
         }
-        let placements = (self.placement().into_iter())
-            .chain(nested_in_intrinsic.map(|(_, function)| &function.placement));
-        for placement in placements.flat_map(Placement::placements) {
-            placement.id.hash(compiled);
-            for (slot, value) in &placement.values {
-                slot.hash(compiled);
-                hash_value(value, compiled);
-            }
+        if let Some(placement) = self.placement() {
+            placement.hash_values(compiled);
         }
         kind.hash_split(input_default.as_ref(), compiled, interface_only);
     }

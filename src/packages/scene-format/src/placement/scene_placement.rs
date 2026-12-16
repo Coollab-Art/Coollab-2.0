@@ -8,7 +8,7 @@ use compiler::ir::{HirConstant, UpdateRate};
 use compiler::pin::{InputPinGroup, OutputPin, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::DtyImageSize;
 use runtime::{AuthoredId, SceneId, UiNodePath};
-use slots::prelude::{FrequencyValue, ValueRef, hash_value};
+use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
 use slots::{Interface, ReadAsFunction, ResolutionScale, SlotId, SlotPath};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -262,6 +262,21 @@ impl<Inline, Values> ScenePlacement<Inline, Values> {
         for (input, nested) in nested {
             (input, &nested.output).hash(compiled);
             nested.placement.hash_compiled(compiled);
+        }
+    }
+
+    /// Feeds `compiled` the id and the values of it and of every placement nested in it: what its
+    /// holder adds to [`Self::hash_compiled`] where those values compile.
+    pub fn hash_values<'v>(&'v self, compiled: &mut impl Hasher)
+    where
+        &'v Values: IntoIterator<Item = (&'v SlotId, &'v Value)>,
+    {
+        for placement in self.placements() {
+            placement.id.hash(compiled);
+            for (slot, value) in &placement.values {
+                slot.hash(compiled);
+                hash_value(value, compiled);
+            }
         }
     }
 

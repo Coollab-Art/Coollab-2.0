@@ -305,7 +305,8 @@ impl Switcher {
             (id, name).hash(&mut hasher);
             for (input, nested) in nested {
                 (input, &nested.output).hash(&mut hasher);
-                hash_placement(&nested.placement, &mut hasher);
+                nested.placement.hash_compiled(&mut hasher);
+                nested.placement.hash_values(&mut hasher);
             }
         }
         for clip in self.clips_winning_their_cell().into_values() {
@@ -315,7 +316,8 @@ impl Switcher {
                 while_hidden,
             } = clip;
             (cell, while_hidden).hash(&mut hasher);
-            hash_placement(placement, &mut hasher);
+            placement.hash_compiled(&mut hasher);
+            placement.hash_values(&mut hasher);
         }
         hasher.finish()
     }
@@ -355,19 +357,6 @@ impl Switcher {
     /// meanwhile, which a merge can leave: they show nowhere.
     pub fn orphaned_clips(&self) -> impl Iterator<Item = &Clip> {
         (self.clips.iter()).filter(|clip| !self.has_cell(clip.cell))
-    }
-}
-
-/// Feeds `hasher` what of `placement` compiles: all but the values of its unwired inputs, its own
-/// and its nested placements'.
-fn hash_placement(placement: &Placement, hasher: &mut impl Hasher) {
-    placement.hash_compiled(hasher);
-    for placement in placement.placements() {
-        placement.id.hash(hasher);
-        for (slot, value) in &placement.values {
-            slot.hash(hasher);
-            slots::prelude::hash_value(value, hasher);
-        }
     }
 }
 

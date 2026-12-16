@@ -493,3 +493,86 @@ fn the_clip_of_the_smaller_id_wins_its_cell() {
     let winner = winning.values().next().unwrap();
     assert_eq!(winner.placement.id, ScenePlacementId::new(1, 1));
 }
+
+/// Each change of what compiling a Switcher reads changes its compile hash, so the app compiles
+/// it again; a column's name, and a layer's order moving no layer, read by its simulation or by
+/// nothing, do not.
+#[test]
+fn the_compile_hash_follows_what_compiles() {
+    let base = || {
+        switcher(
+            vec![layer(1, 0.0, true), layer(2, 1.0, false)],
+            vec![clip(1, 0, 1, RED), clip(2, 1, 2, BLUE)],
+        )
+    };
+    let hash = base().compile_hash();
+    let value = || (SlotId::new("x").unwrap(), Value::Number(NumberValue(1.0)));
+    let blend = || blend_input();
+    let changes: Vec<(&str, Box<dyn Fn(&mut Switcher)>)> = vec![
+        ("its scene", Box::new(|switcher| switcher.scene = ROOT)),
+        (
+            "its while hidden",
+            Box::new(|switcher| switcher.settings.while_hidden = WhileHidden::Restart),
+        ),
+        (
+            "its columns' order",
+            Box::new(|switcher| switcher.settings.columns.swap(0, 1)),
+        ),
+        (
+            "a column added",
+            Box::new(|switcher| switcher.settings.columns.push(column(5))),
+        ),
+        (
+            "a layer's name",
+            Box::new(|switcher| switcher.layers[0].name = "renamed".to_owned()),
+        ),
+        (
+            "the layers' stacking",
+            Box::new(|switcher| switcher.layers[0].order = 2.0),
+        ),
+        (
+            "a layer's transition",
+            Box::new(|switcher| {
+                switcher.layers[0].nested.remove(&transition_input());
+            }),
+        ),
+        (
+            "a value of a layer's blend",
+            Box::new(move |switcher| {
+                let blend = switcher.layers[0].nested.get_mut(&blend()).unwrap();
+                blend.placement.values.extend([value()]);
+            }),
+        ),
+        (
+            "a clip's cell",
+            Box::new(|switcher| switcher.clips[0].cell.column = column(2).id),
+        ),
+        (
+            "a clip's while hidden",
+            Box::new(|switcher| switcher.clips[0].while_hidden = Some(WhileHidden::Restart)),
+        ),
+        (
+            "a clip's scene",
+            Box::new(|switcher| {
+                switcher.clips[0].placement.placed = Placed::Scene(BLUE, PlacedAs::Scene);
+            }),
+        ),
+        (
+            "a clip's value",
+            Box::new(move |switcher| switcher.clips[0].placement.values.extend([value()])),
+        ),
+        (
+            "a clip's id",
+            Box::new(|switcher| switcher.clips[0].placement.id = ScenePlacementId::new(1, 9)),
+        ),
+    ];
+    for (change, apply) in changes {
+        let mut changed = base();
+        apply(&mut changed);
+        assert_ne!(changed.compile_hash(), hash, "{change}");
+    }
+    let mut renamed = base();
+    renamed.settings.columns[0].name = Some("Drop".to_owned());
+    renamed.layers[0].order = 0.5;
+    assert_eq!(renamed.compile_hash(), hash);
+}
