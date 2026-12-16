@@ -13,7 +13,7 @@ use crate::document::test_support::entry_id;
 use crate::document::{GridCell, HolderId, NodeId, PlacementAt, SceneId};
 use crate::test_harness::TestEditor;
 use coollab_formats::{
-    GridColumnId, LayerId, SELECTION_INPUT, blend_input, selection_options, transition_input,
+    GridColumnId, LayerId, blend_input, selection_input_id, selection_options, transition_input,
 };
 use slots::prelude::{EnumValue, Value};
 use slots::{SlotId, SlotPath};
@@ -225,18 +225,18 @@ fn a_column_is_selected_through_the_layer_selection() {
     editor
         .run_command(SetSlotValue {
             holder: node,
-            slot: SlotId::new(SELECTION_INPUT).unwrap(),
+            slot: selection_input_id(),
             value: Some(second.clone()),
         })
         .unwrap();
-    let selection = SlotPath::of_slot(SlotId::new(SELECTION_INPUT).unwrap());
+    let selection = SlotPath::of_slot(selection_input_id());
     let values = editor.document().input_values(node).unwrap();
     let (read, _) = values.unwired_value(&selection).unwrap();
     assert_eq!(read.into_owned(), second);
     assert!(
         editor
             .document()
-            .unwired_input_key(node, &SlotId::new(SELECTION_INPUT).unwrap())
+            .unwired_input_key(node, &selection_input_id())
             .is_some()
     );
 }
@@ -299,7 +299,7 @@ fn removing_a_column_left_of_the_selected_one_keeps_the_selection_on_its_column(
         .clone();
     let third = Value::Enum(EnumValue::from_option(&selection_options(&before)[3]));
     let node = HolderId::Layer(layer);
-    let slot = SlotId::new(SELECTION_INPUT).unwrap();
+    let slot = selection_input_id();
     editor
         .run_command(SetSlotValue {
             holder: node,

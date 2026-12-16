@@ -224,11 +224,9 @@ impl EditorState {
 }
 
 /// Whether a scene of `interface` is an image generator, which has a thumbnail: no image input,
-/// and an image out (`Interface::image_generator`).
+/// and an image it shows (`Interface::shown_image_output`), as a Switcher's clip shows it.
 fn is_image_generator(interface: &Interface) -> bool {
-    interface.archetype() == Some(Archetype::Generator)
-        && (interface.main_outputs().iter())
-            .any(|output| output.contract.slot_type().is_function_of_a_position_2d())
+    interface.archetype() == Some(Archetype::Generator) && interface.shown_image_output().is_some()
 }
 
 /// What a thumbnail's render gives: its image, and the clock it shows its scene at.

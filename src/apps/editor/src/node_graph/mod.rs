@@ -16,7 +16,7 @@ mod switcher_grid;
 
 pub use content::{GraphContent, PerformanceBadges, node_toggles};
 #[cfg(test)]
-pub(crate) use switcher_grid::{cell_label, column_name, selection_value};
+pub(crate) use switcher_grid::cell_label;
 
 use crate::command::commands::Placing;
 use crate::command::commands::switcher::{RemoveClip, RemoveLayer};

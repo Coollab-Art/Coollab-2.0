@@ -70,7 +70,7 @@ impl SwitchersShown {
 }
 
 /// The clip `layer` of the Switcher `scene` shows at the column `column`, as the runtime names
-/// it: of two in its cell, after a merge, the one of the smaller id, as the Switcher compiles it.
+/// it (`SwitcherSource::clip_shown_in`).
 fn clip_at_column(
     document: &Document,
     scene: SceneId,
@@ -78,7 +78,5 @@ fn clip_at_column(
     column: AuthoredId,
 ) -> Option<NodeId> {
     let column = GridColumnId::from_authored(column);
-    (document.switcher(scene)?)
-        .clips_in(GridCell { layer, column })
-        .next()
+    document.switcher(scene)?.clip_shown_in(GridCell { layer, column })
 }

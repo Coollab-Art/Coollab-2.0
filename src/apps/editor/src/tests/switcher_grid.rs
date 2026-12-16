@@ -10,11 +10,13 @@ use crate::command::commands::switcher::FillCell;
 use crate::command::commands::{SceneToRun, controllers, virtual_controller};
 use crate::document::test_support::entry_id;
 use crate::document::{GridCell, HolderId, NodeId, SceneId, ValueAddress};
-use crate::node_graph::{GridSelection, ViewSelection, cell_label, column_name, selection_value};
+use crate::node_graph::{GridSelection, ViewSelection, cell_label};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use control::{Action, ButtonAction, ControlKind, VirtualController};
-use coollab_formats::{GraphTemplate, GridColumnId, LayerId, SELECTION_INPUT, selection_input_id};
+use coollab_formats::{
+    GraphTemplate, GridColumnId, LayerId, SELECTION_INPUT, selection_input_id, selection_value,
+};
 use egui::Pos2;
 use slots::prelude::Value;
 use slots::{SlotId, SlotPath};
@@ -35,11 +37,11 @@ fn value_of(editor: &TestEditor, id: impl Into<HolderId>, slot: &str) -> Value {
 
 /// Has `layer` show `column`.
 fn select(editor: &mut TestEditor, scene: SceneId, layer: LayerId, column: GridColumnId) {
-    let value = selection_value(&settings_columns(editor, scene), Some(column));
+    let value = Some(selection_value(&settings_columns(editor, scene), Some(column)));
     editor
         .run_command(SetSlotValue {
             holder: layer.into(),
-            slot: SlotId::new(SELECTION_INPUT).unwrap(),
+            slot: selection_input_id(),
             value,
         })
         .unwrap();
@@ -57,10 +59,9 @@ fn label_of(editor: &TestEditor, scene: SceneId, cell: GridCell) -> String {
         .document()
         .name_of(cell.layer)
         .unwrap();
-    cell_label(
-        &layer,
-        &column_name(&settings_columns(editor, scene), cell.column),
-    )
+    let switcher = editor.document().switcher(scene).unwrap();
+    let column = switcher.settings().column_label(cell.column).unwrap();
+    cell_label(&layer, &column)
 }
 
 fn press_button(editor: &mut TestEditor, button: usize) {
@@ -86,7 +87,7 @@ fn a_click_on_a_clip_has_its_layer_show_it() {
     let label = label_of(&editor, scene, cell);
     click_label(&mut editor, &label);
     let expected = selection_value(&settings_columns(&editor, scene), Some(columns[1]));
-    assert_eq!(Some(selection_of(&editor, layer)), expected);
+    assert_eq!(selection_of(&editor, layer), expected);
     assert_eq!(grid_selection(&editor), Some(GridSelection::Clip(clip)));
 }
 
@@ -144,12 +145,12 @@ fn a_pad_selects_a_cell() {
     let (scene, layer) = add_switcher(&mut editor);
     let columns = columns(&editor, scene);
     select(&mut editor, scene, layer, columns[0]);
-    let value = selection_value(&settings_columns(&editor, scene), Some(columns[2])).unwrap();
+    let value = selection_value(&settings_columns(&editor, scene), Some(columns[2]));
     editor
         .run_command(controllers::Map {
             target: ValueAddress::Input {
                 holder: layer.into(),
-                slot: SlotId::new(SELECTION_INPUT).unwrap(),
+                slot: selection_input_id(),
             },
             control: VirtualController::control(ControlKind::Button(0)),
             action: Some(Action::Button(ButtonAction::Set(value.clone()))),
@@ -168,7 +169,7 @@ fn a_mapping_onto_a_layer_drives_it_only_while_its_switcher_is_previewed() {
     let columns = columns(&editor, scene);
     select(&mut editor, scene, layer, columns[0]);
     let before = selection_of(&editor, layer);
-    let value = selection_value(&settings_columns(&editor, scene), Some(columns[2])).unwrap();
+    let value = selection_value(&settings_columns(&editor, scene), Some(columns[2]));
     editor
         .run_command(controllers::Map {
             target: ValueAddress::Input {

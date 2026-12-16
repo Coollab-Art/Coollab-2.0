@@ -203,23 +203,24 @@ impl Document {
         let mut conflicts = self.conflicts_since(&before, &before_frontiers)?;
         let shared_now = self.shared_cells();
         let new_ones = (shared_now.into_iter()).filter(|shared| !shared_before.contains(shared));
-        for (scene, cell, clips) in new_ones {
-            // Of more than two, each is moved in turn, the smallest staying.
-            for hidden in clips.iter().skip(1) {
+        for (scene, cell, shown, hidden) in new_ones {
+            // Of more than two, each hidden one is moved in turn, the shown one staying.
+            for hidden in hidden {
                 conflicts.push(Conflict::Cell(CellConflict {
                     scene,
                     cell,
                     other: self.other_name(&before),
-                    shown: clips[0],
-                    hidden: *hidden,
+                    shown,
+                    hidden,
                 }));
             }
         }
         Ok(conflicts)
     }
 
-    /// Each cell of a Switcher holding more than one clip, with its clips by id.
-    fn shared_cells(&self) -> Vec<(SceneId, GridCell, Vec<NodeId>)> {
+    /// Each cell of a Switcher holding more than one clip, with the clip it shows and the others,
+    /// by id.
+    fn shared_cells(&self) -> Vec<(SceneId, GridCell, NodeId, Vec<NodeId>)> {
         let mut shared = Vec::new();
         for (scene, entry) in &self.scenes {
             let Some(switcher) = entry.switcher_source() else {
@@ -228,9 +229,14 @@ impl Document {
             let cells: std::collections::BTreeSet<GridCell> =
                 switcher.clips().values().map(|clip| clip.cell).collect();
             for cell in cells {
-                let clips: Vec<NodeId> = switcher.clips_in(cell).collect();
-                if clips.len() > 1 {
-                    shared.push((*scene, cell, clips));
+                let Some(shown) = switcher.clip_shown_in(cell) else {
+                    continue;
+                };
+                let hidden: Vec<NodeId> = (switcher.clips_in(cell))
+                    .filter(|clip| *clip != shown)
+                    .collect();
+                if !hidden.is_empty() {
+                    shared.push((*scene, cell, shown, hidden));
                 }
             }
         }

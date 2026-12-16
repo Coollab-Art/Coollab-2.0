@@ -21,7 +21,9 @@ use compiler::ir::{HirSwitcher, baked_as_image_data};
 use compiler::pin::{InputPinGroup, IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyColorImage, DtyEnum, DtyNumber, WhileHidden};
 use runtime::{EntryDeclaration, Key, UiNodePath, ValueKey};
-use scene_format::{InterfaceState, SceneFormat, SceneId, Scenes, Wire, unwired_image_data};
+use scene_format::{
+    InterfaceState, SceneFormat, SceneId, ScenePlacementId, Scenes, Wire, unwired_image_data,
+};
 use slots::prelude::{EnumOption, EnumValue, NumberValue, Value};
 use slots::{
     AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, InputSlot,
@@ -316,18 +318,7 @@ impl Switcher {
     /// make, the one of the smaller id, the other never shown. Orphaned clips included
     /// ([`Self::orphaned_clips`]).
     pub fn clips_winning_their_cell(&self) -> BTreeMap<GridCell, &Clip> {
-        let mut winning: BTreeMap<GridCell, &Clip> = BTreeMap::new();
-        for clip in &self.clips {
-            winning
-                .entry(clip.cell)
-                .and_modify(|known| {
-                    if clip.placement.id < known.placement.id {
-                        *known = clip;
-                    }
-                })
-                .or_insert(clip);
-        }
-        winning
+        winning_clip_of_each_cell((self.clips.iter()).map(|clip| (clip.cell, clip.placement.id, clip)))
     }
 
     /// Whether `cell` is one of its cells: its layer and its column are there.
@@ -341,6 +332,24 @@ impl Switcher {
     pub fn orphaned_clips(&self) -> impl Iterator<Item = &Clip> {
         (self.clips.iter()).filter(|clip| !self.has_cell(clip.cell))
     }
+}
+
+/// Of `clips`, each with its cell and the id of its placement, the one each cell holding one
+/// shows: of two in one cell, which a merge of two sessions can make, the one of the smaller id,
+/// the other never shown. For a holder of clips other than a [`Switcher`], as an editor projects
+/// one.
+pub fn winning_clip_of_each_cell<T>(
+    clips: impl IntoIterator<Item = (GridCell, ScenePlacementId, T)>,
+) -> BTreeMap<GridCell, T> {
+    let mut winning: BTreeMap<GridCell, (ScenePlacementId, T)> = BTreeMap::new();
+    for (cell, id, clip) in clips {
+        if winning.get(&cell).is_none_or(|(known, _)| id < *known) {
+            winning.insert(cell, (id, clip));
+        }
+    }
+    (winning.into_iter())
+        .map(|(cell, (_, clip))| (cell, clip))
+        .collect()
 }
 
 /// A Switcher scene, and the scenes its placements place, as they were when it was derived:

@@ -16,6 +16,7 @@ use super::{
 pub use coollab_formats::GridCell;
 use coollab_formats::{
     Clip, GridColumnId, Layer, LayerId, Switcher, SwitcherSettings, layer_inputs,
+    winning_clip_of_each_cell,
 };
 use egui_noodle::InputId;
 use runtime::operations::prelude::WhileHidden;
@@ -29,6 +30,8 @@ pub struct SwitcherSource {
     pub(super) settings: SwitcherSettings,
     pub(super) layers: BTreeMap<LayerId, ProjectedLayer>,
     pub(super) clips: BTreeMap<NodeId, ProjectedClip>,
+    /// The clip each cell holding one shows, as its Switcher compiles it.
+    shown_in_cell: BTreeMap<GridCell, NodeId>,
     /// Where each placement nested in an input of a clip or a layer is, at any depth, by its id
     /// (`GraphSource::nested`): its path starts at the clip, or the layer.
     pub(super) nested: BTreeMap<NodeId, NestedAt>,
@@ -100,6 +103,12 @@ impl SwitcherSource {
 
     pub fn clips(&self) -> &BTreeMap<NodeId, ProjectedClip> {
         &self.clips
+    }
+
+    /// The clip `cell` shows: of two in it, after a merge of two sessions, the one its Switcher
+    /// compiles (`coollab_formats::winning_clip_of_each_cell`).
+    pub fn clip_shown_in(&self, cell: GridCell) -> Option<NodeId> {
+        self.shown_in_cell.get(&cell).copied()
     }
 
     /// The clips in `cell`, by id: more than one only after a merge of two sessions.
@@ -446,10 +455,14 @@ fn build_switcher(
         resolve_outputs(&mut clip.placement.nested, &nested);
         bind_placement(&mut clip.placement);
     }
+    let shown_in_cell = winning_clip_of_each_cell(
+        (clips.iter()).map(|(id, clip)| (clip.cell, clip.placement.id, *id)),
+    );
     Ok(SwitcherSource {
         settings,
         layers,
         clips,
+        shown_in_cell,
         nested,
         stored,
     })
@@ -460,7 +473,7 @@ mod tests {
     use super::super::test_support::*;
     use super::super::{AuthoredIdMinter, Edit, input_id, new_scene_id};
     use super::*;
-    use coollab_formats::{SELECTION_INPUT, selection_options};
+    use coollab_formats::{SELECTION_INPUT, selection_input_id, selection_options};
     use scene_format::EntryMetadata;
     use slots::SlotPath;
     use slots::prelude::EnumValue;
@@ -588,7 +601,7 @@ mod tests {
         .apply(&mut document)
         .unwrap();
 
-        let selection = SlotPath::of_slot(SlotId::new(SELECTION_INPUT).unwrap());
+        let selection = SlotPath::of_slot(selection_input_id());
         let (read, misfit) = (document.input_values(node).unwrap())
             .unwired_value(&selection)
             .unwrap();

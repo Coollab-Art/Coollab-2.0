@@ -536,7 +536,7 @@ pub const LAYERED_BRICK: &str = r#"
     inputs: [
         {id: "top", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.over"},
         {id: "bottom", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.under"},
-        {id: "opacity", type: "Number", default: 1},
+        {id: "opacity", type: "Number", default: 1, role: "blend.opacity"},
     ],
     outputs: [{id: "layered", type: "Color", space: "linear_srgb", alpha: "Premultiplied", role: "blend.output"}],
 }

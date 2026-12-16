@@ -24,15 +24,14 @@ use crate::switchers_shown::{ShownClips, SwitchersShown};
 use crate::widgets;
 use control::{Action, ButtonAction};
 use coollab_formats::{
-    GridColumn, GridColumnId, LayerId, SELECTION_INPUT, blend_input, selection_options,
+    GridColumn, GridColumnId, LayerId, blend_input, selection_input_id, selection_value,
 };
 use egui::{
     Align2, Color32, CornerRadius, FontId, Rect, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
     WidgetInfo, vec2,
 };
 use runtime::operations::prelude::WhileHidden;
-use slots::SlotId;
-use slots::prelude::{EnumValue, Value};
+use slots::ArchetypePart;
 use strum::IntoEnumIterator;
 
 /// The size of a cell's thumbnail.
@@ -109,7 +108,10 @@ pub(super) fn show(
                             layer,
                             column: column.id,
                         };
-                        let labels = (name.as_str(), column_name(&columns, column.id));
+                        let column_label = (context.switcher.settings())
+                            .column_label(column.id)
+                            .unwrap_or_default();
+                        let labels = (name.as_str(), column_label);
                         if let Some(clip) = show_cell(ui, &mut context, cell, labels, shown) {
                             clicked = Some(GridSelection::Clip(clip));
                         }
@@ -124,14 +126,6 @@ pub(super) fn show(
             }
         });
     clicked
-}
-
-/// What a column is called: its name, else its place from 1.
-pub(crate) fn column_name(columns: &[GridColumn], column: GridColumnId) -> String {
-    let index = columns.iter().position(|it| it.id == column).unwrap_or(0);
-    (columns.get(index))
-        .and_then(|column| column.name.clone())
-        .unwrap_or_else(|| (index + 1).to_string())
 }
 
 /// What a screen reader, and a test, call the cell `cell` of the layer named `layer`.
@@ -149,7 +143,9 @@ fn column_header(
 ) {
     let size = vec2(THUMBNAIL.x, ui.spacing().interact_size.y);
     let renamed = Renamed::Column(column.id);
-    let name = column_name(&context.switcher.settings().columns, column.id);
+    let name = (context.switcher.settings())
+        .column_label(column.id)
+        .unwrap_or_default();
     let scene = context.scene;
     let commands = &mut *context.commands;
     ui.allocate_ui(size, |ui| {
@@ -261,21 +257,20 @@ fn layer_header(
             {
                 commands.push(select_column(switcher, layer, None));
             }
-            if let Some(blend) = document.owned_at(id, &blend_input()) {
+            let blend = document.owned_at(id, &blend_input());
+            let opacity = (blend.and_then(|blend| document.placement(blend)))
+                .and_then(|blend| blend.derived().interface())
+                .and_then(|interface| interface.input_playing(ArchetypePart::BlendOpacity))
+                .map(|input| input.contract.id.clone());
+            if let (Some(blend), Some(opacity)) = (blend, opacity) {
                 ui.horizontal(|ui| {
                     ui.label("Opacity");
-                    slot_value_widget(ui, document, (blend.into(), &opacity_input()), commands);
+                    slot_value_widget(ui, document, (blend.into(), &opacity), commands);
                 });
             }
         });
     });
     clicked
-}
-
-#[expect(clippy::unwrap_used, reason = "a constant following the id convention")]
-fn opacity_input() -> SlotId {
-    // The input every Blend of the library takes its opacity by.
-    SlotId::new("opacity").unwrap()
 }
 
 /// While `renamed` is being renamed, its text field: `Some` of the name typed once it is
@@ -306,29 +301,9 @@ fn select_column(
 ) -> graph::SetSlotValue {
     graph::SetSlotValue {
         holder: layer.into(),
-        slot: selection_input(),
-        value: selection_value(&switcher.settings().columns, column),
+        slot: selection_input_id(),
+        value: Some(selection_value(&switcher.settings().columns, column)),
     }
-}
-
-/// The value of a layer's selection showing `column`, nothing for `None`; `None` for a column it
-/// has not.
-pub(crate) fn selection_value(
-    columns: &[GridColumn],
-    column: Option<GridColumnId>,
-) -> Option<Value> {
-    // The options list "nothing" first, then each column in order.
-    let index = match column {
-        Some(column) => columns.iter().position(|it| it.id == column)? + 1,
-        None => 0,
-    };
-    let options = selection_options(columns);
-    Some(Value::Enum(EnumValue::from_option(options.get(index)?)))
-}
-
-#[expect(clippy::unwrap_used, reason = "a constant following the id convention")]
-fn selection_input() -> SlotId {
-    SlotId::new(SELECTION_INPUT).unwrap()
 }
 
 /// A cell: its clip's thumbnail and name, or a "+" filling it. `shown` says which clips of its
@@ -346,7 +321,7 @@ fn show_cell(
     );
     let label = cell_label(layer_name, &column_name);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-    let clip = context.switcher.clips_in(cell).next();
+    let clip = context.switcher.clip_shown_in(cell);
     let visuals = ui.visuals().clone();
     let painter = ui.painter_at(rect);
     let thumbnail = Rect::from_min_size(rect.min, THUMBNAIL);
@@ -491,14 +466,11 @@ fn clip_menu(
 
 /// The button learning a control whose press has the layer of `cell` show its column.
 fn map_to_a_controller(ui: &mut Ui, context: &mut GridContext, cell: GridCell) {
-    let Some(value) = selection_value(&context.switcher.settings().columns, Some(cell.column))
-    else {
-        return;
-    };
+    let value = selection_value(&context.switcher.settings().columns, Some(cell.column));
     let learn = Learn {
         target: ValueAddress::Input {
             holder: cell.layer.into(),
-            slot: selection_input(),
+            slot: selection_input_id(),
         },
         action: Some(Action::Button(ButtonAction::Set(value))),
     };
