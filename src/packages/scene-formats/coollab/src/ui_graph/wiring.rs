@@ -83,7 +83,7 @@ impl<'a> SceneLowering<'a> {
         reads: Option<&InputSlotContract>,
         into: &SlotPath,
     ) -> Result<OutputPin<TypedAtConstruction>> {
-        let at = placing_in(self.ui_graph, &self.enclosing, self.scene_render_size);
+        let at = placing_in(self.host, &self.enclosing, self.scene_render_size);
         let placed = (self.producers.get_mut(&from))
             .internal_context("it is fed by a node that has not been built yet")?;
         let value = output_at(graph, &placed.outputs, output)

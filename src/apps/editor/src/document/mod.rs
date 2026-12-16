@@ -676,6 +676,10 @@ impl Document {
                 user_error!("a particle scene has no Output node: its outputs are its particles")
                     .fix("place it in a node graph")
             }
+            (AuthoredSceneKind::Switcher, _) => {
+                user_error!("a Switcher holds only scenes, each in a cell of its grid")
+                    .fix("place it in a node graph")
+            }
         })
     }
 

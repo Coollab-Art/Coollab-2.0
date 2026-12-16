@@ -77,7 +77,7 @@ use compiler::particles::ParticleFilter;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 pub(crate) use place::GraphIndex;
 
-pub(crate) use place::SceneLowering;
+pub(crate) use place::{HostScene, SceneLowering};
 use runtime::AuthoredId;
 use scene_format::{SceneId, ScenePlacementId, Scenes, output_stored_at};
 use slots::prelude::{Value, hash_value};

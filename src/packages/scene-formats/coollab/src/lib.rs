@@ -14,9 +14,8 @@
 //! population make one particle system, its renderers drawing it), the Switcher
 //! (`switcher`: a grid of clips, each layer a row picking one column and switching through its
 //! transition, the layers composited bottom to top through their blends), one day the timeline,
-//! the mixer. The two scenes authored as a
-//! graph of UiNodes (`AuthoredSceneKind`) decide which UiNodes each holds
-//! (`UiNodeKind::may_be_placed_in`).
+//! the mixer. The kinds of scene a user authors (`AuthoredSceneKind`) decide which UiNodes and
+//! placements each holds (`UiNodeKind::may_be_placed_in`).
 //! Each turns what the user authored, or what the build defines, into the
 //! `compiler::hir_graph::HirGraph` that `compiler` compiles. Everything
 //! here is Coollab-specific by definition; what any app would want belongs

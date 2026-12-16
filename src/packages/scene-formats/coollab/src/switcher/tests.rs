@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui_graph::{NodeId, UiConnection, UiNode, UiNodeIndex, build_preview_graph};
+use crate::ui_graph::{NodeId, UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph};
 use crate::{BrickText, CompileTimeValues, GRAPH_UI_NODE_PIN, OutputDeclaration, StoredKind};
 use compiler::{CompileDebugOptions, SharedModuleResolver, compile_root};
 use runtime::operations::Executable;

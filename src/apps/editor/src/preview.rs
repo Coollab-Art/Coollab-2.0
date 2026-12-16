@@ -398,6 +398,8 @@ fn show_empty_preview_hint(
                 TableUse::Spawner.name()
             )
         }
+        // Returned above: a Switcher shows what its layers show.
+        Some(AuthoredSceneKind::Switcher) => return,
         Some(AuthoredSceneKind::Graph) | None => match node_graph.rendered_ui_node(document) {
             None => {
                 "Add an Output node to the scene, and wire what it makes into it, to see it here."

@@ -124,7 +124,7 @@ impl Derived {
     ) {
         let role = match placed_in.kind() {
             AuthoredSceneKind::Particles => entries.particle_role(kind),
-            AuthoredSceneKind::Graph => ParticleRole::Ordinary,
+            AuthoredSceneKind::Graph | AuthoredSceneKind::Switcher => ParticleRole::Ordinary,
         };
         let rule_dimension = match placed_in {
             AuthoredSceneSpec::Particles(settings) if kind.rule().is_some() => {

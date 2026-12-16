@@ -349,8 +349,8 @@ pub const VALUE_INPUT: &str = "own_value";
 /// `309-Default Functions.md`.
 pub const DEFAULT_FUNCTION_INPUT: &str = "default_function";
 
-/// The kinds of scene a user authors as a graph of UiNodes: what decides
-/// which UiNodes it may hold, and how it compiles.
+/// The kinds of scene a user authors: what decides which UiNodes and placements it may hold, and
+/// how it compiles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, strum::EnumIter)]
 #[serde(rename_all = "snake_case")]
 pub enum AuthoredSceneKind {
@@ -358,6 +358,9 @@ pub enum AuthoredSceneKind {
     Graph,
     /// A particle system (`ParticleScene`), its outputs implicit.
     Particles,
+    /// A grid of placements (`SwitcherScene`), its clips and what its layers nest: no UiNode
+    /// of its own.
+    Switcher,
 }
 
 impl AuthoredSceneKind {
@@ -366,6 +369,7 @@ impl AuthoredSceneKind {
         match self {
             AuthoredSceneKind::Graph => "Node graph",
             AuthoredSceneKind::Particles => "Particles",
+            AuthoredSceneKind::Switcher => "Switcher",
         }
     }
 }
@@ -423,6 +427,11 @@ impl EntryToPlace<'_> {
             AuthoredSceneKind::Particles => Ok(self.is_rule()),
             AuthoredSceneKind::Graph if self.can_be_placed_as_scene() => Ok(false),
             AuthoredSceneKind::Graph => Err(rule_wired_by_no_graph_error()),
+            AuthoredSceneKind::Switcher if self.can_be_placed_as_scene() => Ok(false),
+            AuthoredSceneKind::Switcher => Err(user_error!(
+                "a Switcher places no particle rule"
+            )
+            .fix("place it in a particle scene, and that scene in a cell")),
         }
     }
 
@@ -635,7 +644,7 @@ impl<P: HoldsPlaced> UiNodeKindOf<P> {
 
     /// Whether a scene of `kind` may hold it: a rule and a Table of
     /// particles only a particle scene, an Output only a graph scene, whose
-    /// outputs are its Output UiNodes.
+    /// outputs are its Output UiNodes; a Switcher only a placement of a scene.
     pub fn may_be_placed_in(&self, kind: AuthoredSceneKind) -> bool {
         match self {
             UiNodeKindOf::Placement(placement) => match placement.placed() {
@@ -645,7 +654,10 @@ impl<P: HoldsPlaced> UiNodeKindOf<P> {
             UiNodeKindOf::TableOfParticles(_) => kind == AuthoredSceneKind::Particles,
             UiNodeKindOf::Output(_) => kind == AuthoredSceneKind::Graph,
             UiNodeKindOf::Input(_) | UiNodeKindOf::InheritedInput(_) | UiNodeKindOf::Value(_) => {
-                true
+                match kind {
+                    AuthoredSceneKind::Graph | AuthoredSceneKind::Particles => true,
+                    AuthoredSceneKind::Switcher => false,
+                }
             }
         }
     }

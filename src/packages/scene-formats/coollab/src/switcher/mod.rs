@@ -12,7 +12,7 @@
 #[cfg(test)]
 mod tests;
 
-use crate::ui_graph::{InputsFrom, SceneLowering, UiGraph, verify_reads_only_declared_roles};
+use crate::ui_graph::{HostScene, SceneLowering, verify_reads_only_declared_roles};
 use crate::ui_node_kind::value_encoding;
 use crate::{AuthoredSceneKind, NestedUiPlacement, Placement};
 use compiler::BoundSlots;
@@ -27,7 +27,7 @@ use scene_format::{InterfaceState, SceneFormat, SceneId, Scenes, Wire, unwired_i
 use slots::prelude::{EnumOption, EnumValue, NumberValue, Value};
 use slots::{
     AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, EnumLabels, InputSlot,
-    InputSlotContract, Interface, LeafType, ProducedEncoding, ResolvedConversion, SlotId, SlotPath,
+    InputSlotContract, Interface, LeafType, ProducedEncoding, ResolutionScale, ResolvedConversion, SlotId, SlotPath,
     ValueType, ValueTypeStep,
 };
 use std::collections::BTreeMap;
@@ -419,8 +419,7 @@ impl SwitcherScene {
 
     /// Its layers into `graph`, composited, its output: its warnings.
     fn lower(&self, graph: &mut HirGraph) -> Result<Vec<Error>> {
-        let host = UiGraph::new(self.switcher.scene, Vec::new(), Vec::new());
-        let mut lowering = self.lowering(&host);
+        let mut lowering = SceneLowering::held_in(self.host(), &self.scenes);
         let mut warnings = Vec::new();
         let mut composite = unwired_image_data(graph).into_output_pin();
         let winning = self.switcher.clips_winning_their_cell();
@@ -440,16 +439,14 @@ impl SwitcherScene {
         Ok(warnings)
     }
 
-    /// The placements of `host`, an empty graph standing for the Switcher scene: what keys the
-    /// values of its placements' inputs left unwired.
-    fn lowering<'a>(&'a self, host: &'a UiGraph) -> SceneLowering<'a> {
-        SceneLowering::new(
-            host,
-            &self.scenes,
-            AuthoredSceneKind::Graph,
-            Vec::new(),
-            InputsFrom::Defaults,
-        )
+    /// The scene its placements are placed in: what keys the values of their inputs left
+    /// unwired.
+    fn host(&self) -> HostScene {
+        HostScene {
+            scene: self.switcher.scene,
+            resolution_scale: ResolutionScale::ONE,
+            kind: AuthoredSceneKind::Switcher,
+        }
     }
 
     /// `layer` into `graph`, showing its clips among `winning`, its image composited over `below`
@@ -576,8 +573,7 @@ impl SwitcherScene {
                     .fix("place a scene giving an image in the cell")
             })?;
         let mut body = HirGraph::new();
-        let host = UiGraph::new(self.switcher.scene, Vec::new(), Vec::new());
-        let mut lowering = self.lowering(&host);
+        let mut lowering = SceneLowering::held_in(self.host(), &self.scenes);
         let (shown, warnings) = lowering.place_held(
             &mut body,
             placement,
@@ -617,8 +613,7 @@ impl SwitcherScene {
                 Wire::new(progress.into_output_pin(), None, None),
             ),
         ]);
-        let host = UiGraph::new(self.switcher.scene, Vec::new(), Vec::new());
-        let mut lowering = self.lowering(&host);
+        let mut lowering = SceneLowering::held_in(self.host(), &self.scenes);
         let (shown, warnings) = lowering.place_held(
             &mut body,
             placement,

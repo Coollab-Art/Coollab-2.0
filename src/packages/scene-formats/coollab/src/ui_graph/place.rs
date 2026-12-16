@@ -20,25 +20,28 @@ use runtime::AuthoredId;
 use runtime::EntryDeclaration;
 use runtime::operations::prelude::{DataType, DtyImageSize};
 use scene_format::{
-    Arrivals, ImplicitInput, PlacingIn, Scene, Scenes, Target, Wire, binding_of,
+    Arrivals, ImplicitInput, PlacingIn, Scene, SceneId, Scenes, Target, Wire, binding_of,
     converted_producer, scaled_render_size, unwired_image_data, wired_slot_type,
 };
 use slots::{
     Arriving, Binding, BoundTypes, Dimension, InputSlot, InputSlotContract, Interface, LiftedAlpha,
-    ReadAsFunction, Role, SlotId, SlotPath, UserWires,
+    ReadAsFunction, ResolutionScale, Role, SlotId, SlotPath, UserWires,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
-/// One scene's UiNodes being lowered: what placing any of them reads - the scene, where it is,
+/// One scene's placements being lowered: what placing any of them reads - the scene, where it is,
 /// what its Input UiNodes give - and the outputs of those placed so far. One per scene lowered,
 /// a pack's own included, so every call it places is sited under its packs.
 pub(crate) struct SceneLowering<'a> {
-    pub(super) ui_graph: &'a UiGraph,
+    /// Its UiNodes and their wires; `None` for placements held on no canvas (a Switcher's), each
+    /// placed by its holder ([`Self::place_held`]).
+    canvas: Option<&'a UiGraph>,
+    /// The scene it places them in.
+    pub(super) host: HostScene,
     pub(super) scenes: &'a Scenes,
-    kind: AuthoredSceneKind,
     /// The pack UiNodes inlining it into the scene compiled, the outermost first, which enclose
     /// each of its UiNodes ([`UiNodePath::enclosing`]); none for the scene compiled itself.
     pub(super) enclosing: Vec<AuthoredId>,
@@ -55,6 +58,15 @@ pub(crate) struct SceneLowering<'a> {
     /// The render size times the scene's resolution scale, where that is not 1, made by the
     /// first [`Self::lower`]: what its image Outputs, and what the preview shows, are stored at.
     pub(super) scene_render_size: Option<OutputPin<DtyImageSize>>,
+}
+
+/// The authored scene placements are placed in: what keys the values their inputs left unwired
+/// read, the scale it renders at, and what its kind lets them be.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HostScene {
+    pub(crate) scene: SceneId,
+    pub(crate) resolution_scale: ResolutionScale,
+    pub(crate) kind: AuthoredSceneKind,
 }
 
 /// The wires of a scene's UiNodes, indexed once per lowering: placing each UiNode asks them.
@@ -74,6 +86,14 @@ impl<'a> GraphIndex<'a> {
             index.out_of.entry(wire.from).or_default().push(wire);
         }
         index
+    }
+
+    /// No wire at all: placements held on no canvas.
+    fn empty() -> Self {
+        Self {
+            into: HashMap::new(),
+            out_of: HashMap::new(),
+        }
     }
 
     /// The wires out of the UiNode at `index`.
@@ -179,18 +199,44 @@ impl<'a> SceneLowering<'a> {
         enclosing: Vec<AuthoredId>,
         inputs: InputsFrom,
     ) -> Self {
-        Self {
-            ui_graph,
-            scenes,
+        let host = HostScene {
+            scene: ui_graph.scene,
+            resolution_scale: ui_graph.resolution_scale,
             kind,
+        };
+        Self::of(Some(ui_graph), host, scenes, enclosing, inputs)
+    }
+
+    /// Placements of `host`, of the scenes of `scenes`, held on no canvas: each placed by its
+    /// holder ([`Self::place_held`]).
+    pub(crate) fn held_in(host: HostScene, scenes: &'a Scenes) -> Self {
+        Self::of(None, host, scenes, Vec::new(), InputsFrom::Defaults)
+    }
+
+    fn of(
+        canvas: Option<&'a UiGraph>,
+        host: HostScene,
+        scenes: &'a Scenes,
+        enclosing: Vec<AuthoredId>,
+        inputs: InputsFrom,
+    ) -> Self {
+        Self {
+            canvas,
+            host,
+            scenes,
             enclosing,
             inputs,
             producers: HashMap::new(),
             previewed: None,
             interface: None,
-            index: GraphIndex::of(ui_graph),
+            index: canvas.map_or_else(GraphIndex::empty, GraphIndex::of),
             scene_render_size: None,
         }
+    }
+
+    /// Its UiNodes and their wires: an internal error for placements held on no canvas.
+    fn canvas(&self) -> Result<&'a UiGraph> {
+        (self.canvas).internal_context("reading a UiNode among placements held on no canvas")
     }
 
     /// The wires into the UiNode at `index`.
@@ -211,12 +257,12 @@ impl<'a> SceneLowering<'a> {
         wanted: &[UiNodeIndex],
     ) -> Result<Vec<Error>> {
         if self.scene_render_size.is_none() {
-            self.scene_render_size = scaled_render_size(graph, self.ui_graph.resolution_scale);
+            self.scene_render_size = scaled_render_size(graph, self.host.resolution_scale);
         }
+        let ui_graph = self.canvas()?;
         // Dependency-first, so a UiNode's producers already have an address by the time it is
         // added: a `HirGraph` child may only reference earlier children.
-        let order = super::upstream_of(self.ui_graph, wanted)?;
-        let ui_graph = self.ui_graph;
+        let order = super::upstream_of(ui_graph, wanted)?;
         let mut warnings = Vec::new();
         for index in order {
             let located = |error: Error| match node_at(ui_graph, index) {
@@ -238,7 +284,7 @@ impl<'a> SceneLowering<'a> {
     }
 
     pub(super) fn ui_node(&self, index: UiNodeIndex) -> Result<&'a UiNode> {
-        node_at(self.ui_graph, index)
+        node_at(self.canvas()?, index)
     }
 
     /// The interface of the UiNode at `index`, read to know what it reads of a wire into it;
@@ -365,7 +411,7 @@ impl<'a> SceneLowering<'a> {
                 .internal_context("the input holding a value has a default")?,
         };
         graph.stored_read(
-            own_ui_node_value_key(self.ui_graph.scene, ui_node.id()),
+            own_ui_node_value_key(self.host.scene, ui_node.id()),
             declaration,
         )
     }
@@ -402,7 +448,7 @@ impl<'a> SceneLowering<'a> {
     ) -> Result<(OutputPins, Vec<Error>)> {
         let returned = match self.interface {
             Some(interface) => returned_function(interface, &output.id),
-            None => returned_code_type(self.ui_graph, self.scenes, index, output)?,
+            None => returned_code_type(self.canvas()?, self.scenes, index, output)?,
         };
         // An Output returning a function reads none: its own pin is of a single value, which some
         // ValueTypes have no storage for.
@@ -534,7 +580,7 @@ impl<'a> SceneLowering<'a> {
             implicit,
             bound: &bound,
         };
-        let at = placing_in(self.ui_graph, &self.enclosing, self.scene_render_size);
+        let at = placing_in(self.host, &self.enclosing, self.scene_render_size);
         let (outputs, placing_warnings) = placement.place(graph, &scene, &at, arrivals)?;
         warnings.extend(placing_warnings);
         let user_wires = UserWires::new((interface.inputs.iter()).filter_map(|input| {
@@ -598,7 +644,7 @@ impl<'a> SceneLowering<'a> {
         }
         // A renderer draws its particle scene's particles while nothing is wired into it - here,
         // in a graph, it draws nothing.
-        let draws_nothing = self.kind == AuthoredSceneKind::Graph
+        let draws_nothing = self.host.kind == AuthoredSceneKind::Graph
             && interface
                 .rendered_table_input()
                 .is_some_and(|table| !(wired.keys()).any(|path| path.slot == table.contract.id));
@@ -706,18 +752,18 @@ impl<'a> SceneLowering<'a> {
     }
 }
 
-/// Where a placement of `ui_graph` is placed: in its authored scene, inlined by the packs
-/// `enclosing` it, at `render_size` where that is not the graph's, and at its scene's scale.
-pub(super) fn placing_in<'p>(
-    ui_graph: &UiGraph,
-    enclosing: &'p [AuthoredId],
+/// Where a placement of `host` is placed: in it, inlined by the packs `enclosing` it, at
+/// `render_size` where that is not the graph's, and at its scale.
+pub(super) fn placing_in(
+    host: HostScene,
+    enclosing: &[AuthoredId],
     render_size: Option<OutputPin<DtyImageSize>>,
-) -> PlacingIn<'p> {
+) -> PlacingIn<'_> {
     PlacingIn {
-        host_scene: ui_graph.scene,
+        host_scene: host.scene,
         enclosing,
         render_size,
-        host_scale: ui_graph.resolution_scale,
+        host_scale: host.resolution_scale,
     }
 }
 
