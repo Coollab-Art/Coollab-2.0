@@ -5,9 +5,9 @@ use crate::prelude::*;
 pub struct OpAnimateTextFall {
     pub text: InputPin<DtyRichText>,
     pub current_time: InputPin<DtyTimePoint>,
-    /// How long each character's fall lasts, in seconds.
-    pub duration: InputPin<DtyNumber>,
-    pub delay_per_char: InputPin<DtyNumber>,
+    /// How long each character's fall lasts.
+    pub duration: InputPin<DtyDuration>,
+    pub delay_per_char: InputPin<DtyDuration>,
     /// How far above its final position each character starts, in pixels.
     pub fall_distance: InputPin<DtyNumber>,
 }

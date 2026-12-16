@@ -39,10 +39,10 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
         animate.text.connect(rich_text);
         animate
             .duration
-            .connect(graph.add_node(HirConstant::new(NumberValue(1.0))));
+            .connect(graph.add_node(HirConstant::new(DurationValue::from_seconds_f64(1.0))));
         animate
             .delay_per_char
-            .connect(graph.add_node(HirConstant::new(NumberValue(0.1))));
+            .connect(graph.add_node(HirConstant::new(DurationValue::from_seconds_f64(0.1))));
         animate
             .fall_distance
             .connect(graph.add_node(HirConstant::new(NumberValue(100.0))));

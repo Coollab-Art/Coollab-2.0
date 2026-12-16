@@ -5,7 +5,7 @@ use runtime::operations::prelude::*;
 use slots::{ClockRole, InheritedRole};
 
 /// Per-character fall-in: each character starts `fall_distance` pixels above its
-/// final position and fades in, staggered by `delay_per_char` seconds.
+/// final position and fades in, staggered by `delay_per_char`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpAnimateTextFall)]
 pub struct HirAnimateTextFall {
@@ -14,9 +14,11 @@ pub struct HirAnimateTextFall {
     #[hir_node(inherited_role = InheritedRole::Clock(ClockRole::CurrentTime))]
     #[hir_node(cpu_value_encodings)]
     pub current_time: InputPin<DtyTimePoint>,
-    /// How long each character's fall lasts, in seconds.
-    pub duration: InputPin<DtyNumber>,
-    pub delay_per_char: InputPin<DtyNumber>,
+    /// How long each character's fall lasts.
+    #[hir_node(cpu_value_encodings)]
+    pub duration: InputPin<DtyDuration>,
+    #[hir_node(cpu_value_encodings)]
+    pub delay_per_char: InputPin<DtyDuration>,
     pub fall_distance: InputPin<DtyNumber>,
 }
 

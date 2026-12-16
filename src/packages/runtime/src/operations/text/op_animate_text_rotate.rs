@@ -5,9 +5,9 @@ use crate::prelude::*;
 pub struct OpAnimateTextRotate {
     pub text: InputPin<DtyRichText>,
     pub current_time: InputPin<DtyTimePoint>,
-    /// How long each character's rotation lasts, in seconds.
-    pub duration: InputPin<DtyNumber>,
-    pub delay_per_char: InputPin<DtyNumber>,
+    /// How long each character's rotation lasts.
+    pub duration: InputPin<DtyDuration>,
+    pub delay_per_char: InputPin<DtyDuration>,
     /// The starting rotation, in degrees; eases to 0. Applied about each
     /// glyph's own center at draw time (per-letter spin, not whole-text
     /// rotation).

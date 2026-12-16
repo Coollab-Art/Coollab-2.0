@@ -5,9 +5,9 @@ use crate::prelude::*;
 pub struct OpAnimateTextScale {
     pub text: InputPin<DtyRichText>,
     pub current_time: InputPin<DtyTimePoint>,
-    /// How long each character's scaling lasts, in seconds.
-    pub duration: InputPin<DtyNumber>,
-    pub delay_per_char: InputPin<DtyNumber>,
+    /// How long each character's scaling lasts.
+    pub duration: InputPin<DtyDuration>,
+    pub delay_per_char: InputPin<DtyDuration>,
     pub start_scale: InputPin<DtyNumber>,
     pub end_scale: InputPin<DtyNumber>,
 }

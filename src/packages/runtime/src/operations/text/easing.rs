@@ -10,14 +10,14 @@ pub fn animate_staggered(
     ctx: &GpuContext,
     text: &InputPin<DtyRichText>,
     current_time: &InputPin<DtyTimePoint>,
-    duration: &InputPin<DtyNumber>,
-    delay_per_char: &InputPin<DtyNumber>,
+    duration: &InputPin<DtyDuration>,
+    delay_per_char: &InputPin<DtyDuration>,
     mut animate: impl FnMut(&mut RichChar, f32),
 ) -> Result<ExecuteOutcome> {
     let RichTextValue(mut text) = ctx.resolve(text)?;
     let time_in_seconds = ctx.resolve(current_time)?.in_seconds_f64() as f32;
-    let duration = ctx.resolve(duration)?.0 as f32;
-    let delay_per_char = ctx.resolve(delay_per_char)?.0 as f32;
+    let duration = ctx.resolve(duration)?.in_seconds_f64() as f32;
+    let delay_per_char = ctx.resolve(delay_per_char)?.in_seconds_f64() as f32;
     let visible = text
         .iter_mut()
         .filter(|rich_char| !rich_char.character.is_whitespace());

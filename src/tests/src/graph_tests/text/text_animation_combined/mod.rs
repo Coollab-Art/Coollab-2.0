@@ -37,8 +37,8 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     };
 
     // Shared by both animate nodes.
-    let duration = graph.add_node(HirConstant::new(NumberValue(1.0)));
-    let delay_per_char = graph.add_node(HirConstant::new(NumberValue(0.1)));
+    let duration = graph.add_node(HirConstant::new(DurationValue::from_seconds_f64(1.0)));
+    let delay_per_char = graph.add_node(HirConstant::new(DurationValue::from_seconds_f64(0.1)));
 
     let falling_text = {
         let mut animate = HirAnimateTextFall::new();

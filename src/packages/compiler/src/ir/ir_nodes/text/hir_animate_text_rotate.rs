@@ -6,7 +6,7 @@ use slots::{ClockRole, InheritedRole};
 
 /// Per-character spin-in: each character starts rotated by `rotation_distance`
 /// degrees (about its own center) and eases to upright, staggered by
-/// `delay_per_char` seconds.
+/// `delay_per_char`.
 #[derive(Debug, Clone, HirNode)]
 #[hir_node(op = OpAnimateTextRotate)]
 pub struct HirAnimateTextRotate {
@@ -15,9 +15,11 @@ pub struct HirAnimateTextRotate {
     #[hir_node(inherited_role = InheritedRole::Clock(ClockRole::CurrentTime))]
     #[hir_node(cpu_value_encodings)]
     pub current_time: InputPin<DtyTimePoint>,
-    /// How long each character's rotation lasts, in seconds.
-    pub duration: InputPin<DtyNumber>,
-    pub delay_per_char: InputPin<DtyNumber>,
+    /// How long each character's rotation lasts.
+    #[hir_node(cpu_value_encodings)]
+    pub duration: InputPin<DtyDuration>,
+    #[hir_node(cpu_value_encodings)]
+    pub delay_per_char: InputPin<DtyDuration>,
     /// In degrees.
     pub rotation_distance: InputPin<DtyNumber>,
 }
