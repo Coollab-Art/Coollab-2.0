@@ -364,6 +364,16 @@ impl StateStore {
         }
     }
 
+    /// Forgets every state of the call at `path` and of the calls under it.
+    pub(crate) fn forget_calls_within(&mut self, path: &CallPath) {
+        for history in (self.histories.iter_mut())
+            .filter(|(call, _)| call.is_within(path))
+            .flat_map(|(_, histories)| histories.values_mut())
+        {
+            history.forget();
+        }
+    }
+
     /// The histories of `previous` that `new_depth` gives a depth, each
     /// trimmed to it as seen from its call's last step (`steps_of`); the
     /// others dropped.

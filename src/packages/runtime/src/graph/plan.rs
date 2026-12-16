@@ -271,6 +271,14 @@ impl<'a> PlanContext<'a> {
         Ok(())
     }
 
+    /// Starts the switcher's clip `callee` over as if freshly placed
+    /// (`SimulationState::restart_call`): a step's work, an error in a render.
+    pub(crate) fn restart_clip(&mut self, callee: CallIndex) -> Result<()> {
+        let (_, path) = self.callee_path(callee)?;
+        self.state.changeable()?.restart_call(&path);
+        Ok(())
+    }
+
     /// The step a call pulled now steps in (`SimulationState::step_generation`).
     pub(crate) fn step_generation(&self) -> u64 {
         self.state.read().step_generation

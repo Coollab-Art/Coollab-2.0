@@ -293,3 +293,162 @@ fn moving_or_removing_a_column_keeps_its_clip_shown_with_no_crossfade() {
         assert_eq!(shown_by(&simulation), column_1);
     }
 }
+
+/// A scene counting the steps it ran since its state was seeded: 1 on its first. Its count is
+/// kept in a scene it calls when `nested`, which a restart reaches as one under the clip's call.
+fn counting_steps(functions: &mut ExecutableBuilder, nested: bool) -> DataFunctionCode {
+    const STATE: StateId = StateId(0);
+    let seed = {
+        let mut pool = Pool::default();
+        let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
+        functions
+            .add(DataFunctionCode {
+                outputs: vec![DataFunctionOutput::untyped(zero)],
+                constants: pool.constants,
+                ..DataFunctionCode::default()
+            })
+            .unwrap()
+    };
+    let mut pool = Pool::default();
+    let read = |pool: &mut Pool, steps_ago: i64| {
+        Operation::StateRead(OpStateRead {
+            id: STATE,
+            steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
+            seed_arguments: Vec::new(),
+            roles: ForwardedRoles::default(),
+        })
+    };
+    let operations = vec![
+        read(&mut pool, 1),
+        Operation::MathExpression(OpMathExpression {
+            segments: bake_template("{x} + 1", &["x"]).unwrap(),
+            inputs: vec![InputPin::new(output_of(0))],
+        }),
+        Operation::StateWrite(OpStateWrite {
+            id: STATE,
+            next: UntypedInputPin { from: output_of(1) },
+            seed_arguments: Vec::new(),
+        }),
+        read(&mut pool, 0),
+    ];
+    let mut counter = DataFunctionCode {
+        outputs: vec![DataFunctionOutput::untyped(output_of(3))],
+        operations,
+        constants: pool.constants,
+        ..DataFunctionCode::default()
+    };
+    counter.states.insert(
+        STATE,
+        StateDeclaration {
+            data_type: DataType::NUMBER,
+            history_depth: NonZeroUsize::MIN,
+            seed,
+            seeded_together_with: Vec::new(),
+        },
+    );
+    if !nested {
+        return counter;
+    }
+    let counter = functions.add(counter).unwrap();
+    DataFunctionCode {
+        operations: vec![Operation::Call(OpCall {
+            function: counter,
+            arguments: Vec::new(),
+            call_site: None,
+            rate: CallRate::EveryFrame,
+        })],
+        outputs: vec![DataFunctionOutput::untyped(output_of(0))],
+        ..DataFunctionCode::default()
+    }
+}
+
+/// The count clip 0 shows after the frames showing `columns`, each frame's clock `clock_at` its
+/// index.
+fn count_shown(
+    while_hidden: WhileHidden,
+    nested: bool,
+    columns: &[usize],
+    clock_at: impl Fn(u64) -> Clock,
+) -> f64 {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(switching_clips(
+            |functions| counting_steps(functions, nested),
+            false,
+            while_hidden,
+        ))
+        .unwrap();
+    let mut shown = Vec::new();
+    for (frame, &column) in columns.iter().enumerate() {
+        shown = shown_at(
+            &mut runtime,
+            &mut simulation,
+            clock_at(frame as u64),
+            column,
+        );
+    }
+    match shown.as_slice() {
+        [Data::Value(Value::Number(NumberValue(count)))] => *count,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn every_half_second(frame: u64) -> Clock {
+    Clock::of_fixed_step(0, frame, Duration::from_millis(500), 2.0)
+}
+
+/// A restarted clip starts as if freshly placed: its state, and that of the calls under it,
+/// seeded again. A resumed one goes on from its state.
+#[test]
+fn a_restarted_clip_starts_its_state_over() {
+    for nested in [false, true] {
+        let shown =
+            |while_hidden| count_shown(while_hidden, nested, &[0, 0, 1, 1, 0], every_half_second);
+        assert_eq!(shown(WhileHidden::Restart), 1.0);
+        assert_eq!(shown(WhileHidden::Resume), 3.0);
+    }
+}
+
+/// A clip restarted on the frame of a received jump still starts its state over.
+#[test]
+fn a_clip_returning_on_a_received_jump_still_restarts() {
+    let jumping_at_frame_4 = |frame| match frame {
+        4 => every_half_second(3).jump_to(0),
+        frame => every_half_second(frame),
+    };
+    assert_eq!(
+        count_shown(
+            WhileHidden::Restart,
+            false,
+            &[0, 0, 1, 1, 0],
+            jumping_at_frame_4
+        ),
+        1.0
+    );
+}
+
+/// A jump of the clock a switcher receives - a seek - keeps its clips' states, shown or hidden,
+/// as the root keeps its own: only Reset time, restarting the whole simulation, starts them over.
+#[test]
+fn a_received_jump_keeps_the_clips_states() {
+    let jumping_at_frame_2 = |frame| match frame {
+        2 => every_half_second(1).jump_to(0),
+        frame => every_half_second(frame),
+    };
+    for while_hidden in [WhileHidden::Restart, WhileHidden::Resume] {
+        assert_eq!(
+            count_shown(while_hidden, false, &[0, 0, 0], jumping_at_frame_2),
+            3.0
+        );
+    }
+    // Hidden through the jump, then resumed.
+    assert_eq!(
+        count_shown(
+            WhileHidden::Resume,
+            false,
+            &[0, 0, 1, 0],
+            jumping_at_frame_2
+        ),
+        3.0
+    );
+}

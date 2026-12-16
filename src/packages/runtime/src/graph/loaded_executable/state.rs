@@ -94,6 +94,11 @@ impl CallPath {
         self.last.as_deref()
     }
 
+    /// Whether it is `call` or a call made under it.
+    pub(crate) fn is_within(&self, call: &CallPath) -> bool {
+        self == call || self.callers().any(|caller| caller == call)
+    }
+
     /// The calls this one is made under, from its caller to the entry.
     fn callers(&self) -> impl Iterator<Item = &CallPath> {
         std::iter::successors(self.last_link().map(|link| &link.caller), |path| {
@@ -400,6 +405,25 @@ impl SimulationState {
         let first = substepped.first_in(generation);
         steps.rate_state = Some(RateState::Substeps(substepped));
         first
+    }
+
+    /// Starts the call at `path`, and every call under it, over as if freshly placed: their states
+    /// seeded again, in another run, what they keep between pulls and what their ops keep between
+    /// frames forgotten, and the switchers among them showing what they select at once, their clips'
+    /// clocks unstarted. The steps they counted stay, never going back (`Clock::step_index`).
+    pub(crate) fn restart_call(&mut self, path: &CallPath) {
+        self.states.forget_calls_within(path);
+        for (_, steps) in (self.call_steps.iter_mut()).filter(|(call, _)| call.is_within(path)) {
+            *steps = CallSteps {
+                count: steps.count,
+                counted: steps.counted,
+                ..CallSteps::default()
+            };
+        }
+        self.calls.retain(|call, _| !call.is_within(path));
+        (ignore_poison(self.rendered_calls.get_mut())).retain(|call, _| !call.is_within(path));
+        self.switchers.retain(|(call, _), _| !call.is_within(path));
+        (ignore_poison(self.op_memory.get_mut())).retain(|(call, _), _| !call.is_within(path));
     }
 
     /// The clock of the clip at `path`, `None` before it is first shown.

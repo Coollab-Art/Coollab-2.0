@@ -104,7 +104,9 @@ pub enum WhileHidden {
     /// Its time pauses, and goes on from where it left on its return.
     #[default]
     Resume,
-    /// Its clock starts again at 0 on its return, telling it of the jump.
+    /// It starts again on its return as if freshly placed: its clock at 0, telling it of the jump,
+    /// and the states of its scene and of all it calls seeded again
+    /// (`SimulationState::restart_call`).
     Restart,
     /// Its time goes on, its scene not stepped: it returns at the time it would have reached,
     /// its state as it left it, told of the jump.
@@ -215,6 +217,18 @@ impl ClipClock {
                 jumps_on_return: false,
             });
         };
+        // Before a received jump: a clip restarting starts at 0 whatever time it receives.
+        if Self::restarts(Some(previous), mode, is_shown) {
+            return Some(ClipClock {
+                clock: Clock {
+                    step_index: previous.clock.step_index + 1,
+                    time_jump: true,
+                    ..Clock::starting_at(0, frame.frame_rate_in_hertz)
+                },
+                shown_last_step: true,
+                jumps_on_return: false,
+            });
+        }
         let with_rate = |clock: Clock| Clock {
             frame_rate_in_hertz: frame.frame_rate_in_hertz,
             ..clock
@@ -231,22 +245,11 @@ impl ClipClock {
         let next = || with_rate(previous.clock.next(frame.frame_delta));
         Some(if is_shown {
             let returns = !previous.shown_last_step;
-            let clock = match mode {
-                WhileHidden::Restart if returns => Clock {
-                    step_index: previous.clock.step_index + 1,
-                    time_jump: true,
-                    ..Clock::starting_at(0, frame.frame_rate_in_hertz)
-                },
-                WhileHidden::Resume
-                | WhileHidden::Restart
-                | WhileHidden::ContinueTime
-                | WhileHidden::KeepRunning => Clock {
+            ClipClock {
+                clock: Clock {
                     time_jump: returns && previous.jumps_on_return,
                     ..next()
                 },
-            };
-            ClipClock {
-                clock,
                 shown_last_step: true,
                 jumps_on_return: false,
             }
@@ -268,6 +271,14 @@ impl ClipClock {
                 },
             }
         })
+    }
+
+    /// Whether a clip whose clock was `previous`, hidden as `mode` says, restarts this step: shown
+    /// again after being hidden, in `WhileHidden::Restart`.
+    fn restarts(previous: Option<ClipClock>, mode: WhileHidden, is_shown: bool) -> bool {
+        mode == WhileHidden::Restart
+            && is_shown
+            && previous.is_some_and(|previous| !previous.shown_last_step)
     }
 }
 
@@ -560,6 +571,9 @@ impl OpSwitcher {
             let call = SwitcherCallee::Clip(index).call(self)?;
             let previous = ctx.clip_clock(call)?;
             let is_shown = showing.contains(&index);
+            if ClipClock::restarts(previous, clip.while_hidden, is_shown) {
+                ctx.restart_clip(call)?;
+            }
             *clock = ClipClock::advanced(previous, clip.while_hidden, is_shown, &frame);
             let Some(advanced) = *clock else { continue };
             // A hidden clip's clock left as it was is not written again.
