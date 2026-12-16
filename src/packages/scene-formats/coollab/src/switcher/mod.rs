@@ -56,9 +56,29 @@ pub struct Switcher {
     pub settings: SwitcherSettings,
     /// In any order: they stack by their `order`.
     pub layers: Vec<Layer>,
-    /// In any order. Two clips in one cell, which a merge of two sessions can make, show the one
-    /// of the smaller id.
+    /// In any order. Of two clips in one cell, which a merge of two sessions can make, the one of
+    /// the smaller id shows ([`Switcher::clips_winning_their_cell`]).
     pub clips: Vec<Clip>,
+}
+
+/// A cell of a Switcher's grid: a layer, and a column of it, each by its id, so moving or adding
+/// a column or a layer moves no clip.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+pub struct GridCell {
+    pub layer: LayerId,
+    pub column: GridColumnId,
 }
 
 /// A Switcher scene's settings.
@@ -84,6 +104,24 @@ impl SwitcherSettings {
     pub fn column_index(&self, id: GridColumnId) -> Option<usize> {
         self.columns.iter().position(|column| column.id == id)
     }
+
+    /// What the column `id` is called: its name, else its place from 1; `None` once it is
+    /// removed.
+    pub fn column_label(&self, id: GridColumnId) -> Option<String> {
+        let (index, column) = indexed(&self.columns).find(|(_, column)| column.id == id)?;
+        Some(column_label(index, column))
+    }
+}
+
+/// What the column `column`, at `index` among its Switcher's, is called: its name, else its
+/// place from 1.
+fn column_label(index: i64, column: &GridColumn) -> String {
+    (column.name.clone()).unwrap_or_else(|| (index + 1).to_string())
+}
+
+/// `columns`, each with its place among them, from 0.
+fn indexed(columns: &[GridColumn]) -> impl Iterator<Item = (i64, &GridColumn)> {
+    (0_i64..).zip(columns)
 }
 
 /// A row of a Switcher scene's grid: one clip shown at a time, switched through its transition,
@@ -103,8 +141,7 @@ pub struct Layer {
 /// A clip: a placement in a cell of the grid, nothing arriving at its inputs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Clip {
-    /// Its layer, and its column there.
-    pub cell: (LayerId, GridColumnId),
+    pub cell: GridCell,
     pub placement: Placement,
     /// What it does while its layer shows another; `None` for its Switcher's default.
     pub while_hidden: Option<WhileHidden>,
@@ -132,11 +169,16 @@ pub fn blend_input() -> SlotId {
     SlotId::new(BLEND_INPUT).unwrap()
 }
 
+#[expect(clippy::unwrap_used, reason = "a constant following the id convention")]
+pub fn selection_input_id() -> SlotId {
+    SlotId::new(SELECTION_INPUT).unwrap()
+}
+
 /// The values a layer holds, edited in its Inspector, each read from its scene's value store
 /// under the layer's id: the column it shows, of a Switcher of `columns`, and how long a
 /// transition lasts.
 pub fn layer_inputs(columns: &[GridColumn]) -> Result<Vec<InputSlot>> {
-    let selection = selection_input(columns)?;
+    let selection = selection_slot(columns);
     let duration_type = LeafType::single(ValueType::Number);
     let duration = InputSlot::new(InputSlotContract::new(
         SlotId::new(TRANSITION_DURATION_INPUT)?,
@@ -162,9 +204,9 @@ pub fn layer_inputs(columns: &[GridColumn]) -> Result<Vec<InputSlot>> {
 
 /// A layer's selection, of a Switcher of `columns`: an Enum of [`selection_options`], starting
 /// on `None`.
-fn selection_input(columns: &[GridColumn]) -> Result<InputSlot> {
-    Ok(InputSlot::new(InputSlotContract::new(
-        SlotId::new(SELECTION_INPUT)?,
+fn selection_slot(columns: &[GridColumn]) -> InputSlot {
+    InputSlot::new(InputSlotContract::new(
+        selection_input_id(),
         LeafType::single(ValueType::Enum),
         AcceptedEncodings::only(Encoding::Enum),
     ))
@@ -172,18 +214,40 @@ fn selection_input(columns: &[GridColumn]) -> Result<InputSlot> {
         Value::Enum(EnumValue::from_option(&no_column())),
         EditingSpec::of_options(selection_options(columns)),
     )
-    .with_label(Some("Selection".to_owned()), None))
+    .with_label(Some("Selection".to_owned()), None)
 }
 
 /// The options of a layer's selection, of a Switcher of `columns`: `None`, then each column,
 /// labelled by its id, shown by its name, else its number.
 pub fn selection_options(columns: &[GridColumn]) -> Vec<EnumOption> {
-    let columns = (columns.iter().zip(0_i64..)).map(|(column, index)| EnumOption {
+    let columns = indexed(columns).map(|(index, column)| column_option(index, column));
+    std::iter::once(no_column()).chain(columns).collect()
+}
+
+/// The value of a layer's selection, of a Switcher of `columns`, showing `column`, nothing for
+/// `None`. A column it has not - removed meanwhile - shows nothing, as it would once removed.
+pub fn selection_value(columns: &[GridColumn], column: Option<GridColumnId>) -> Value {
+    let option = match column {
+        None => no_column(),
+        Some(id) => match indexed(columns).find(|(_, column)| column.id == id) {
+            Some((index, column)) => column_option(index, column),
+            None => EnumOption {
+                as_int: -1,
+                as_string: id.to_string(),
+                shown_as: None,
+            },
+        },
+    };
+    Value::Enum(EnumValue::from_option(&option))
+}
+
+/// The option of a selection naming `column`, at `index` among its Switcher's columns.
+fn column_option(index: i64, column: &GridColumn) -> EnumOption {
+    EnumOption {
         as_int: index,
         as_string: column.id.to_string(),
-        shown_as: Some((column.name.clone()).unwrap_or_else(|| (index + 1).to_string())),
-    });
-    std::iter::once(no_column()).chain(columns).collect()
+        shown_as: Some(column_label(index, column)),
+    }
 }
 
 /// The option of a selection naming no column, which empties its layer.
@@ -244,7 +308,7 @@ impl Switcher {
                 hash_placement(&nested.placement, &mut hasher);
             }
         }
-        for clip in self.shown_clips() {
+        for clip in self.clips_winning_their_cell().into_values() {
             let Clip {
                 cell,
                 placement,
@@ -263,22 +327,34 @@ impl Switcher {
         layers
     }
 
-    /// The clip each cell shows, by its id: of two in one cell, the one of the smaller id.
-    fn shown_clips(&self) -> Vec<&Clip> {
-        let mut clips: Vec<&Clip> = self.clips.iter().collect();
-        clips.sort_by_key(|clip| clip.placement.id);
-        let mut shown: Vec<&Clip> = Vec::new();
-        for clip in clips {
-            if !shown.iter().any(|known| known.cell == clip.cell) {
-                shown.push(clip);
-            }
+    /// The clip of each cell holding one: of two in one cell, which a merge of two sessions can
+    /// make, the one of the smaller id, the other never shown. Orphaned clips included
+    /// ([`Self::orphaned_clips`]).
+    pub fn clips_winning_their_cell(&self) -> BTreeMap<GridCell, &Clip> {
+        let mut winning: BTreeMap<GridCell, &Clip> = BTreeMap::new();
+        for clip in &self.clips {
+            winning
+                .entry(clip.cell)
+                .and_modify(|known| {
+                    if clip.placement.id < known.placement.id {
+                        *known = clip;
+                    }
+                })
+                .or_insert(clip);
         }
-        shown
+        winning
     }
 
-    /// The clips `layer` shows, by their id.
-    fn clips_of(&self, layer: LayerId) -> impl Iterator<Item = &Clip> {
-        (self.shown_clips().into_iter()).filter(move |clip| clip.cell.0 == layer)
+    /// Whether `cell` is one of its cells: its layer and its column are there.
+    pub fn has_cell(&self, cell: GridCell) -> bool {
+        (self.layers.iter()).any(|layer| layer.id == cell.layer)
+            && self.settings.column_index(cell.column).is_some()
+    }
+
+    /// The clips in no cell of it, their layer or their column removed by another session
+    /// meanwhile, which a merge can leave: they show nowhere.
+    pub fn orphaned_clips(&self) -> impl Iterator<Item = &Clip> {
+        (self.clips.iter()).filter(|clip| !self.has_cell(clip.cell))
     }
 }
 
@@ -347,13 +423,14 @@ impl SwitcherScene {
         let mut lowering = self.lowering(&host);
         let mut warnings = Vec::new();
         let mut composite = unwired_image_data(graph).into_output_pin();
+        let winning = self.switcher.clips_winning_their_cell();
         for layer in self.switcher.stacked_layers() {
             let located = |error: Error| {
                 (error.context(format!("the layer '{}'", layer.name)))
                     .attach(layer.id.as_authored())
             };
             let (layer_composite, layer_warnings) = self
-                .lower_layer(graph, &mut lowering, layer, composite)
+                .lower_layer(graph, &mut lowering, (layer, &winning), composite)
                 .map_err(located)?;
             composite = layer_composite;
             warnings.extend(layer_warnings.into_iter().map(located));
@@ -375,16 +452,16 @@ impl SwitcherScene {
         )
     }
 
-    /// `layer` into `graph`, its image composited over `below` through its blend, placed by
-    /// `lowering`: the composite, and its warnings.
+    /// `layer` into `graph`, showing its clips among `winning`, its image composited over `below`
+    /// through its blend, placed by `lowering`: the composite, and its warnings.
     fn lower_layer<'a>(
         &'a self,
         graph: &mut HirGraph,
         lowering: &mut SceneLowering<'a>,
-        layer: &'a Layer,
+        (layer, winning): (&'a Layer, &BTreeMap<GridCell, &Clip>),
         below: OutputPin<TypedAtConstruction>,
     ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
-        let (shown, mut warnings) = self.place_switcher(graph, layer)?;
+        let (shown, mut warnings) = self.place_switcher(graph, layer, winning)?;
         let blend = (layer.nested.get(&blend_input()))
             .with_internal_context(|| format!("the layer '{}' has no blend", layer.name))?;
         let parts = archetype_inputs(&self.scenes, &blend.placement)?;
@@ -411,11 +488,13 @@ impl SwitcherScene {
         Ok((composite, warnings))
     }
 
-    /// The `HirSwitcher` of `layer` into `graph`: the image it shows, and its warnings.
+    /// The `HirSwitcher` of `layer` into `graph`, its clips those of `winning` in its cells: the
+    /// image it shows, and its warnings.
     fn place_switcher(
         &self,
         graph: &mut HirGraph,
         layer: &Layer,
+        winning: &BTreeMap<GridCell, &Clip>,
     ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
         let inputs = layer_inputs(&self.switcher.settings.columns)?;
         let mut warnings = Vec::new();
@@ -430,13 +509,13 @@ impl SwitcherScene {
         for column in columns {
             switcher.add_column(column.id.as_authored())?;
         }
-        for clip in self.switcher.clips_of(layer.id) {
-            // A clip of a column removed meanwhile, which a merge of two sessions can leave,
-            // shows nowhere, as one of a layer removed does.
-            let column = clip.cell.1;
-            if self.switcher.settings.column_index(column).is_none() {
+        for clip in winning.values().filter(|clip| clip.cell.layer == layer.id) {
+            // An orphaned clip, of a column removed meanwhile, shows nowhere, as one of a layer
+            // removed does.
+            if !self.switcher.has_cell(clip.cell) {
                 continue;
             }
+            let column = clip.cell.column;
             let (body, clip_warnings) = self.clip_body(&clip.placement)?;
             warnings.extend(clip_warnings);
             let while_hidden = (clip.while_hidden).unwrap_or(self.switcher.settings.while_hidden);

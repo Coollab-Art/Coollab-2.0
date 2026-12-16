@@ -10,7 +10,7 @@ use crate::coollab_tests::{
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex};
 use coollab_formats::{
-    Clip, CompileTimeValues, GRAPH_UI_NODE_PIN, GridColumn, GridColumnId, Layer, LayerId,
+    Clip, CompileTimeValues, GRAPH_UI_NODE_PIN, GridCell, GridColumn, GridColumnId, Layer, LayerId,
     NestedUiPlacement, Placement, SELECTION_INPUT, StoredKind, Switcher, SwitcherScene,
     SwitcherSettings, blend_input, selection_options,
 };
@@ -63,12 +63,15 @@ pub fn test() -> Result<Project> {
         ],
         clips: vec![
             Clip {
-                cell: (bottom, column),
+                cell: GridCell {
+                    layer: bottom,
+                    column,
+                },
                 placement: placement(ScenePlacementId::new(3, 0), SQUARES, "squares"),
                 while_hidden: None,
             },
             Clip {
-                cell: (top, column),
+                cell: GridCell { layer: top, column },
                 placement: placement(ScenePlacementId::new(3, 1), DISK, "disk"),
                 while_hidden: None,
             },

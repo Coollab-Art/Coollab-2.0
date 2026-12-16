@@ -13,36 +13,16 @@ use super::{
     AuthoredSceneSpec, Changes, Derived, Document, InputValues, NestedAt, NestedPath,
     NestedPlacement, NodeId, Placement, PlacementAt, PlacementView, SceneId, UiNodeKind, store,
 };
+pub use coollab_formats::GridCell;
 use coollab_formats::{
     Clip, GridColumnId, Layer, LayerId, Switcher, SwitcherSettings, layer_inputs,
 };
 use egui_noodle::InputId;
 use runtime::operations::prelude::WhileHidden;
-use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{Interface, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result, ResultExt, internal_error};
-
-/// A cell of a Switcher's grid: a layer, and a column of it, each by its id, so moving or adding
-/// a column or a layer moves no clip.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    Serialize,
-    Deserialize,
-    schemars::JsonSchema,
-)]
-pub struct GridCell {
-    pub layer: LayerId,
-    pub column: GridColumnId,
-}
 
 /// A Switcher scene as the editor shows it.
 pub struct SwitcherSource {
@@ -262,7 +242,7 @@ impl Document {
             .collect();
         let clips = (source.clips.values())
             .map(|clip| Clip {
-                cell: (clip.cell.layer, clip.cell.column),
+                cell: clip.cell,
                 placement: compiled_placement(&clip.placement),
                 while_hidden: clip.while_hidden,
             })
@@ -584,7 +564,7 @@ mod tests {
         assert!(view.derived().interface().is_some());
         let switcher = document.to_switcher(scene).unwrap();
         assert_eq!(switcher.clips.len(), 1);
-        assert_eq!(switcher.clips[0].cell, (layer, columns[1]));
+        assert_eq!(switcher.clips[0].cell, GridCell { layer, column: columns[1] });
     }
 
     #[test]

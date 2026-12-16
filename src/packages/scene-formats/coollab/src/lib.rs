@@ -61,9 +61,10 @@ pub use particle_scene::{
 };
 pub use scene_format::PlacedAs;
 pub use switcher::{
-    BLEND_INPUT, Clip, GridColumn, GridColumnId, Layer, LayerId, SELECTION_INPUT, Switcher,
-    SwitcherScene, SwitcherSettings, TRANSITION_DURATION_INPUT, TRANSITION_INPUT, blend_input,
-    layer_inputs, selection_options, transition_input,
+    BLEND_INPUT, Clip, GridCell, GridColumn, GridColumnId, Layer, LayerId, SELECTION_INPUT,
+    Switcher, SwitcherScene, SwitcherSettings, TRANSITION_DURATION_INPUT, TRANSITION_INPUT,
+    blend_input, layer_inputs, selection_input_id, selection_options, selection_value,
+    transition_input,
 };
 pub use ui_node_kind::{
     AuthoredSceneKind, CompileTimeValues, DEFAULT_FUNCTION_INPUT, EntryToPlace, GRAPH_UI_NODE_PIN,

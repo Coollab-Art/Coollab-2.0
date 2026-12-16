@@ -166,7 +166,10 @@ fn column(counter: u64) -> GridColumn {
 /// A clip of `scene` in the column `column` of the layer `layer`, of id `counter`.
 fn clip(layer: u64, column: u64, counter: u64, scene: SceneId) -> Clip {
     Clip {
-        cell: (LayerId::new(2, layer), GridColumnId::new(3, column)),
+        cell: GridCell {
+            layer: LayerId::new(2, layer),
+            column: GridColumnId::new(3, column),
+        },
         placement: placement(counter, scene, &format!("clip {counter}")),
         while_hidden: None,
     }
@@ -442,4 +445,51 @@ fn a_selection_of_a_removed_column_shows_nothing() {
     switcher.settings.columns.remove(0);
     assert_eq!(shown_column(switcher.clone(), &options[1]).0, -1);
     assert_eq!(shown_column(switcher, &options[0]).0, -1);
+}
+
+/// The value selecting a column is that column's option, `None` the first; one selecting a column
+/// removed meanwhile selects nothing.
+#[test]
+fn a_selection_value_names_its_column() {
+    let columns: Vec<GridColumn> = (0..3).map(column).collect();
+    let options = selection_options(&columns);
+    let option = |index: usize| Value::Enum(EnumValue::from_option(&options[index]));
+    assert_eq!(selection_value(&columns, Some(columns[1].id)), option(2));
+    assert_eq!(selection_value(&columns, None), option(0));
+    let Value::Enum(removed) = selection_value(&columns[1..], Some(columns[0].id)) else {
+        panic!("a selection is an Enum");
+    };
+    let read = EnumLabels {
+        labels: (columns[1..].iter())
+            .map(|column| column.id.to_string())
+            .collect(),
+        off_list: Some(-1),
+    };
+    assert_eq!(read.position_of(&removed).unwrap(), -1);
+}
+
+/// A clip whose layer or column another session removed is orphaned: it sits in no cell.
+#[test]
+fn a_clip_out_of_the_grid_is_orphaned() {
+    let switcher = switcher(
+        vec![layer(1, 0.0, false)],
+        vec![clip(1, 0, 1, RED), clip(1, 7, 2, RED), clip(9, 0, 3, RED)],
+    );
+    let orphaned: Vec<_> = (switcher.orphaned_clips())
+        .map(|clip| clip.placement.id)
+        .collect();
+    assert_eq!(orphaned, [2, 3].map(|counter| ScenePlacementId::new(1, counter)));
+}
+
+/// Of the clips a merge put in one cell, the one of the smaller id wins it, whatever their order.
+#[test]
+fn the_clip_of_the_smaller_id_wins_its_cell() {
+    let switcher = switcher(
+        vec![layer(1, 0.0, false)],
+        vec![clip(1, 0, 3, RED), clip(1, 0, 1, BLUE), clip(1, 0, 2, RED)],
+    );
+    let winning = switcher.clips_winning_their_cell();
+    assert_eq!(winning.len(), 1);
+    let winner = winning.values().next().unwrap();
+    assert_eq!(winner.placement.id, ScenePlacementId::new(1, 1));
 }
