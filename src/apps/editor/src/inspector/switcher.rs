@@ -65,19 +65,15 @@ pub(super) fn show_in_switcher(
     let default = switcher.settings().while_hidden;
     ui.horizontal(|ui| {
         ui.label("While hidden");
-        let shown = while_hidden.map_or_else(
-            || format!("{} (the Switcher's)", default.label()),
-            |while_hidden| while_hidden.label().to_owned(),
-        );
+        let choices = while_hidden_choices(default);
+        let shown = (choices.iter())
+            .find(|(choice, _)| *choice == while_hidden)
+            .map(|(_, label)| label.clone())
+            .unwrap_or_default();
         egui::ComboBox::from_id_salt(("clip_while_hidden", id))
             .selected_text(shown)
             .show_ui(ui, |ui| {
-                let choices = std::iter::once(None).chain(WhileHidden::iter().map(Some));
-                for choice in choices {
-                    let label = choice.map_or_else(
-                        || format!("The Switcher's ({})", default.label()),
-                        |choice| choice.label().to_owned(),
-                    );
+                for (choice, label) in choices {
                     if ui.selectable_label(choice == while_hidden, label).clicked() {
                         commands.push(SetWhileHidden {
                             of: WhileHiddenOf::Clip {
@@ -96,6 +92,14 @@ pub(super) fn show_in_switcher(
         context.bake_decisions,
         commands,
     );
+}
+
+/// What a clip can do while hidden, each with its label: `None` follows its Switcher's
+/// `default`.
+pub(crate) fn while_hidden_choices(default: WhileHidden) -> Vec<(Option<WhileHidden>, String)> {
+    let follow_the_switcher = (None, format!("The Switcher's ({})", default.label()));
+    let own = WhileHidden::iter().map(|choice| (Some(choice), choice.label().to_owned()));
+    std::iter::once(follow_the_switcher).chain(own).collect()
 }
 
 /// The layer `layer`: its values, its transition and its blend, each picked and its values below

@@ -111,6 +111,13 @@ impl SwitcherSettings {
         let (index, column) = indexed(&self.columns).find(|(_, column)| column.id == id)?;
         Some(column_label(index, column))
     }
+
+    /// What each of its columns is called ([`Self::column_label`]), left to right.
+    pub fn column_labels(&self) -> Vec<String> {
+        (indexed(&self.columns))
+            .map(|(index, column)| column_label(index, column))
+            .collect()
+    }
 }
 
 /// What the column `column`, at `index` among its Switcher's, is called: its name, else its

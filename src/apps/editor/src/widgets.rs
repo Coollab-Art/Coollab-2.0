@@ -116,6 +116,37 @@ pub fn text_field_committed_on_blur(
     (response, committed)
 }
 
+/// What a name renamed in place ([`rename_in_place`]) came to this frame.
+#[derive(Debug, PartialEq)]
+pub enum Renaming {
+    /// Still typed.
+    Typing,
+    /// Escape pressed, or the field left with the name unchanged.
+    Cancelled,
+    /// The field left with another name: trimmed, maybe empty.
+    Renamed(String),
+}
+
+/// A text field in place of a name, `stored`, holding the focus while `typed` is typed: until
+/// Escape, or until the field is left.
+pub fn rename_in_place(ui: &mut Ui, typed: &mut String, stored: &str, width: f32) -> Renaming {
+    let response = ui.add(TextEdit::singleline(typed).desired_width(width));
+    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+        return Renaming::Cancelled;
+    }
+    if response.lost_focus() {
+        let name = typed.trim();
+        if name == stored {
+            return Renaming::Cancelled;
+        }
+        return Renaming::Renamed(name.to_owned());
+    }
+    // Not on the frame it lost focus: requested then, the focus would stay on its id once the
+    // name shown replaces it.
+    response.request_focus();
+    Renaming::Typing
+}
+
 /// How many lines a text field holds.
 #[derive(Clone, Copy)]
 pub enum Lines {

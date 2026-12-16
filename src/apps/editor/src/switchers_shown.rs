@@ -38,7 +38,7 @@ impl SwitchersShown {
 
     /// What `layer` of the Switcher `scene` shows in one of the calls of it the preview runs;
     /// nothing where it runs none.
-    pub fn clips_of(&self, document: &Document, scene: SceneId, layer: LayerId) -> ShownClips {
+    pub fn shown_clips_of(&self, document: &Document, scene: SceneId, layer: LayerId) -> ShownClips {
         let Some(shown) = self.by_layer.get(&layer.as_authored()).and_then(|calls| calls.first()) else {
             return ShownClips::default();
         };

@@ -28,6 +28,9 @@ impl Command for RenameLayer {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
+        if self.name.trim().is_empty() {
+            return Availability::unavailable("a layer needs a name");
+        }
         Availability::from(&switcher_of_layer(ctx, self.layer))
     }
 

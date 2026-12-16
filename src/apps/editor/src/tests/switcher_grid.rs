@@ -7,7 +7,7 @@ use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, ConnectToOutput, SetSlotValue};
 use crate::command::commands::scene::{Add, NewScene, Show};
 use crate::command::commands::switcher::FillCell;
-use crate::command::commands::{SceneToRun, controllers, virtual_controller};
+use crate::command::commands::{Placing, SceneToRun, controllers, virtual_controller};
 use crate::document::test_support::entry_id;
 use crate::document::{GridCell, HolderId, NodeId, SceneId, ValueAddress};
 use crate::node_graph::{GridSelection, ViewSelection, cell_label};
@@ -245,7 +245,7 @@ fn a_generator_s_thumbnail_follows_its_edits() {
                 layer,
                 column: columns[0],
             },
-            place: SceneToRun::Scene(generator),
+            place: Placing::Scene(SceneToRun::Scene(generator)),
         })
         .unwrap();
     let effect_clip = fill(

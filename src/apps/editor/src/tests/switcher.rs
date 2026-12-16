@@ -6,9 +6,10 @@ use crate::command::commands::graph::{PickScene, SetSlotValue};
 use crate::command::commands::scene::{Add, NewScene};
 use crate::command::commands::switcher::{
     AddColumn, AddLayer, FillCell, MoveClip, MoveColumn, MoveLayer, RemoveClip, RemoveColumn,
-    RemoveLayer,
+    RemoveLayer, RenameLayer,
 };
-use crate::command::{Command, CommandCompletion};
+use crate::command::commands::Placing;
+use crate::command::{Command, CommandCompletion, Refusal};
 use crate::document::test_support::entry_id;
 use crate::document::{GridCell, HolderId, NodeId, PlacementAt, SceneId};
 use crate::test_harness::TestEditor;
@@ -79,6 +80,43 @@ fn a_new_switcher_has_a_layer_with_a_transition_and_a_blend() {
             .placement(NodeId::placing(held.placement.id));
         assert!(at.unwrap().derived().interface().is_some());
     }
+}
+
+/// A cell holds only a scene: a node of a graph's own dropped on it is refused, saying why - what
+/// the editor toasts.
+#[test]
+fn a_cell_refuses_a_node_of_a_graph_s_own_saying_why() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = add_switcher(&mut editor);
+    let cell = GridCell {
+        layer,
+        column: columns(&editor, scene)[0],
+    };
+    let fill = FillCell {
+        scene,
+        cell,
+        place: Placing::Intrinsic("value.number".to_owned()),
+    };
+    assert!(matches!(
+        editor.try_run_command(fill),
+        Ok(CommandCompletion::Unavailable {
+            refusal: Refusal::Blocked,
+            ..
+        })
+    ));
+    assert!(editor.document().switcher(scene).unwrap().clips().is_empty());
+}
+
+/// A layer renamed to nothing keeps its name.
+#[test]
+fn a_layer_is_never_renamed_to_nothing() {
+    let mut editor = TestEditor::new();
+    let (_, layer) = add_switcher(&mut editor);
+    let blank = RenameLayer {
+        layer,
+        name: " ".to_owned(),
+    };
+    assert!(is_unavailable(&mut editor, blank));
 }
 
 /// A clip filled, moved and removed, each undone and redone.

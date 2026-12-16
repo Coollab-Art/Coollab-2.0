@@ -306,15 +306,13 @@ pub fn show_nodes_menu_modal(
                 input,
             });
         }
-        (
-            Some(MenuAction::Place {
-                placing: Placing::Scene(place),
-                ..
-            }),
-            NodesMenuRequest::Cell { scene, cell },
-        ) => commands.push(commands::switcher::FillCell { scene, cell, place }),
-        // Only scenes are offered for a cell.
-        (Some(MenuAction::Place { .. }), NodesMenuRequest::Cell { .. }) => {}
+        (Some(MenuAction::Place { placing, .. }), NodesMenuRequest::Cell { scene, cell }) => {
+            commands.push(commands::switcher::FillCell {
+                scene,
+                cell,
+                place: placing,
+            });
+        }
         (Some(MenuAction::ImportFiles(format)), NodesMenuRequest::Canvas(place_at)) => {
             commands.push(commands::project::ImportDialog {
                 filter: FileFilter::Format(format),

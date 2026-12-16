@@ -9,8 +9,8 @@
 use crate::command::{CommandQueue, commands};
 use crate::command_button::command_button_with;
 use crate::document::{Document, SceneId};
-use crate::widgets::context_menu;
-use egui::{Button, Key, Ui};
+use crate::widgets::{Renaming, context_menu, rename_in_place};
+use egui::{Button, Ui};
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -24,21 +24,15 @@ pub(super) fn show(
         for (id, scene) in document.viewed_scenes() {
             match renaming {
                 Some((renamed, name)) if *renamed == id => {
-                    let response = ui.add(egui::TextEdit::singleline(name).desired_width(120.0));
-                    if ui.input(|input| input.key_pressed(Key::Escape)) {
-                        *renaming = None;
-                    } else if response.lost_focus() {
-                        if !name.trim().is_empty() && name != scene.name() {
-                            commands.push(commands::scene::Rename {
-                                scene: id,
-                                name: name.trim().to_owned(),
-                            });
+                    match rename_in_place(ui, name, scene.name(), 120.0) {
+                        Renaming::Typing => {}
+                        Renaming::Cancelled => *renaming = None,
+                        Renaming::Renamed(name) => {
+                            if !name.is_empty() {
+                                commands.push(commands::scene::Rename { scene: id, name });
+                            }
+                            *renaming = None;
                         }
-                        *renaming = None;
-                    } else {
-                        // Not on the frame it lost focus: requested then, the
-                        // focus would stay on its id once the label replaces it.
-                        response.request_focus();
                     }
                 }
                 _ => {
