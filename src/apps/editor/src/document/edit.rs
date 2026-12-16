@@ -197,7 +197,8 @@ pub enum Edit {
         values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     },
     /// With those it owns, and every wire touching it, those the graph hides included - into an
-    /// input the UiNode lost.
+    /// input the UiNode lost. A Switcher's clip, or a placement nested in a clip or a layer, goes
+    /// with what is nested in it, and the mappings onto them.
     RemoveNode(NodeId),
     /// The wire's input must be free. `conversion` is stored on it: the one of the wire it copies,
     /// or for a new one what connecting it stores (`Document::conversion_on_plugging`).
@@ -299,8 +300,6 @@ pub enum Edit {
         id: NodeId,
         to: GridCell,
     },
-    /// With what is nested in it, and the mappings onto them.
-    RemoveClip(NodeId),
     /// What the clip `id` does while its layer shows another: `None` for its Switcher's default.
     SetClipWhileHidden {
         id: NodeId,
@@ -408,18 +407,36 @@ impl Edit {
         let verify_cell = |scene: SceneId, cell: GridCell, doing: &str| {
             if !verify_switcher(scene, doing)?.has_cell(cell) {
                 return Err(internal_error!(
-                    "{doing} the cell of layer {} and column {} of scene {scene}, which it does not have",
+                    "{doing} scene {scene}, which has no cell of layer {} and column {}",
                     cell.layer,
                     cell.column
                 ));
             }
             Ok(())
         };
-        let layer_scene = |id: LayerId, doing: &str| {
+        let verify_column = |scene: SceneId, column: GridColumnId, doing: &str| {
+            let switcher = verify_switcher(scene, doing)?;
+            if switcher.settings.column_index(column).is_none() {
+                return Err(internal_error!(
+                    "{doing} scene {scene}, which has no column {column}"
+                ));
+            }
+            Ok(switcher)
+        };
+        // Where the clip `id` is stored, and its scene.
+        let verify_clip = |id: NodeId, doing: &str| {
+            let (scene, at) = document.stored_at(id)?;
+            if at.kind != HolderKind::Clip || !at.inputs.is_empty() {
+                return Err(internal_error!("{doing} node {id}, which is no clip"));
+            }
+            Ok((scene, at))
+        };
+        // Where the layer `id` is stored, and its scene.
+        let verify_layer = |id: LayerId, doing: &str| {
             let scene = (document.scene_of(id))
                 .with_internal_context(|| format!("{doing} layer {id}, which is in no scene"))?;
             verify_switcher(scene, doing)?;
-            Ok::<_, utils::Error>(scene)
+            Ok::<_, utils::Error>((scene, StoredAt::root(HolderKind::Layer, id.into())))
         };
         // Where an authored table is stored: a UiNode's, in its holder's map.
         let stored_table = |table: &TableAt| -> Result<(SceneId, Option<StoredAt>)> {
@@ -677,19 +694,10 @@ impl Edit {
                 pos,
             } => {
                 verify_graph(scene, "adding a node to")?;
-                if document.contains(id) {
-                    return Err(internal_error!(
-                        "adding node {id}, which the document already holds"
-                    ));
-                }
-                let placing = &kind;
-                document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
-                document.verify_may_hold(scene, placing)?;
-                store::insert_node(loro, scene, id, &kind, pos)?;
-                let at = StoredAt::root(HolderKind::Node, id.into());
-                for (input, default) in document.defaults_copied_onto(placing, None) {
-                    store::set_slot_value(loro, scene, &at, input, Some(&default))?;
-                }
+                add_placing(document, (scene, id), &kind, || {
+                    store::insert_node(loro, scene, id, &kind, pos)?;
+                    Ok(StoredAt::root(HolderKind::Node, id.into()))
+                })?;
             }
             Edit::AddOwned {
                 id,
@@ -705,28 +713,19 @@ impl Edit {
                     .with_internal_context(|| {
                         format!("adding a node to scene {scene}, which is not authored")
                     })?;
-                if document.contains(id) {
-                    return Err(internal_error!(
-                        "adding node {id}, which the document already holds"
-                    ));
-                }
-                let placing = &kind;
-                document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
-                document.verify_may_hold(scene, placing)?;
-                store::insert_owned(
-                    loro,
-                    scene,
-                    &owner,
-                    &input,
-                    id,
-                    output,
-                    &kind,
-                    &values_set_by_owner,
-                )?;
-                let at = owner.nested_in(&input);
-                for (input, default) in document.defaults_copied_onto(placing, None) {
-                    store::set_slot_value(loro, scene, &at, input, Some(&default))?;
-                }
+                add_placing(document, (scene, id), &kind, || {
+                    store::insert_owned(
+                        loro,
+                        scene,
+                        &owner,
+                        &input,
+                        id,
+                        output,
+                        &kind,
+                        &values_set_by_owner,
+                    )?;
+                    Ok(owner.nested_in(&input))
+                })?;
             }
             Edit::RemoveNode(id) if document.switcher_source_of(id).is_some() => {
                 let (scene, at) = document.stored_at(id)?;
@@ -829,10 +828,9 @@ impl Edit {
             }
             Edit::SetKind { id, kind } => {
                 let (scene, at) = document.stored_at(id)?;
-                let placing = &kind;
-                document.verify_places_no_cycle(scene, placing.scene().as_slice())?;
-                document.verify_may_hold(scene, placing)?;
-                for (input, default) in document.defaults_copied_onto(placing, Some(id)) {
+                document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
+                document.verify_may_hold(scene, &kind)?;
+                for (input, default) in document.defaults_copied_onto(&kind, Some(id)) {
                     store::set_slot_value(loro, scene, &at, input, Some(&default))?;
                 }
                 store::set_kind(loro, scene, &at, &kind)?;
@@ -883,36 +881,22 @@ impl Edit {
                 kind,
             } => {
                 verify_cell(scene, cell, "adding a clip to")?;
-                if document.contains(id) {
-                    return Err(internal_error!(
-                        "adding clip {id}, which the document already holds"
-                    ));
-                }
                 if !matches!(kind, StoredKind::Placement(_)) {
                     return Err(internal_error!("adding clip {id}, which places no scene"));
                 }
-                document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
-                document.verify_may_hold(scene, &kind)?;
-                store::insert_clip(loro, scene, id, cell, &kind)?;
-                let at = StoredAt::root(HolderKind::Clip, id.into());
-                for (input, default) in document.defaults_copied_onto(&kind, None) {
-                    store::set_slot_value(loro, scene, &at, input, Some(&default))?;
-                }
+                add_placing(document, (scene, id), &kind, || {
+                    store::insert_clip(loro, scene, id, cell, &kind)?;
+                    Ok(StoredAt::root(HolderKind::Clip, id.into()))
+                })?;
             }
             Edit::MoveClip { id, to } => {
-                let scene = scene_of(id, "moving")?;
+                let (scene, at) = verify_clip(id, "moving")?;
                 verify_cell(scene, to, "moving a clip to")?;
-                store::set_clip_cell(loro, scene, id, to)?;
-            }
-            Edit::RemoveClip(id) => {
-                let scene = scene_of(id, "removing")?;
-                verify_switcher(scene, "removing a clip from")?;
-                document.remove_mappings_onto(&document.nested_in(id))?;
-                store::remove_clip(loro, scene, id)?;
+                store::set_clip_cell(loro, scene, &at, to)?;
             }
             Edit::SetClipWhileHidden { id, while_hidden } => {
-                let scene = scene_of(id, "setting what a clip does while hidden of")?;
-                store::set_clip_while_hidden(loro, scene, id, while_hidden)?;
+                let (scene, at) = verify_clip(id, "setting what it does while hidden of")?;
+                store::set_clip_while_hidden(loro, scene, &at, while_hidden)?;
             }
             Edit::AddLayer {
                 scene,
@@ -929,7 +913,7 @@ impl Edit {
                 store::insert_layer(loro, scene, id, &name, order)?;
             }
             Edit::RemoveLayer(id) => {
-                let scene = layer_scene(id, "removing")?;
+                let (scene, at) = verify_layer(id, "removing")?;
                 let switcher = verify_switcher(scene, "removing a layer from")?;
                 let mut removed = document.nested_in(id);
                 let clips: Vec<NodeId> = (switcher.clips.iter())
@@ -941,15 +925,17 @@ impl Edit {
                 }
                 document.remove_mappings_onto(&removed)?;
                 for clip in clips {
-                    store::remove_clip(loro, scene, clip)?;
+                    store::remove_node(loro, scene, &StoredAt::root(HolderKind::Clip, clip.into()))?;
                 }
-                store::remove_layer(loro, scene, id)?;
+                store::remove_node(loro, scene, &at)?;
             }
             Edit::SetLayerOrder { id, order } => {
-                store::set_layer_order(loro, layer_scene(id, "moving")?, id, order)?;
+                let (scene, at) = verify_layer(id, "moving")?;
+                store::set_layer_order(loro, scene, &at, order)?;
             }
             Edit::RenameLayer { id, name } => {
-                store::set_layer_name(loro, layer_scene(id, "renaming")?, id, &name)?;
+                let (scene, at) = verify_layer(id, "renaming")?;
+                store::set_layer_name(loro, scene, &at, &name)?;
             }
             Edit::AddGridColumn {
                 scene,
@@ -966,12 +952,7 @@ impl Edit {
                 store::insert_grid_column(loro, scene, id, name.as_deref(), order)?;
             }
             Edit::RemoveGridColumn { scene, id } => {
-                let switcher = verify_switcher(scene, "removing a column of")?;
-                if switcher.settings.column_index(id).is_none() {
-                    return Err(internal_error!(
-                        "removing column {id} of scene {scene}, which it does not have"
-                    ));
-                }
+                let switcher = verify_column(scene, id, "removing a column of")?;
                 if let Some((clip, _)) =
                     (switcher.clips.iter()).find(|(_, clip)| clip.cell.column == id)
                 {
@@ -982,21 +963,11 @@ impl Edit {
                 store::remove_grid_column(loro, scene, id)?;
             }
             Edit::SetGridColumnOrder { scene, id, order } => {
-                let switcher = verify_switcher(scene, "moving a column of")?;
-                if switcher.settings.column_index(id).is_none() {
-                    return Err(internal_error!(
-                        "moving column {id} of scene {scene}, which it does not have"
-                    ));
-                }
+                verify_column(scene, id, "moving a column of")?;
                 store::set_grid_column_order(loro, scene, id, order)?;
             }
             Edit::RenameGridColumn { scene, id, name } => {
-                let switcher = verify_switcher(scene, "renaming a column of")?;
-                if switcher.settings.column_index(id).is_none() {
-                    return Err(internal_error!(
-                        "renaming column {id} of scene {scene}, which it does not have"
-                    ));
-                }
+                verify_column(scene, id, "renaming a column of")?;
                 store::set_grid_column_name(loro, scene, id, name.as_deref())?;
             }
             Edit::SetWhileHidden {
@@ -1045,6 +1016,29 @@ impl Edit {
         }
         document.commit_edit()
     }
+}
+
+/// Adds the placement `id`, of `kind`, to `scene`, as `insert` writes it, returning where; its
+/// scene's defaults copied onto it (`Document::defaults_copied_onto`). A user error when it places,
+/// directly or through others, `scene`.
+fn add_placing(
+    document: &Document,
+    (scene, id): (SceneId, NodeId),
+    kind: &StoredKind,
+    insert: impl FnOnce() -> Result<StoredAt>,
+) -> Result<()> {
+    if document.contains(id) {
+        return Err(internal_error!(
+            "adding {id}, which the document already holds"
+        ));
+    }
+    document.verify_places_no_cycle(scene, kind.scene().as_slice())?;
+    document.verify_may_hold(scene, kind)?;
+    let at = insert()?;
+    for (input, default) in document.defaults_copied_onto(kind, None) {
+        store::set_slot_value(&document.loro, scene, &at, input, Some(&default))?;
+    }
+    Ok(())
 }
 
 fn has_column(table: &AuthoredTable, id: ColumnId) -> bool {

@@ -5,13 +5,13 @@
 
 use super::derived::refresh_placement;
 use super::projection::{
-    authored, bind_placement, nested_of, nested_tree, resolve_outputs, take_nested,
+    bind_placement, nested_of, nested_tree, resolve_outputs, stored_placement, take_nested,
 };
 use super::store::{StoredClipFields, StoredLayer, StoredSwitcher};
 use super::translation::{compiled_nested, compiled_placement};
 use super::{
     AuthoredSceneSpec, Changes, Derived, Document, HolderId, InputValues, NestedAt, NestedPath,
-    NestedPlacement, NodeId, Placement, PlacementAt, PlacementView, SceneId, UiNodeKind, store,
+    NestedPlacement, NodeId, Placement, PlacementAt, PlacementView, SceneId, store,
 };
 pub use coollab_formats::GridCell;
 use coollab_formats::{
@@ -22,12 +22,10 @@ use runtime::operations::prelude::WhileHidden;
 use slots::prelude::Value;
 use slots::{Interface, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
-use utils::{OptionExt, Result, ResultExt, internal_error};
+use utils::{OptionExt, Result, ResultExt};
 
 /// A Switcher scene as the editor shows it.
 pub struct SwitcherSource {
-    /// Where it sits among the authored scenes: listed by increasing order.
-    pub(super) order: f64,
     pub(super) settings: SwitcherSettings,
     pub(super) layers: BTreeMap<LayerId, ProjectedLayer>,
     pub(super) clips: BTreeMap<NodeId, ProjectedClip>,
@@ -63,6 +61,11 @@ pub struct ProjectedClip {
 impl SwitcherSource {
     pub fn settings(&self) -> &SwitcherSettings {
         &self.settings
+    }
+
+    /// Where it sits among the authored scenes: listed by increasing order.
+    pub(super) fn order(&self) -> f64 {
+        self.stored.order
     }
 
     /// Whether `cell` is one of its cells: its layer and its column are there.
@@ -246,7 +249,7 @@ impl Document {
         let (changed, gone) = match previous {
             Some(previous) if previous.stored == stored => (BTreeSet::new(), Vec::new()),
             Some(previous) => {
-                if previous.order != stored.order {
+                if previous.order() != stored.order {
                     changes.scenes.insert(id);
                 }
                 changes.note_wires(id);
@@ -271,10 +274,9 @@ impl Document {
             self.forget_holder(holder, id);
             changes.note_node(id, holder);
         }
-        let mut switcher = build_switcher(&stored, |placement| {
+        let switcher = build_switcher(stored, |placement| {
             refresh_placement(placement, &self.entries, AuthoredSceneSpec::Switcher);
         })?;
-        switcher.stored = stored;
         for holder in switcher.ids().collect::<Vec<_>>() {
             self.scene_of.insert(holder, id);
         }
@@ -369,7 +371,7 @@ fn changed_holders(before: &StoredSwitcher, now: &StoredSwitcher) -> BTreeSet<Ho
 /// The Switcher `stored` holds, each placement refreshed by `refresh` before what is nested in it
 /// is resolved and bound.
 fn build_switcher(
-    stored: &StoredSwitcher,
+    stored: StoredSwitcher,
     mut refresh: impl FnMut(&mut Placement),
 ) -> Result<SwitcherSource> {
     let mut at = Vec::new();
@@ -416,12 +418,7 @@ fn build_switcher(
             .internal_context("a clip in the document is malformed")?;
         let mut node = store::parse_node(raw.clone())?;
         let nested = take_nested(&mut node)?;
-        let (authored, _) = authored(node)?;
-        let UiNodeKind::Placement(mut placement) =
-            authored.into_ui_node(*clip_id, String::new()).kind
-        else {
-            return Err(internal_error!("clip {clip_id} places no scene"));
-        };
+        let mut placement = stored_placement(node, *clip_id)?;
         let holder = HolderId::Node(*clip_id);
         let path = NestedPath {
             root: holder,
@@ -450,12 +447,11 @@ fn build_switcher(
         bind_placement(&mut clip.placement);
     }
     Ok(SwitcherSource {
-        order: stored.order,
         settings,
         layers,
         clips,
         nested,
-        stored: stored.clone(),
+        stored,
     })
 }
 
@@ -569,7 +565,7 @@ mod tests {
         };
         assert!(remove.apply(&mut document).is_err());
 
-        Edit::RemoveClip(first).apply(&mut document).unwrap();
+        Edit::RemoveNode(first).apply(&mut document).unwrap();
         assert!(document.placement(first).is_none());
         Edit::RemoveLayer(layer).apply(&mut document).unwrap();
         assert!(document.placement(second).is_none());

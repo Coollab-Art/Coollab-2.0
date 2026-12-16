@@ -3,8 +3,8 @@ use super::switcher::{CLIPS, LAYERS};
 use super::{
     BAKE_SETTING, BAND_ORDER, BANDS, ENABLED, FILTER, KIND_VARIANT, NODE_KIND, NODES, OWNED,
     OWNED_ID, OWNED_OUTPUT, OWNER, POS, RESOLUTION_SCALE, SLOT_VALUES, SPLIT_PINS, TABLES,
-    TableFields, VALUES_SET_BY_OWNER, child_map, child_map_or_inserted, from_loro, scene_child,
-    to_loro,
+    TableFields, VALUES_SET_BY_OWNER, child_map, child_map_or_inserted, child_of, from_loro,
+    insert_child, remove_child, scene_child, to_loro,
 };
 use crate::document::Owner;
 use crate::document::{HolderId, NodeId, PinAddress, QualityTrade, SceneId, StoredKind, input_id};
@@ -177,9 +177,7 @@ pub(in crate::document) fn insert_node(
     kind: &StoredKind,
     pos: Pos2,
 ) -> Result<()> {
-    let node = scene_child(doc, scene, NODES)?
-        .insert_container(&id.to_string(), LoroMap::new())
-        .internal_context("could not add a node to the document")?;
+    let node = insert_child(doc, scene, NODES, &id.to_string())?;
     write_fresh_node_fields(&node, kind)?;
     write_pos(&node, pos)?;
     write_owner(&node, None, &BTreeMap::new())
@@ -283,9 +281,7 @@ pub(in crate::document) fn set_filter(
 /// its owner, a Switcher's clip or layer, or a placement nested in one.
 pub(in crate::document) fn remove_node(doc: &LoroDoc, scene: SceneId, at: &StoredAt) -> Result<()> {
     let Some((input, holder)) = at.inputs.split_last() else {
-        return (scene_child(doc, scene, at.kind.key())?)
-            .delete(&at.root_key())
-            .internal_context("could not remove a node from the document");
+        return remove_child(doc, scene, at.kind.key(), &at.root_key());
     };
     let holder = StoredAt {
         inputs: holder.to_vec(),
@@ -370,9 +366,7 @@ pub(in crate::document) fn parse_node(node: serde_json::Value) -> Result<StoredN
 /// The map stored `at`, holding a UiNode's fields: a canvas UiNode, a Switcher's clip or layer
 /// (which holds its values and what is nested in it), or a placement nested in one ([`OWNED`]).
 pub(super) fn node(doc: &LoroDoc, scene: SceneId, at: &StoredAt) -> Result<LoroMap> {
-    let gone = || format!("{} is not in scene {scene}", at.root);
-    let mut map =
-        child_map(&scene_child(doc, scene, at.kind.key())?, &at.root_key()).with_internal_context(gone)?;
+    let mut map = child_of(doc, scene, at.kind.key(), &at.root_key())?;
     for input in &at.inputs {
         map = (child_map(&map, OWNED))
             .and_then(|owned| child_map(&owned, input.as_str()))

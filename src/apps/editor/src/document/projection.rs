@@ -761,13 +761,7 @@ pub(super) fn nested_tree(
         } = nested;
         let mut path = path.clone();
         path.inputs.push(input.clone());
-        let (authored, _) = authored(node)?;
-        let UiNodeKind::Placement(mut placement) = authored.into_ui_node(id, String::new()).kind
-        else {
-            return Err(internal_error!(
-                "node {id}, nested in an input, places no scene"
-            ));
-        };
+        let mut placement = stored_placement(node, id)?;
         placement.nested = nested_tree(nested, id.into(), &path, at)?;
         let nested_at = NestedAt {
             path,
@@ -784,6 +778,16 @@ pub(super) fn nested_tree(
         tree.insert(input, nested);
     }
     Ok(tree)
+}
+
+/// The placement `node`, of id `id`, stores, held by a clip or nested in an input: nothing derived
+/// of it yet.
+pub(super) fn stored_placement(node: StoredNode, id: NodeId) -> Result<Placement> {
+    let (authored, _) = authored(node)?;
+    match authored.into_ui_node(id, String::new()).kind {
+        UiNodeKind::Placement(placement) => Ok(placement),
+        _ => Err(internal_error!("node {id}, a clip or nested in an input, places no scene")),
+    }
 }
 
 /// The output of a placement whose pins `derived` reads, of id `output`: a stand-in no scene
@@ -865,10 +869,9 @@ fn carry_derived(
 }
 
 /// Every placement of `node` - its own, and those nested in it at any depth - by its id.
-fn placements_of(node: &UiNode) -> BTreeMap<NodeId, &Placement> {
+pub(super) fn placements_of(node: &UiNode) -> impl Iterator<Item = (NodeId, &Placement)> {
     (node.placement().into_iter().chain(node.nested_placements()))
         .map(|placement| (NodeId::placing(placement.id), placement))
-        .collect()
 }
 
 /// What of `node` compiles, beside its kind: the placements nested in it, which an intrinsic
@@ -1002,7 +1005,6 @@ impl GraphSource {
             let mut projected = ProjectedNode::with_nested(entries, authored, tree, id, placed_in);
             resolve_outputs(projected.node.nested_mut(), &self.nested);
             let tables = placements_of(&projected.node)
-                .into_iter()
                 .map(|(holder, placement)| {
                     (
                         holder,
@@ -1026,7 +1028,8 @@ impl GraphSource {
         let split_changed = held.split_pins != new.split_pins;
         let interface_changed = (held.kind).interface_only_hash(held.slot_value(own_value_input()))
             != (new.kind).interface_only_hash(new.slot_value(own_value_input()));
-        let (held_placements, new_placements) = (placements_of(held), placements_of(&new));
+        let held_placements: BTreeMap<NodeId, &Placement> = placements_of(held).collect();
+        let new_placements: BTreeMap<NodeId, &Placement> = placements_of(&new).collect();
         let mut tables = Vec::new();
         let mut values_changed = held.kind.to_stored() != new.kind.to_stored()
             || held.own_values != new.own_values

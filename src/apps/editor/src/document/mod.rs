@@ -381,11 +381,7 @@ impl Document {
         let entry = self.scenes.get(&scene);
         let of_graph = (entry.and_then(|entry| entry.graph_source()).into_iter())
             .flat_map(|source| source.nodes())
-            .flat_map(|(_, node)| {
-                let node = &node.payload.node;
-                (node.placement().into_iter().chain(node.nested_placements()))
-                    .map(|placement| (NodeId::placing(placement.id), placement))
-            });
+            .flat_map(|(_, node)| projection::placements_of(&node.payload.node));
         let of_switcher = (entry.and_then(|entry| entry.switcher_source()).into_iter())
             .flat_map(SwitcherSource::placements);
         of_graph.chain(of_switcher)
@@ -815,7 +811,7 @@ impl Document {
             .filter_map(|(id, scene)| {
                 let order = match (scene.graph_source(), scene.switcher_source()) {
                     (Some(graph), _) => graph.order,
-                    (None, Some(switcher)) => switcher.order,
+                    (None, Some(switcher)) => switcher.order(),
                     (None, None) => return None,
                 };
                 Some((*id, scene, order))
@@ -1201,7 +1197,7 @@ impl Document {
         let graphs = self.authored_scenes().map(|(_, _, scene)| scene.order);
         let switchers = (self.scenes.values())
             .filter_map(|scene| scene.switcher_source())
-            .map(|switcher| switcher.order);
+            .map(|switcher| switcher.order());
         graphs
             .chain(switchers)
             .map(|order| order + 1.0)

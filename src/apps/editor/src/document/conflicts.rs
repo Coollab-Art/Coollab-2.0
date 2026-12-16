@@ -261,8 +261,8 @@ impl Document {
                 .context("a clip of this cell is no longer in the project")
         };
         Ok(match settlement {
-            CellSettlement::RemoveShown => vec![Edit::RemoveClip(conflict.shown)],
-            CellSettlement::RemoveHidden => vec![Edit::RemoveClip(conflict.hidden)],
+            CellSettlement::RemoveShown => vec![Edit::RemoveNode(conflict.shown)],
+            CellSettlement::RemoveHidden => vec![Edit::RemoveNode(conflict.hidden)],
             CellSettlement::Move => {
                 let from = clip_cell(conflict.hidden)?;
                 let columns = &switcher.settings().columns;

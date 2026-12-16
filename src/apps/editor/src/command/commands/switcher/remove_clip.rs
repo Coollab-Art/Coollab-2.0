@@ -19,7 +19,7 @@ pub struct RemoveClip {
 impl Command for RemoveClip {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         switcher_of_clip(ctx, self.clip)?;
-        ctx.apply(Edit::RemoveClip(self.clip))?;
+        ctx.apply(Edit::RemoveNode(self.clip))?;
         Ok(CommandOutput::Nothing.into())
     }
 

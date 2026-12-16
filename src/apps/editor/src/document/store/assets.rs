@@ -1,4 +1,4 @@
-use super::{ASSETS, MISSING, child_map, from_loro, write_fields};
+use super::{ASSETS, MISSING, child_map, from_loro, parse_keys, write_fields};
 use crate::document::{Asset, AssetId};
 use loro::{LoroDoc, LoroMap};
 use std::collections::BTreeMap;
@@ -62,8 +62,5 @@ pub(in crate::document) fn missing(
 /// Every asset the document holds.
 pub(in crate::document) fn assets(doc: &LoroDoc) -> Result<BTreeMap<AssetId, Asset>> {
     let assets: BTreeMap<String, Asset> = from_loro(doc.get_map(ASSETS).get_deep_value())?;
-    assets
-        .into_iter()
-        .map(|(id, asset)| Ok((id.parse()?, asset)))
-        .collect()
+    parse_keys(assets)
 }

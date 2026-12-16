@@ -1,4 +1,4 @@
-use super::{child_map, from_loro, write_fields};
+use super::{child_map, from_loro, parse_keys, write_fields};
 use crate::document::{ControllerMapping, MappingId};
 use loro::{LoroDoc, LoroMap};
 use std::collections::BTreeMap;
@@ -43,8 +43,5 @@ pub(in crate::document) fn controller_mappings(
 ) -> Result<BTreeMap<MappingId, ControllerMapping>> {
     let stored: BTreeMap<String, ControllerMapping> =
         from_loro(doc.get_map(CONTROLLER_MAPPINGS).get_deep_value())?;
-    stored
-        .into_iter()
-        .map(|(id, mapping)| Ok((id.parse()?, mapping)))
-        .collect()
+    parse_keys(stored)
 }

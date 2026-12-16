@@ -59,9 +59,9 @@ pub(super) use nodes::{
 pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
 pub(super) use switcher::{
     CLIPS, GRID_COLUMNS, LAYERS, StoredClipFields, StoredLayer, StoredSwitcher, insert_clip,
-    insert_grid_column, insert_layer, remove_clip, remove_grid_column, remove_layer, set_clip_cell,
-    set_clip_while_hidden, set_grid_column_name, set_grid_column_order, set_layer_name,
-    set_layer_order, set_while_hidden,
+    insert_grid_column, insert_layer, remove_grid_column, set_clip_cell, set_clip_while_hidden,
+    set_grid_column_name, set_grid_column_order, set_layer_name, set_layer_order,
+    set_while_hidden,
 };
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_node_table, insert_row, insert_table_scene,
@@ -90,6 +90,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use slots::{Conversion, ResolutionScale};
 use std::collections::{BTreeMap, BTreeSet};
+use std::str::FromStr;
 use tables::TableFields;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 use wires::{WireFields, parse_wire};
@@ -655,9 +656,7 @@ fn stored_graph(
         stored_wires.insert(wire);
         conversions.extend(conversion.map(|conversion| (wire.to, conversion)));
     }
-    let mut nodes = (nodes.into_iter())
-        .map(|(id, node)| Ok((id.parse()?, node)))
-        .collect::<Result<_>>()?;
+    let mut nodes = parse_keys(nodes)?;
     nodes::nest_flat_owned(&mut nodes, &stored_wires);
     Ok(StoredGraph {
         order,
@@ -676,6 +675,39 @@ fn scene(doc: &LoroDoc, id: SceneId) -> Result<LoroMap> {
 fn scene_child(doc: &LoroDoc, id: SceneId, child: &str) -> Result<LoroMap> {
     child_map(&scene(doc, id)?, child)
         .with_internal_context(|| format!("scene {id} in the document has no {child}"))
+}
+
+/// The map keyed `key` in the map `container` of the scene `scene`.
+fn child_of(doc: &LoroDoc, scene: SceneId, container: &str, key: &str) -> Result<LoroMap> {
+    child_map(&scene_child(doc, scene, container)?, key)
+        .with_internal_context(|| format!("{key} is not in the {container} of scene {scene}"))
+}
+
+/// A new empty map keyed `key` in the map `container` of the scene `scene`.
+fn insert_child(doc: &LoroDoc, scene: SceneId, container: &str, key: &str) -> Result<LoroMap> {
+    (scene_child(doc, scene, container)?)
+        .insert_container(key, LoroMap::new())
+        .with_internal_context(|| format!("could not add {key} to the {container} of scene {scene}"))
+}
+
+/// Removes what is keyed `key` in the map `container` of the scene `scene`.
+fn remove_child(doc: &LoroDoc, scene: SceneId, container: &str, key: &str) -> Result<()> {
+    (scene_child(doc, scene, container)?)
+        .delete(key)
+        .with_internal_context(|| {
+            format!("could not remove {key} from the {container} of scene {scene}")
+        })
+}
+
+/// `map`, a map of the document keyed by ids as text, keyed by the ids.
+fn parse_keys<K, V>(map: BTreeMap<String, V>) -> Result<BTreeMap<K, V>>
+where
+    K: FromStr + Ord,
+    utils::Error: From<K::Err>,
+{
+    (map.into_iter())
+        .map(|(key, value)| Ok((key.parse()?, value)))
+        .collect()
 }
 
 fn child_map(map: &LoroMap, key: &str) -> Option<LoroMap> {

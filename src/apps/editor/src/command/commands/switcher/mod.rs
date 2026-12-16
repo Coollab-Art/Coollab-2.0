@@ -68,11 +68,14 @@ fn switcher_of_clip<'a>(
 
 /// Errs unless `cell` is a cell of `switcher`.
 fn verify_cell(switcher: &SwitcherSource, cell: GridCell) -> Result<()> {
-    switcher
-        .layers()
-        .get(&cell.layer)
-        .with_context(|| format!("layer {} is no longer in the Switcher", cell.layer))?;
-    verify_column(switcher, cell.column)
+    if !switcher.has_cell(cell) {
+        return Err(user_error!(
+            "the cell of layer {} and column {} is no longer in the Switcher",
+            cell.layer,
+            cell.column
+        ));
+    }
+    Ok(())
 }
 
 /// Errs unless `cell` is an empty cell of the Switcher `scene`.

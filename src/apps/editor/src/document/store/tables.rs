@@ -1,7 +1,7 @@
 use super::{
     ALPHA, COLUMN_ORDER, COLUMNS, KIND, NAME, ORIGIN, ROLE, ROW_ORDER, ROWS, SCENES, SOURCE,
     SceneFields, SourceFields, TABLE_SCENE, TABLES, VALUE_TYPE, child_list, child_map, from_loro,
-    StoredAt, new_scene, nodes, scene, to_loro, write_fields,
+    StoredAt, new_scene, nodes, parse_keys, scene, to_loro, write_fields,
 };
 use crate::document::{Origin, SceneId, TableAt};
 use loro::{LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
@@ -89,10 +89,7 @@ impl TableFields {
                 .map(|(key, cells)| {
                     Ok(Row {
                         id: key.parse()?,
-                        cells: cells
-                            .into_iter()
-                            .map(|(column, text)| Ok((column.parse()?, text)))
-                            .collect::<Result<_>>()?,
+                        cells: parse_keys(cells)?,
                     })
                 })
                 .collect::<Result<_>>()?,

@@ -6,15 +6,18 @@
 //! and what it does while hidden. Two sessions adding a column at once each add their own; two
 //! filling one cell: the document keeps both clips, the merge review moves one.
 
-use super::nodes::{write_fresh_node_fields, write_owner};
-use super::{NAME, ORDER, OWNED, SLOT_VALUES, child_map, scene, scene_child, to_loro};
+use super::nodes::{StoredAt, node, write_fresh_node_fields, write_owner};
+use super::{
+    NAME, ORDER, OWNED, SLOT_VALUES, child_of, insert_child, parse_keys, remove_child, scene,
+    to_loro,
+};
 use crate::document::{GridCell, NodeId, SceneId, StoredKind};
 use coollab_formats::{GridColumn, GridColumnId, LayerId};
 use loro::{LoroDoc, LoroMap};
 use runtime::operations::prelude::WhileHidden;
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, ResultExt};
+use utils::{Result, ResultExt};
 
 /// The kind of a Switcher scene.
 pub(super) const SWITCHER: &str = "switcher";
@@ -49,21 +52,12 @@ pub(super) struct SwitcherFields {
 
 impl SwitcherFields {
     pub fn read(self) -> Result<StoredSwitcher> {
-        let columns = (self.grid_columns.into_iter())
-            .map(|(id, column)| Ok((id.parse()?, column)))
-            .collect::<Result<_>>()?;
-        let layers = (self.layers.into_iter())
-            .map(|(id, layer)| Ok((id.parse()?, layer)))
-            .collect::<Result<_>>()?;
-        let clips = (self.clips.into_iter())
-            .map(|(id, clip)| Ok((id.parse()?, clip)))
-            .collect::<Result<_>>()?;
         Ok(StoredSwitcher {
             order: self.order,
-            columns,
+            columns: parse_keys(self.grid_columns)?,
             while_hidden: self.while_hidden,
-            layers,
-            clips,
+            layers: parse_keys(self.layers)?,
+            clips: parse_keys(self.clips)?,
         })
     }
 }
@@ -136,9 +130,7 @@ pub(in crate::document) fn insert_clip(
     cell: GridCell,
     kind: &StoredKind,
 ) -> Result<()> {
-    let clip = scene_child(doc, scene, CLIPS)?
-        .insert_container(&id.to_string(), LoroMap::new())
-        .internal_context("could not add a clip to the document")?;
+    let clip = insert_child(doc, scene, CLIPS, &id.to_string())?;
     write_fresh_node_fields(&clip, kind)?;
     write_owner(&clip, None, &BTreeMap::new())?;
     clip.insert_container(OWNED, LoroMap::new())
@@ -146,14 +138,14 @@ pub(in crate::document) fn insert_clip(
     write_cell(&clip, cell)
 }
 
-/// Moves the clip `id` to `cell`.
+/// Moves the clip stored `at` to `cell`.
 pub(in crate::document) fn set_clip_cell(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     cell: GridCell,
 ) -> Result<()> {
-    write_cell(&clip(doc, scene, id)?, cell)
+    write_cell(&node(doc, scene, at)?, cell)
 }
 
 fn write_cell(clip: &LoroMap, cell: GridCell) -> Result<()> {
@@ -161,30 +153,19 @@ fn write_cell(clip: &LoroMap, cell: GridCell) -> Result<()> {
         .internal_context("could not write the cell of a clip")
 }
 
-/// What the clip `id` does while hidden: `None` for its Switcher's default.
+/// What the clip stored `at` does while hidden: `None` for its Switcher's default.
 pub(in crate::document) fn set_clip_while_hidden(
     doc: &LoroDoc,
     scene: SceneId,
-    id: NodeId,
+    at: &StoredAt,
     while_hidden: Option<WhileHidden>,
 ) -> Result<()> {
-    let clip = clip(doc, scene, id)?;
+    let clip = node(doc, scene, at)?;
     match while_hidden {
         Some(while_hidden) => clip.insert(WHILE_HIDDEN, to_loro(&while_hidden)?),
         None => clip.delete(WHILE_HIDDEN),
     }
     .internal_context("could not write what a clip does while hidden")
-}
-
-pub(in crate::document) fn remove_clip(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<()> {
-    scene_child(doc, scene, CLIPS)?
-        .delete(&id.to_string())
-        .internal_context("could not remove a clip from the document")
-}
-
-fn clip(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
-    child_map(&scene_child(doc, scene, CLIPS)?, &id.to_string())
-        .with_internal_context(|| format!("clip {id} is not in scene {scene}"))
 }
 
 /// Adds the layer `id`, named `name`, stacked at `order`: nothing set on it, nothing nested in it.
@@ -196,9 +177,7 @@ pub(in crate::document) fn insert_layer(
     order: f64,
 ) -> Result<()> {
     let context = "could not add a layer to the document";
-    let layer = scene_child(doc, scene, LAYERS)?
-        .insert_container(&id.to_string(), LoroMap::new())
-        .internal_context(context)?;
+    let layer = insert_child(doc, scene, LAYERS, &id.to_string())?;
     layer.insert(NAME, name).internal_context(context)?;
     layer.insert(ORDER, order).internal_context(context)?;
     for child in [SLOT_VALUES, OWNED] {
@@ -209,37 +188,28 @@ pub(in crate::document) fn insert_layer(
     Ok(())
 }
 
-pub(in crate::document) fn remove_layer(doc: &LoroDoc, scene: SceneId, id: LayerId) -> Result<()> {
-    scene_child(doc, scene, LAYERS)?
-        .delete(&id.to_string())
-        .internal_context("could not remove a layer from the document")
-}
-
+/// Names the layer stored `at`.
 pub(in crate::document) fn set_layer_name(
     doc: &LoroDoc,
     scene: SceneId,
-    id: LayerId,
+    at: &StoredAt,
     name: &str,
 ) -> Result<()> {
-    (layer(doc, scene, id)?)
+    (node(doc, scene, at)?)
         .insert(NAME, name)
         .internal_context("could not rename a layer")
 }
 
+/// Stacks the layer stored `at` at `order`.
 pub(in crate::document) fn set_layer_order(
     doc: &LoroDoc,
     scene: SceneId,
-    id: LayerId,
+    at: &StoredAt,
     order: f64,
 ) -> Result<()> {
-    (layer(doc, scene, id)?)
+    (node(doc, scene, at)?)
         .insert(ORDER, order)
         .internal_context("could not move a layer")
-}
-
-fn layer(doc: &LoroDoc, scene: SceneId, id: LayerId) -> Result<LoroMap> {
-    child_map(&scene_child(doc, scene, LAYERS)?, &id.to_string())
-        .with_internal_context(|| format!("layer {id} is not in scene {scene}"))
 }
 
 /// Adds the column `id` to the Switcher `scene`, named `name`, at `order`.
@@ -251,9 +221,7 @@ pub(in crate::document) fn insert_grid_column(
     order: f64,
 ) -> Result<()> {
     let context = "could not add a column to the document";
-    let column = scene_child(doc, scene, GRID_COLUMNS)?
-        .insert_container(&id.to_string(), LoroMap::new())
-        .internal_context(context)?;
+    let column = insert_child(doc, scene, GRID_COLUMNS, &id.to_string())?;
     column.insert(ORDER, order).internal_context(context)?;
     if let Some(name) = name {
         column.insert(NAME, name).internal_context(context)?;
@@ -266,9 +234,7 @@ pub(in crate::document) fn remove_grid_column(
     scene: SceneId,
     id: GridColumnId,
 ) -> Result<()> {
-    scene_child(doc, scene, GRID_COLUMNS)?
-        .delete(&id.to_string())
-        .internal_context("could not remove a column from the document")
+    remove_child(doc, scene, GRID_COLUMNS, &id.to_string())
 }
 
 /// Names the column `id` of the Switcher `scene`; `None` shows its number.
@@ -278,7 +244,7 @@ pub(in crate::document) fn set_grid_column_name(
     id: GridColumnId,
     name: Option<&str>,
 ) -> Result<()> {
-    let column = grid_column(doc, scene, id)?;
+    let column = child_of(doc, scene, GRID_COLUMNS, &id.to_string())?;
     match name {
         Some(name) => column.insert(NAME, name),
         None => column.delete(NAME),
@@ -292,14 +258,9 @@ pub(in crate::document) fn set_grid_column_order(
     id: GridColumnId,
     order: f64,
 ) -> Result<()> {
-    (grid_column(doc, scene, id)?)
+    (child_of(doc, scene, GRID_COLUMNS, &id.to_string())?)
         .insert(ORDER, order)
         .internal_context("could not move a column")
-}
-
-fn grid_column(doc: &LoroDoc, scene: SceneId, id: GridColumnId) -> Result<LoroMap> {
-    child_map(&scene_child(doc, scene, GRID_COLUMNS)?, &id.to_string())
-        .with_internal_context(|| format!("column {id} is not in scene {scene}"))
 }
 
 /// What a clip of the Switcher `scene` setting none does while hidden.
