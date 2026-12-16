@@ -25,6 +25,7 @@ use crate::frame_times::{
     Freeze, FreezeCause, Phase, PhaseTimer, UiFroze, WindowPresence, thread_cpu_time,
 };
 use crate::import_prompt::show_large_import_prompt;
+use crate::interact_cursor::point_at_clickable;
 use crate::mappable_value::ValueSources;
 use crate::node_graph::PerformanceBadges;
 use crate::nodes_menu::show_nodes_menu_modal;
@@ -343,6 +344,8 @@ impl EditorState {
             self.node_graph.set_theme(chosen);
             self.applied_theme = Some(chosen);
         }
+        // Before any widget, so one setting a cursor of its own replaces the hand.
+        point_at_clickable(ui.ctx());
         // An idle editor runs no frame: a freeze waiting for the machine's
         // load to be sampled needs one to be judged.
         #[cfg(not(target_arch = "wasm32"))]

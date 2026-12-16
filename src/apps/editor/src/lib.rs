@@ -49,6 +49,7 @@ mod freeze_watchdog;
 mod image_export_dialog;
 mod import_prompt;
 mod inspector;
+mod interact_cursor;
 mod logging;
 mod mappable_value;
 mod node_graph;

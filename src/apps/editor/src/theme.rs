@@ -154,6 +154,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
             ..Default::default()
         },
 
+        // egui shows it only over a `Button`: `interact_cursor::point_at_clickable` everywhere.
         interact_cursor: Some(egui::CursorIcon::PointingHand),
         disabled_alpha: 0.38, // v1: DisabledAlpha
 
