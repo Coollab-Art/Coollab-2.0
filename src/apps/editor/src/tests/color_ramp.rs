@@ -10,7 +10,7 @@ use crate::document::NodeId;
 use crate::inspector::{ADD_LABEL, DELETE_LABEL, MARK_HALF_WIDTH, RAMP_LABEL};
 use crate::test_harness::{TestEditor, primary_button};
 use egui::accesskit::{Action, ActionData, ActionRequest};
-use egui::{PointerButton, Pos2, Rect, Vec2, vec2};
+use egui::{PointerButton, Pos2, Rect, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use std::collections::BTreeSet;
 use table::AuthoredTable;
@@ -101,11 +101,11 @@ fn a_mark_dragged_stays_between_0_and_1() {
     let width = ramp_rect(&editor).width();
 
     let last_mark = on_mark(&editor, 1.0);
-    drag(&mut editor, last_mark, vec2(-2.0 * width, 0.0));
+    editor.drag(last_mark, last_mark + vec2(-2.0 * width, 0.0));
     assert_eq!(positions(&editor, node), vec![0.0, 0.0]);
 
     let first_mark = on_mark(&editor, 0.0);
-    drag(&mut editor, first_mark, vec2(2.0 * width, 0.0));
+    editor.drag(first_mark, first_mark + vec2(2.0 * width, 0.0));
     let moved = positions(&editor, node);
     assert!(moved.contains(&1.0) && moved.contains(&0.0), "{moved:?}");
     assert!(editor.take_error().is_none());
@@ -120,7 +120,7 @@ fn a_mark_released_well_below_the_widget_deletes_its_key() {
     let height = ramp_rect(&editor).height();
 
     let last_mark = on_mark(&editor, 1.0);
-    drag(&mut editor, last_mark, vec2(0.0, height));
+    editor.drag(last_mark, last_mark + vec2(0.0, height));
     assert_eq!(
         positions(&editor, node).len(),
         2,
@@ -128,11 +128,7 @@ fn a_mark_released_well_below_the_widget_deletes_its_key() {
     );
 
     let last_mark = on_mark(&editor, 1.0);
-    drag_through(
-        &mut editor,
-        last_mark,
-        &[vec2(0.0, 4.0 * height), Vec2::ZERO],
-    );
+    editor.drag_through(last_mark, &[last_mark + vec2(0.0, 4.0 * height), last_mark]);
     assert_eq!(
         positions(&editor, node).len(),
         2,
@@ -140,38 +136,9 @@ fn a_mark_released_well_below_the_widget_deletes_its_key() {
     );
 
     let last_mark = on_mark(&editor, 1.0);
-    drag(&mut editor, last_mark, vec2(0.0, 4.0 * height));
+    editor.drag(last_mark, last_mark + vec2(0.0, 4.0 * height));
     assert_eq!(positions(&editor, node), vec![0.0]);
     assert!(editor.take_error().is_none());
-}
-
-/// Presses at `press`, moves the mouse by `by` in a few frames, and releases.
-fn drag(editor: &mut TestEditor, press: Pos2, by: Vec2) {
-    drag_through(editor, press, &[by]);
-}
-
-/// Presses at `press`, moves the mouse to each of `stops` from it in turn, in a few frames each,
-/// and releases at the last.
-fn drag_through(editor: &mut TestEditor, press: Pos2, stops: &[Vec2]) {
-    let mut events = vec![
-        egui::Event::PointerMoved(press),
-        primary_button(press, true),
-    ];
-    let mut from = Vec2::ZERO;
-    for &to in stops {
-        events.extend(
-            (1..=4).map(|step| {
-                egui::Event::PointerMoved(press + from + (to - from) * step as f32 / 4.0)
-            }),
-        );
-        from = to;
-    }
-    events.push(primary_button(press + from, false));
-    for event in events {
-        editor.ui().event(event);
-        editor.step();
-    }
-    editor.settle();
 }
 
 /// The widgets editing the selected key stay shown, every frame, while a click adds another:
