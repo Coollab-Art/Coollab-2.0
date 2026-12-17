@@ -370,8 +370,10 @@ fn shape_count(editor: &TestEditor) -> usize {
 /// A primary-button drag from `from` to `to`, a move a frame for `frames`
 /// frames, as a hand drags.
 fn drag_over_frames(editor: &mut TestEditor, from: Pos2, to: Pos2, frames: usize) {
-    let events = testing::drag_in_steps(from, to, PointerButton::Primary, Modifiers::NONE, frames);
-    editor.frame_per_event(events);
+    for event in testing::drag_in_steps(from, to, PointerButton::Primary, Modifiers::NONE, frames) {
+        editor.ui().event(event);
+        editor.step();
+    }
     editor.settle();
 }
 

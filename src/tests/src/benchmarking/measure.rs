@@ -206,12 +206,7 @@ impl Bench {
             .then(|| variant.render_size())
             .transpose()?;
         let mut frames = VariantFrames {
-            inputs: TestArguments::resolve(
-                &variant.inputs,
-                signature,
-                render_size,
-                variant.clock.clone(),
-            )?,
+            inputs: TestArguments::resolve(variant, signature, render_size)?,
             profiler: self.is_profiled.then(OpProfiler::new),
             frame: 0,
         };

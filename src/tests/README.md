@@ -303,6 +303,12 @@ All fields are optional:
 
   A name the root has no input or role of is a hard error, and it has to match
   in *every* source (see *Sources*).
+- `inputs_at`: the root's own inputs set on a frame, by frame, over `inputs`:
+  `{ "30": { selection: "column 1" } }`. Each holds from that frame on, until a
+  later frame sets it again: how a test changes an input during its run (a
+  Switcher's selection, `graph_tests/switcher/transition`). Only the root's own
+  inputs, never a role, which the driver gives on every frame; a compared
+  variant's frames reach the last frame it sets inputs on.
 - `clock`: how the driver runs time, which is no input: `start_time` (the time
   of frame 0, in seconds, default 0), `timestep` (how far each frame moves it,
   in seconds, default 1/60), and `frames`, which frames to capture and compare

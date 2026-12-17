@@ -1,10 +1,10 @@
 //! What a test's driver gives its root, as the root's arguments: its own
 //! inputs and the inherited roles it reads, each named by its slot id in a
-//! variant's `inputs`. What a variant leaves unnamed, the driver fills: an
-//! input at its default, a role from the driver's own fixed values and the
-//! variant's `clock`.
+//! variant's `inputs`, an input changed on a frame in its `inputs_at`. What a
+//! variant leaves unnamed, the driver fills: an input at its default, a role
+//! from the driver's own fixed values and the variant's `clock`.
 
-use crate::test_definition::TestClock;
+use crate::test_definition::{TestClock, Variant};
 use compiler::hir_graph::ErasedHirNode;
 use media::DecodedAudio;
 use runtime::operations::prelude::{DataType, Executable};
@@ -110,24 +110,28 @@ pub struct TestArguments {
     /// `Some` exactly when the root reads the render size
     /// (`RootSignature::reads_render_size`).
     pub render_size: Option<ImageSize>,
-    /// The root's own inputs, by name.
+    /// The root's own inputs, by name, before the first frame of
+    /// `own_inputs_from`.
     own_inputs: BTreeMap<String, Value>,
+    /// The root's own inputs from each frame a variant's `inputs_at` sets
+    /// some on, all of them, by name.
+    own_inputs_from: BTreeMap<u32, BTreeMap<String, Value>>,
     /// The roles the variant gives, instead of the driver's own values.
     roles: Vec<(InheritedRole, Value)>,
     clock: TestClock,
 }
 
 impl TestArguments {
-    /// What `given` - a variant's `inputs` - names, read for `signature`'s
-    /// root, on `clock`, at `render_size`. A name the root has no input or
-    /// role of is an error: a typo would otherwise silently do nothing, and
-    /// a test of several sources would render two variants alike while
-    /// comparing them to two references (`158-Test Sources.md`).
+    /// What `variant` names in its `inputs` and `inputs_at`, read for
+    /// `signature`'s root, on its clock, at `render_size`. A name the root
+    /// has no input or role of is an error: a typo would otherwise silently do
+    /// nothing, and a test of several sources would render two variants alike
+    /// while comparing them to two references (`158-Test Sources.md`). So is
+    /// a role in `inputs_at`: the driver gives each role on every frame.
     pub fn resolve(
-        given: &BTreeMap<String, serde_json::Value>,
+        variant: &Variant,
         signature: &RootSignature,
         render_size: Option<ImageSize>,
-        clock: TestClock,
     ) -> utils::Result<Self> {
         let render_size_id = InheritedRole::render_size().slot_id();
         let mut own_inputs: BTreeMap<String, Value> = signature
@@ -136,7 +140,7 @@ impl TestArguments {
             .map(|input| (input.id.clone(), input.default.clone()))
             .collect();
         let mut roles = Vec::new();
-        for (name, json_value) in given {
+        for (name, json_value) in &variant.inputs {
             let read = |value: &mut Value, options: &[EnumOption]| {
                 apply_json_to_value(value, options, json_value)
                     .with_context(|| format!("reading the input '{name}'"))
@@ -174,11 +178,13 @@ impl TestArguments {
             read(&mut value, &[])?;
             roles.push((role.clone(), value));
         }
+        let own_inputs_from = own_inputs_from(&variant.inputs_at, signature, &own_inputs)?;
         Ok(Self {
             render_size,
             own_inputs,
+            own_inputs_from,
             roles,
-            clock,
+            clock: variant.clock.clone(),
         })
     }
 
@@ -187,18 +193,20 @@ impl TestArguments {
         self.clock.of_frame(frame)
     }
 
-    /// What the driver gives `parameter` of the root, on the frame of
-    /// `clock`, part by part: what the variant names, else an input's
-    /// default, else the driver's own value of a role.
+    /// What the driver gives `parameter` of the root on the test's frame
+    /// `frame`, of clock `clock`, part by part: what the variant names, else
+    /// an input's default, else the driver's own value of a role.
     pub fn argument(
         &self,
         parameter: EntryParameter<'_>,
+        frame: u32,
         clock: &Clock,
     ) -> utils::Result<Vec<Data>> {
         let role = match parameter {
             EntryParameter::Input(name) => {
-                let value = self
-                    .own_inputs
+                let own_inputs = (self.own_inputs_from.range(..=frame).next_back())
+                    .map_or(&self.own_inputs, |(_, own_inputs)| own_inputs);
+                let value = own_inputs
                     .get(name)
                     .cloned()
                     .with_internal_context(|| format!("the test's root has no input '{name}'"))?;
@@ -257,6 +265,43 @@ impl TestArguments {
             )),
         }
     }
+}
+
+/// The root's own inputs from each frame of `inputs_at`, all of them: those
+/// before it, `own_inputs` before the first, with the ones it sets read over.
+fn own_inputs_from(
+    inputs_at: &BTreeMap<u32, BTreeMap<String, serde_json::Value>>,
+    signature: &RootSignature,
+    own_inputs: &BTreeMap<String, Value>,
+) -> utils::Result<BTreeMap<u32, BTreeMap<String, Value>>> {
+    let mut from = BTreeMap::new();
+    let mut current = own_inputs.clone();
+    for (frame, given) in inputs_at {
+        for (name, json_value) in given {
+            let (Some(input), Some(value)) = (
+                signature.inputs.iter().find(|input| input.id == *name),
+                current.get_mut(name),
+            ) else {
+                let is_a_role =
+                    (signature.roles.iter()).any(|role| role.slot_id().as_str() == name);
+                return Err(if is_a_role {
+                    user_error!(
+                        "the input '{name}' set on frame {frame} is a role, which the driver gives on every frame"
+                    )
+                    .fix(format!("give '{name}' in the variant's `inputs`"))
+                } else {
+                    user_error!(
+                        "the input '{name}' set on frame {frame} is none the test's root takes; it takes: {}",
+                        signature.names()
+                    )
+                });
+            };
+            apply_json_to_value(value, input.editing_spec.options(), json_value)
+                .with_context(|| format!("reading the input '{name}' set on frame {frame}"))?;
+        }
+        from.insert(*frame, current.clone());
+    }
+    Ok(from)
 }
 
 /// What the tests hear in place of a microphone, decoded once for them all
@@ -664,13 +709,21 @@ mod tests {
     }
 
     fn resolve(given: serde_json::Value) -> utils::Result<TestArguments> {
-        let given: BTreeMap<String, serde_json::Value> = serde_json::from_value(given).unwrap();
-        TestArguments::resolve(&given, &signature(), None, TestClock::default())
+        resolve_variant(&format!("{{ inputs: {given} }}"))
+    }
+
+    fn resolve_variant(json5: &str) -> utils::Result<TestArguments> {
+        let variant: Variant = json5::from_str(json5).unwrap();
+        TestArguments::resolve(&variant, &signature(), None)
     }
 
     fn argument(inputs: &TestArguments, parameter: EntryParameter<'_>) -> Value {
+        argument_on(inputs, parameter, 0)
+    }
+
+    fn argument_on(inputs: &TestArguments, parameter: EntryParameter<'_>, frame: u32) -> Value {
         let [Data::Value(value)]: [Data; 1] = inputs
-            .argument(parameter, &Clock::starting_at(0, 60.0))
+            .argument(parameter, frame, &inputs.clock_of(frame).unwrap())
             .unwrap()
             .try_into()
             .unwrap()
@@ -714,5 +767,39 @@ mod tests {
     fn a_name_the_root_has_no_input_or_role_of_is_an_error() {
         assert!(resolve(serde_json::json!({ "amonut": 0.5 })).is_err());
         assert!(resolve(serde_json::json!({ "current_time": 1.0 })).is_err());
+    }
+
+    /// An input set on a frame holds from it on, until a later frame sets it again.
+    #[test]
+    fn an_input_set_on_a_frame_holds_until_the_next_one_sets_it() {
+        let inputs = resolve_variant(
+            r#"{ inputs: { amount: 0.5 }, inputs_at: { "10": { amount: 1 }, "20": { amount: 2 } } }"#,
+        )
+        .unwrap();
+        let amount = |frame| argument_on(&inputs, EntryParameter::Input("amount"), frame);
+        for (frame, expected) in [
+            (0, 0.5),
+            (9, 0.5),
+            (10, 1.0),
+            (19, 1.0),
+            (20, 2.0),
+            (99, 2.0),
+        ] {
+            assert_eq!(
+                amount(frame),
+                Value::Number(NumberValue(expected)),
+                "frame {frame}"
+            );
+        }
+    }
+
+    /// A role is given on every frame, and a typo would do nothing.
+    #[test]
+    fn a_role_or_an_unknown_name_set_on_a_frame_is_an_error() {
+        assert!(
+            resolve_variant(r#"{ inputs_at: { "5": { current_date: [1997, 9, 15, 0] } } }"#)
+                .is_err()
+        );
+        assert!(resolve_variant(r#"{ inputs_at: { "5": { amonut: 1 } } }"#).is_err());
     }
 }

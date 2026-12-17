@@ -158,12 +158,7 @@ fn run_check(
     let render_size = (checked_source.signature.reads_render_size())
         .then(|| variant.render_size())
         .transpose()?;
-    let inputs = TestArguments::resolve(
-        &variant.inputs,
-        checked_source.signature,
-        render_size,
-        variant.clock.clone(),
-    )?;
+    let inputs = TestArguments::resolve(variant, checked_source.signature, render_size)?;
     let mut run = CheckRun {
         runtime,
         simulation,

@@ -149,12 +149,7 @@ pub(super) fn run_single_variant(
             }
         };
 
-        let inputs = match TestArguments::resolve(
-            &variant.inputs,
-            signature,
-            render_size,
-            variant.clock.clone(),
-        ) {
+        let inputs = match TestArguments::resolve(variant, signature, render_size) {
             Ok(inputs) => inputs,
             Err(message) => {
                 results.push(frame_result(Some(target_frame), outcome_of_error(&message)));

@@ -75,13 +75,13 @@ fn soak_frames(
                         .iter()
                         .map(|(name, value)| (name.clone(), value.clone())),
                 );
-                cycled_inputs = TestArguments::resolve(
-                    &merged,
-                    signature,
-                    cycled_inputs.render_size,
-                    variant.clock.clone(),
-                )
-                .with_context(|| format!("giving the soak's inputs on frame {frame}"))?;
+                let cycled_variant = Variant {
+                    inputs: merged,
+                    ..variant.clone()
+                };
+                cycled_inputs =
+                    TestArguments::resolve(&cycled_variant, signature, cycled_inputs.render_size)
+                        .with_context(|| format!("giving the soak's inputs on frame {frame}"))?;
             }
             if let (Some(_), Some(size)) = (inputs.render_size, cycled(&soak.sizes, cycle)) {
                 cycled_inputs.render_size = Some(*size);

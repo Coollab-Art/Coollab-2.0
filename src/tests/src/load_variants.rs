@@ -41,6 +41,15 @@ pub fn load_compared_variants(json_path: &Path) -> Result<Vec<ComparedVariant>> 
             )
             .fix("add the frame to its `clock.frames`, or move the expectation to one of them"));
         }
+        let last_frame = compared.frames.iter().max().copied().unwrap_or(0);
+        if let Some(frame) = (compared.variant.inputs_at.keys()).find(|frame| **frame > last_frame)
+        {
+            return Err(user_error!(
+                "a variant in '{}' sets inputs on frame {frame}, after its last frame, {last_frame}",
+                json_path.display()
+            )
+            .fix("set them on a frame it makes, or add a later frame to its `clock.frames`"));
+        }
     }
     Ok(variants)
 }
@@ -51,7 +60,7 @@ pub fn load_checked_variants(json_path: &Path) -> Result<Vec<Variant>> {
     read_variants(
         json_path,
         Some(
-            "a checked test's variant gives its `name`, its `inputs` and its `clock`'s `start_time` and `timestep`, nothing else: its check runs the frames it asserts on, and reads what the runtime counted itself (`CheckRun::counted`)",
+            "a checked test's variant gives its `name`, its `inputs`, its `inputs_at` and its `clock`'s `start_time` and `timestep`, nothing else: its check runs the frames it asserts on, and reads what the runtime counted itself (`CheckRun::counted`)",
         ),
     )
 }

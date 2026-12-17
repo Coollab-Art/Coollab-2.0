@@ -446,63 +446,6 @@ impl TestEditor {
         self.settle();
     }
 
-    /// Drags with the primary button from `from` to `to`, and settles.
-    pub fn drag(&mut self, from: egui::Pos2, to: egui::Pos2) {
-        self.drag_through(from, &[to]);
-    }
-
-    /// Presses at `press`, moves the pointer to each of `stops` in turn, a few frames to each,
-    /// releases at the last, and settles.
-    pub fn drag_through(&mut self, press: egui::Pos2, stops: &[egui::Pos2]) {
-        const MOVES_PER_STOP: usize = 4;
-        let mut positions = Vec::new();
-        let mut from = press;
-        for &to in stops {
-            positions.extend(
-                (1..=MOVES_PER_STOP).map(|step| from.lerp(to, step as f32 / MOVES_PER_STOP as f32)),
-            );
-            from = to;
-        }
-        self.drag_frame_by_frame(press, &positions, from);
-    }
-
-    /// Presses at `press`, moves the pointer to each of `positions`, and releases at `release`,
-    /// then settles: the viewport commands each frame sent, in order. Each event is a frame of its
-    /// own, as egui needs to see a drag start and a drag-and-drop payload reach the widget it is
-    /// released over; none is settled, since a drag still held never settles.
-    pub fn drag_frame_by_frame(
-        &mut self,
-        press: egui::Pos2,
-        positions: &[egui::Pos2],
-        release: egui::Pos2,
-    ) -> Vec<egui::ViewportCommand> {
-        let mut events = vec![
-            egui::Event::PointerMoved(press),
-            primary_button(press, true),
-        ];
-        events.extend(positions.iter().map(|&at| egui::Event::PointerMoved(at)));
-        events.push(primary_button(release, false));
-        let commands = self.frame_per_event(events);
-        self.settle();
-        commands
-    }
-
-    /// A frame per event: the viewport commands each frame sent, in order. No settling: a drag
-    /// still held never settles.
-    pub fn frame_per_event(&mut self, events: Vec<egui::Event>) -> Vec<egui::ViewportCommand> {
-        let mut commands = Vec::new();
-        for event in events {
-            self.harness.event(event);
-            self.step();
-            if let Some(viewport) =
-                (self.harness.output().viewport_output).get(&egui::ViewportId::ROOT)
-            {
-                commands.extend(viewport.commands.iter().cloned());
-            }
-        }
-        commands
-    }
-
     /// `nodes` as `graph.copy` puts them on the clipboard.
     pub fn portable_text(&mut self, nodes: BTreeSet<NodeId>) -> String {
         let answer = self.run_command_json(PortableNodes { nodes });

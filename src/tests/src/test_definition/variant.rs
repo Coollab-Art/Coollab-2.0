@@ -24,6 +24,11 @@ pub struct Variant {
     /// on every frame. See `TestArguments::resolve`.
     #[serde(default)]
     pub inputs: BTreeMap<String, serde_json::Value>,
+    /// The root's own inputs set at a frame, by frame, over `inputs`: each
+    /// holds from that frame on, until a later frame sets it again. How a
+    /// test changes an input during a run - a switch, a toggle.
+    #[serde(default)]
+    pub inputs_at: BTreeMap<u32, BTreeMap<String, serde_json::Value>>,
     /// How the driver runs time.
     #[serde(default)]
     pub clock: TestClock,
@@ -67,6 +72,8 @@ struct ComparedVariantConfig {
     #[serde(default)]
     inputs: BTreeMap<String, serde_json::Value>,
     #[serde(default)]
+    inputs_at: BTreeMap<u32, BTreeMap<String, serde_json::Value>>,
+    #[serde(default)]
     clock: ComparedClockConfig,
     #[serde(default)]
     ssim: Option<f64>,
@@ -93,6 +100,7 @@ impl From<ComparedVariantConfig> for ComparedVariant {
         let ComparedVariantConfig {
             name,
             inputs,
+            inputs_at,
             clock:
                 ComparedClockConfig {
                     start_time,
@@ -107,6 +115,7 @@ impl From<ComparedVariantConfig> for ComparedVariant {
             variant: Variant {
                 name,
                 inputs,
+                inputs_at,
                 clock: TestClock {
                     start_time,
                     timestep,
