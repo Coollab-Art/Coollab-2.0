@@ -338,7 +338,7 @@ pub fn plan_placements(
             Producer::Placement(id) => bridge_steps.get(&id).map(|step| &step.routed_input),
             Producer::UiNode(_) | Producer::Layer(_) => None,
         };
-        let passed_by_layer = passed_by_layer(&node, scenes);
+        let passed_by_layer = passed_by_layer(node, scenes);
         let is_fed = |input: &SlotId| {
             routed_input == Some(input)
                 || passed_by_layer.contains(input)
