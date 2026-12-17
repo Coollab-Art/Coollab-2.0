@@ -43,6 +43,7 @@ impl Command for PickImplementation {
             let moved = moved_pins(placed, picked, group);
             [
                 wire_edits(ctx.document, self.node, picked, &moved),
+                owned_output_edit(ctx.document, self.node, &moved),
                 value_edits(
                     (self.node, placement.input_values()),
                     (placed, picked),
@@ -179,6 +180,21 @@ fn wire_edits(
         }
     }
     [removed, added].concat()
+}
+
+/// Where `node` is nested in an input - a layer's transition or blend, the function of a UiNode's
+/// input -, the edit moving what feeds that input onto the output of the picked scene playing the
+/// part its output played, as [`wire_edits`] moves a wire out of it.
+fn owned_output_edit(document: &Document, node: NodeId, moved: &MovedPins) -> Vec<Edit> {
+    let Some(nested) = document.nested_at(node) else {
+        return Vec::new();
+    };
+    match moved.outputs.get(&nested.output) {
+        Some(&output) if output != nested.output => {
+            vec![Edit::SetOwnedOutput { id: node, output }]
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// `wire`, touching `node`, moved onto the pin of the picked scene playing the part its pin

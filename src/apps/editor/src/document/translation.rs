@@ -3,7 +3,7 @@
 
 use super::{
     Document, HeldAt, HolderId, InputValues, NestedPlacement, NodeId, Placement, ProjectedNode,
-    SceneId, UiNodeKind, output_id,
+    SceneId, UiNodeKind,
 };
 use coollab_formats::NestedUiPlacement;
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
@@ -189,15 +189,16 @@ fn ui_node(id: NodeId, node: &ProjectedNode) -> ui_graph::UiNode {
 
 /// What the placements of `nested` place, by the input each feeds, setting only the values of
 /// their compile-time inputs, those nested in them nested in turn. One whose pins are not known
-/// yet is left out, as a wire from it would be.
+/// yet is left out, as a wire from it would be; one whose scene lacks the output it feeds from is
+/// kept, its stand-in output (`projection::output_slot`) failing the compile rather than its input
+/// silently left unfed.
 pub(super) fn compiled_nested(
     nested: &BTreeMap<SlotId, NestedPlacement>,
 ) -> BTreeMap<SlotId, NestedUiPlacement> {
     (nested.iter())
         .filter_map(|(input, nested)| {
             let held = &nested.placement;
-            let output = output_id(nested.output.as_str());
-            held.values.derived.output_pin(output)?;
+            held.values.derived.interface()?;
             let placement = compiled_placement(held);
             let output = nested.output.clone();
             Some((input.clone(), NestedUiPlacement { output, placement }))

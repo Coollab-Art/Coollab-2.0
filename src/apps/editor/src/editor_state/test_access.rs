@@ -198,6 +198,31 @@ impl EditorState {
         Some(rendered.map(runtime::LiveEvaluation::into_value))
     }
 
+    /// The pixel in the middle of the image the preview renders, as [`Self::render_preview_outputs`]
+    /// renders it, read back as 8-bit RGBA. `None` as there.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test waits for the pixel it asserts on, on no UI a user watches"
+    )]
+    pub fn render_preview_middle_pixel(&mut self) -> Option<utils::Result<[u8; 4]>> {
+        let outputs = match self.render_preview_outputs()? {
+            Ok(outputs) => outputs,
+            Err(error) => return Some(Err(error)),
+        };
+        let [runtime::Data::Image(image)] = &outputs[..] else {
+            return Some(Err(utils::internal_error!(
+                "the preview outputs no single image"
+            )));
+        };
+        let pixels = match self.gpu_lane.runtime.to_cpu_image_rgba8(image) {
+            Ok(pixels) => pixels,
+            Err(error) => return Some(Err(error)),
+        };
+        Some(Ok(pixels
+            .get_pixel(pixels.width() / 2, pixels.height() / 2)
+            .0))
+    }
+
     /// The preview compiles that ended this session, cancelled ones
     /// included.
     pub fn compiles_ended(&self) -> u64 {

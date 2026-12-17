@@ -381,6 +381,18 @@ pub(in crate::document) fn set_pos(
     write_pos(&node(doc, scene, at)?, pos)
 }
 
+/// The output the placement at `at`, nested in an input, feeds it from ([`OWNED_OUTPUT`]).
+pub(in crate::document) fn set_owned_output(
+    doc: &LoroDoc,
+    scene: SceneId,
+    at: &StoredAt,
+    output: OutputId,
+) -> Result<()> {
+    node(doc, scene, at)?
+        .insert(OWNED_OUTPUT, output.0.to_string())
+        .internal_context("could not write an owned node's output")
+}
+
 pub(in crate::document) fn set_kind(
     doc: &LoroDoc,
     scene: SceneId,

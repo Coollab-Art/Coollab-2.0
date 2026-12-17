@@ -56,8 +56,8 @@ pub(super) use controller_mappings::{
 pub(super) use nodes::{
     HolderKind, StoredAt, StoredNode, StoredOwned, insert_held, insert_node, insert_owned,
     kind_with_field, node_read, owner_of, parse_node, remove_node, set_bake, set_enabled,
-    set_filter, set_kind, set_pos, set_resolution_scale, set_slot_value, set_split,
-    set_values_set_by_owner, switcher_holder_read,
+    set_filter, set_kind, set_owned_output, set_pos, set_resolution_scale, set_slot_value,
+    set_split, set_values_set_by_owner, switcher_holder_read,
 };
 pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
 pub(super) use switcher::{

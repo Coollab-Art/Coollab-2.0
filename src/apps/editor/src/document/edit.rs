@@ -17,7 +17,7 @@ use control::{ControlChangeId, Reading};
 use coollab_formats::{GridColumnId, LayerId};
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
-use egui_noodle::{InPin, InputId, OutputId, Wire};
+use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use runtime::operations::prelude::WhileHidden;
 use runtime::{ColumnId, PlaybackSpeed};
 use scene_format::EntryMetadata;
@@ -220,6 +220,12 @@ pub enum Edit {
     /// from now on: changed in place, its conversion kept, so a peer's
     /// change to that conversion meanwhile holds.
     Rewire(Wire<NodeId>),
+    /// The placement `id`, nested in an input, feeds it from its output `output` from now on, as
+    /// `Rewire` moves a wire's source. Recompiles.
+    SetOwnedOutput {
+        id: NodeId,
+        output: OutputId,
+    },
     /// The conversion chosen on the wire into `to`, which must hold one;
     /// `None` puts each part back to its default. Recompiles: the
     /// conversion is compiled into the graph.
@@ -841,6 +847,30 @@ impl Edit {
                     ));
                 }
                 store::rewire(loro, scene, wire)?;
+            }
+            Edit::SetOwnedOutput { id, output } => {
+                let nested = (document.nested_at(id))
+                    .with_internal_context(|| format!("node {id} is nested in no input"))?;
+                let (holder, input) = (nested.holder, nested.input.clone());
+                let of_an_older_format = nested.of_an_older_format;
+                let (scene, at) = document.stored_at(id)?;
+                if of_an_older_format {
+                    // A document of format 13 or older stores it on its wire into its holder.
+                    let holder = (holder.node()).with_internal_context(|| {
+                        format!("node {id}, of a document of format 13, is nested in a layer")
+                    })?;
+                    let into = InPin {
+                        node: holder,
+                        input: super::input_id(input.as_str()),
+                    };
+                    let wire = Wire {
+                        from: OutPin { node: id, output },
+                        to: into,
+                    };
+                    store::rewire(loro, scene, wire)?;
+                } else {
+                    store::set_owned_output(loro, scene, &at, output)?;
+                }
             }
             Edit::SetWireConversion { to, conversion } => {
                 let scene = scene_of(to.node, "setting the conversion of a wire into")?;

@@ -119,6 +119,7 @@ impl Document {
             Edit::SetEnabled { id, enabled: false }
             | Edit::RemoveNode(id)
             | Edit::SetKind { id, .. }
+            | Edit::SetOwnedOutput { id, .. }
             | Edit::SetSplit { id, .. } => changes.scenes.extend(scene_of(*id)),
             Edit::AddWire { wire, .. } | Edit::RemoveWire(wire) | Edit::Rewire(wire) => {
                 changes.scenes.extend(scene_of(wire.to.node));
