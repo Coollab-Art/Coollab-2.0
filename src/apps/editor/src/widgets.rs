@@ -6,6 +6,7 @@
 
 use crate::theme::with_alpha;
 use egui::{Color32, Response, RichText, TextEdit, Ui, Widget};
+use std::any::Any;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use utils::ranked_by_similarity;
@@ -332,6 +333,19 @@ pub fn context_menu(response: &Response, menu: impl FnOnce(&mut Ui)) {
         reason = "this is the wrapper the lint sends callers to"
     )]
     response.container_context_menu(menu);
+}
+
+/// The payload dragged, taken from the drag if it is a `T` and the pointer was released this
+/// frame - over its target, which the caller checks. egui's `DragAndDrop::take_payload`, which
+/// `Response::dnd_release_payload` calls, takes a payload of any type, so a target asking for one
+/// type drops a payload of another before the target taking it asks; this one leaves it.
+pub fn released_payload<T: Any + Send + Sync>(ctx: &egui::Context) -> Option<Arc<T>> {
+    if !ctx.input(|input| input.pointer.any_released()) {
+        return None;
+    }
+    let payload = egui::DragAndDrop::payload::<T>(ctx)?;
+    egui::DragAndDrop::clear_payload(ctx);
+    Some(payload)
 }
 
 /// An icon standing for something on or off: no frame, only the icon, in

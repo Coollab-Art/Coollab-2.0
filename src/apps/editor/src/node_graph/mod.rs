@@ -884,8 +884,7 @@ impl NodeGraphState {
         // A Switcher's grid takes what is dropped on its cells itself.
         let at = (self.canvas.hovered().pos).filter(|_| document.scene_graph(scene).is_some());
         if let Some(at) = at
-            && ui.input(|input| input.pointer.any_released())
-            && let Some(placing) = egui::DragAndDrop::take_payload::<Placing>(ui.ctx())
+            && let Some(placing) = widgets::released_payload::<Placing>(ui.ctx())
         {
             commands.push(commands::graph::AddNode {
                 placing: (*placing).clone(),
