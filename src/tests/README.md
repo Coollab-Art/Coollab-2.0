@@ -268,7 +268,7 @@ variants:
 ```json5
 [
     {
-        name: "high-res",
+        name: "high_res",
         inputs: {
             render_size: [256, 192],
             speed: 2.5,
@@ -280,6 +280,8 @@ variants:
     { clock: { frames: [0] } },
 ]
 ```
+
+`schema.json5` describes these fields for VS Code, which validates every `config.json5` against it (`.vscode/settings.json`): a field changed in `test_definition/variant.rs` changes there too.
 
 All fields are optional:
 

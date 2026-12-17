@@ -1,61 +1,151 @@
 {
   $schema: "http://json-schema.org/draft-07/schema#",
   title: "Coollab Test Variants",
-  description: "Array of variants for snapshot tests",
+  description: "The variants of a test's config.json5, as src/test_definition/variant.rs reads them. An empty array is a single default variant",
   type: "array",
   items: {
     type: "object",
     additionalProperties: false,
     properties: {
       name: {
-        type: "string",
-        description: "Variant name, used in the reference image filename (must be snake_case)",
+        type: ["string", "null"],
+        pattern: "^(?!.*__)[a-z0-9_]+$",
+        description: "Descriptive variant name used in the reference file name (snake_case). Without it the runner falls back to variant{idx}",
       },
-      width: {
-        type: "integer",
-        minimum: 1,
-        default: 128,
-        description: "Render width in pixels (default: 128)",
+      inputs: {
+        allOf: [{ $ref: "#/definitions/inputs" }],
+        description: "The arguments the driver gives the test's root, each by its slot id: the root's own inputs, and the inherited roles it reads (render_size: [width, height], current_date: [year, month, day, seconds since midnight], current_time in seconds). What a variant leaves out, the driver fills",
       },
-      height: {
-        type: "integer",
-        minimum: 1,
-        default: 96,
-        description: "Render height in pixels (default: 96)",
+      inputs_at: {
+        type: "object",
+        description: "The root's own inputs set on a frame, by frame, over `inputs`: each holds from that frame on, until a later frame sets it again. Only the root's own inputs, never a role",
+        propertyNames: { $ref: "#/definitions/frame" },
+        additionalProperties: { $ref: "#/definitions/inputs" },
       },
-      frames: {
-        type: "array",
-        items: { type: "integer", minimum: 0 },
-        default: [0],
-        description: "Which frame(s) to render (default: [0])",
+      clock: {
+        type: "object",
+        additionalProperties: false,
+        description: "How the driver runs time, which is no input. Frame n runs at start_time + n * timestep",
+        properties: {
+          start_time: {
+            type: "number",
+            default: 0,
+            description: "The time of frame 0, in seconds (default: 0)",
+          },
+          timestep: {
+            type: ["number", "null"],
+            exclusiveMinimum: 0,
+            description: "How far each frame moves time, in seconds (default: 1/60)",
+          },
+          frames: {
+            type: ["array", "null"],
+            items: { type: "integer", minimum: 0 },
+            default: [0],
+            description: "Which frames to capture and compare (default: [0]). Not on a checked test, whose check chooses its frames",
+          },
+        },
       },
       ssim: {
-        type: "number",
+        type: ["number", "null"],
         minimum: 0,
         maximum: 1,
         default: 0.98,
-        description: "Minimum SSIM score for this variant to pass (default: 0.98). Loosen it for a variant whose render legitimately drifts across platforms while staying imperceptible",
+        description: "Minimum SSIM score for this variant to pass (default: 0.98). Loosen it for a variant whose render legitimately drifts across platforms while staying imperceptible. Rejected on a text or table test and on a checked test",
       },
-      inputs: {
+      counters: {
         type: "object",
-        description: "Variable overrides to apply before rendering",
+        description: "What the runtime must count while it makes a frame (its readback left out), by frame; a counter left out is not checked. The frame must be one of clock.frames. Not on a checked test",
+        propertyNames: { $ref: "#/definitions/frame" },
         additionalProperties: {
-          oneOf: [
-            { type: "number", description: "Float or Enum value" },
-            { type: "boolean", description: "Bool value" },
-            {
-              type: "string",
-              description: 'String value, a file path, or an Enum variant by name (e.g. "Fit")',
-            },
-            {
-              type: "array",
-              items: { type: "number" },
-              minItems: 2,
-              maxItems: 4,
-              description: "Vec2 [x,y], Vec3 [x,y,z], Vec4/Color [x,y,z,w]",
-            },
-          ],
+          type: "object",
+          propertyNames: {
+            enum: [
+              "OpsExecuted",
+              "CacheHits",
+              "OpsDecided",
+              "CallsReused",
+              "Submits",
+              "Readbacks",
+              "Uploads",
+              "UploadedBytes",
+              "TextureCopies",
+              "BufferCopies",
+              "InPlaceWrites",
+              "Evictions",
+              "IdleEvictions",
+              "Resizes",
+              "MipmapGenerations",
+              "PipelinesLinked",
+              "VideoFramesDecoded",
+            ],
+          },
+          additionalProperties: { type: "integer", minimum: 0 },
         },
+      },
+      soak: {
+        type: ["object", "null"],
+        additionalProperties: false,
+        required: ["every"],
+        description: "Makes the frames before each of clock.frames a soak, failing when anything the runtime holds peaks higher in its second half than in its first. Not on a checked test",
+        properties: {
+          every: {
+            type: "integer",
+            minimum: 1,
+            description: "A cycle's length, in frames",
+          },
+          inputs: {
+            type: "array",
+            description: "The inputs each cycle gives, in turn, over the variant's own: no render_size, which `sizes` cycles",
+            items: {
+              allOf: [{ $ref: "#/definitions/inputs" }],
+              propertyNames: { not: { const: "render_size" } },
+            },
+          },
+          sizes: {
+            type: "array",
+            description: "The render sizes of an image test's cycles, in turn",
+            items: {
+              type: "object",
+              required: ["width", "height"],
+              properties: {
+                width: { type: "integer", minimum: 1 },
+                height: { type: "integer", minimum: 1 },
+              },
+            },
+          },
+          restart: {
+            type: "boolean",
+            default: false,
+            description: "Whether each cycle restarts the simulation, its states reset (default: false)",
+          },
+        },
+      },
+    },
+  },
+  definitions: {
+    frame: { type: "string", pattern: "^[0-9]+$" },
+    inputs: {
+      type: "object",
+      additionalProperties: {
+        oneOf: [
+          { type: "number", description: "A number, an integer, an Enum by its value, or any value of one component. An angle is in degrees, a time or a duration in seconds" },
+          { type: "boolean", description: "A Bool, or whether an Event triggers" },
+          { type: "string", description: "A text, a file path, or an Enum option by its label" },
+          {
+            type: "array",
+            items: { type: "number" },
+            minItems: 2,
+            maxItems: 4,
+            description: "A vector, a colour [r, g, b, a], a quaternion, a date [year, month, day, seconds since midnight] or an image size [width, height]",
+          },
+          {
+            type: "array",
+            items: { type: "array", items: { type: "number" } },
+            minItems: 3,
+            maxItems: 4,
+            description: "A 3x3 or 4x4 matrix, row by row",
+          },
+        ],
       },
     },
   },
