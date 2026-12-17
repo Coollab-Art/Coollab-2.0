@@ -1546,3 +1546,30 @@ fn paste_rule_holding(
         .find(|id| !before.contains(id))
         .unwrap()
 }
+
+/// Color over Life places its colour's default, a Color Ramp passed as a function of the age,
+/// which owns nothing for its argument (report 2026-12-16-ecf183ba).
+#[test]
+fn color_over_life_places_its_ramp_in_a_particle_scene() {
+    let mut editor = TestEditor::new();
+    let shipped = load_shipped_particle_rules(&mut editor);
+    let named = |name: &str| {
+        (shipped.iter())
+            .find(|(shipped_name, _)| shipped_name == name)
+            .map(|(_, id)| id.clone())
+            .unwrap()
+    };
+    let particles = add_particle_scene(&mut editor);
+    for rule in ["Spray", "Vortex", "Color over Life"] {
+        let placed = editor.try_run_command(AddNode {
+            placing: named(rule).into(),
+            place_at: PlaceAt::Free {
+                scene: particles,
+                top_left: Pos2::ZERO,
+            },
+            input: None,
+        });
+        editor.settle();
+        assert!(matches!(placed, Ok(CommandCompletion::Done(_))), "{rule}: {placed:?}");
+    }
+}
