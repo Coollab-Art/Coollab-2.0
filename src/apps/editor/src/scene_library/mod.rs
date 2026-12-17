@@ -103,6 +103,7 @@ fn load_scene_library() -> SceneLibrary {
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     apply_library_file_changes(&mut scene_library, changes);
+    scene_library.finish_loading();
     // Nor two entries sharing an id, which the library refuses both of.
     scene_library.verify_ids().unwrap();
     scene_library
@@ -428,7 +429,7 @@ void main() { gl_FragColor = vec4(1.0); }
     #[test]
     fn every_group_s_default_implementation_ships_in_the_group() {
         let scene_library = load_scene_library();
-        for group in [Group::Blend, Group::Transition] {
+        for group in Group::iter() {
             let entry = scene_library.find(&group.default_implementation()).unwrap();
             assert_eq!(group_of(entry.interface()), Some(group));
         }

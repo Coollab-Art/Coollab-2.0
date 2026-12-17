@@ -72,8 +72,8 @@ pub(super) fn show_in_switcher(
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 for (choice, label) in choices {
-                    let does = choice.unwrap_or(default);
-                    if while_hidden_option(ui, choice == while_hidden, label, does).clicked() {
+                    let effective = choice.unwrap_or(default);
+                    if while_hidden_option(ui, choice == while_hidden, label, effective).clicked() {
                         commands.push(SetWhileHidden {
                             of: WhileHiddenOf::Clip {
                                 clip: id,
@@ -101,22 +101,23 @@ pub(crate) fn while_hidden_choices(default: WhileHidden) -> Vec<(Option<WhileHid
     std::iter::once(follow_the_switcher).chain(own).collect()
 }
 
-/// One choice of a "While hidden" menu, labelled `label`, which makes a clip do `does`: what that
-/// does on hover, a warning first when it costs while hidden.
+/// One choice of a "While hidden" menu, labelled `label`, which makes a clip do `effective` - the
+/// Switcher's own when the choice follows it: that on hover, a warning first when it costs while
+/// hidden.
 pub(crate) fn while_hidden_option(
     ui: &mut Ui,
     selected: bool,
     label: impl Into<egui::WidgetText>,
-    does: WhileHidden,
+    effective: WhileHidden,
 ) -> egui::Response {
     let response = ui.selectable_label(selected, label);
-    if does.costs_while_hidden() {
+    if effective.costs_while_hidden() {
         response.on_hover_ui(|ui| {
             ui.colored_label(ui.visuals().warn_fg_color, "\u{26a0} Costs while hidden");
-            ui.label(does.description());
+            ui.label(effective.description());
         })
     } else {
-        response.on_hover_text(does.description())
+        response.on_hover_text(effective.description())
     }
 }
 

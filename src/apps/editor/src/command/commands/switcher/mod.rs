@@ -30,7 +30,7 @@ pub use rename_layer::RenameLayer;
 pub use set_while_hidden::{SetWhileHidden, WhileHiddenOf};
 
 use crate::command::CommandContext;
-use crate::document::{GridCell, NodeId, SceneId, SwitcherSource};
+use crate::document::{GridCell, NodeId, ProjectedClip, SceneId, SwitcherSource};
 use coollab_formats::{GridColumnId, LayerId};
 use utils::{OptionExt, Result, ResultExt, user_error};
 
@@ -51,19 +51,17 @@ fn switcher_of_layer<'a>(
     Ok((scene, switcher(ctx, scene)?))
 }
 
-/// The Switcher holding the clip `clip`, and its id.
+/// The Switcher holding the clip `clip`, its id, and the clip as it projects it.
 fn switcher_of_clip<'a>(
     ctx: &'a CommandContext,
     clip: NodeId,
-) -> Result<(SceneId, &'a SwitcherSource)> {
+) -> Result<(SceneId, &'a SwitcherSource, &'a ProjectedClip)> {
     let scene = (ctx.document.scene_of(clip))
         .with_context(|| format!("clip {clip} is no longer in the project"))?;
     let switcher = switcher(ctx, scene)?;
-    switcher
-        .clips()
-        .get(&clip)
+    let projected = (switcher.clips().get(&clip))
         .with_context(|| format!("{clip} is no clip of a Switcher"))?;
-    Ok((scene, switcher))
+    Ok((scene, switcher, projected))
 }
 
 /// Errs unless `cell` is a cell of `switcher`.

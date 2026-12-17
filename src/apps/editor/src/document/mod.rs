@@ -72,7 +72,7 @@ pub use person::{Person, session_name};
 pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;
 pub use scene_file::*;
-pub use switcher::{GridCell, SwitcherSource};
+pub use switcher::{GridCell, ProjectedClip, SwitcherSource};
 pub use table_at::{TableAt, TableAtRef};
 
 use control::{ControlChangeId, Reading};

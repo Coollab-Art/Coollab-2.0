@@ -6,7 +6,7 @@ use crate::command::{
 use crate::document::{Edit, GridCell, NodeId};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{OptionExt, Result};
+use utils::Result;
 
 /// Move a clip to another cell of its Switcher, of any layer: a clip the cell holds takes its
 /// place, the two swapped.
@@ -19,7 +19,7 @@ pub struct MoveClip {
 
 impl Command for MoveClip {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let edits = moves(ctx, self.clip, self.to)?;
+        let edits = move_or_swap_edits(ctx, self.clip, self.to)?;
         for edit in edits {
             ctx.apply(edit)?;
         }
@@ -27,7 +27,7 @@ impl Command for MoveClip {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        Availability::from(&moves(ctx, self.clip, self.to))
+        Availability::from(&move_or_swap_edits(ctx, self.clip, self.to))
     }
 
     fn display_name(&self) -> String {
@@ -44,12 +44,10 @@ impl StaticRisk for MoveClip {
 }
 
 /// The edits moving `clip` to `to`, and what `to` holds to the clip's cell.
-fn moves(ctx: &CommandContext, clip: NodeId, to: GridCell) -> Result<Vec<Edit>> {
-    let (_, switcher) = switcher_of_clip(ctx, clip)?;
+fn move_or_swap_edits(ctx: &CommandContext, clip: NodeId, to: GridCell) -> Result<Vec<Edit>> {
+    let (_, switcher, projected) = switcher_of_clip(ctx, clip)?;
     verify_cell(switcher, to)?;
-    let from = (switcher.clips().get(&clip))
-        .internal_context("the clip of a Switcher has no cell")?
-        .cell;
+    let from = projected.cell;
     let swapped = (switcher.clips_in(to))
         .filter(|(held, _)| *held != clip)
         .map(|(held, _)| Edit::MoveClip { id: held, to: from });

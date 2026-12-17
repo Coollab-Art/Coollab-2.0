@@ -9,7 +9,7 @@ use crate::spots::main_pin_type;
 use slots::{Archetype, EntryId, Form, Interface, LibraryEntryId};
 
 /// A UiNode the user picks the implementation of.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, strum::EnumIter)]
 pub enum Group {
     Blend,
     Transition,
