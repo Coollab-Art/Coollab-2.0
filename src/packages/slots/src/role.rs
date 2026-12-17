@@ -1,3 +1,4 @@
+use crate::prelude::{NumberValue, Value};
 use crate::{
     AcceptedEncodings, AlphaEncoding, BundleContract, Dimension, Encoding, Form, Held,
     InputSlotContract, LeafType, Member, OutputSlotContract, SimulationRole, SlotId, SlotType,
@@ -9,7 +10,6 @@ use std::borrow::Cow;
 use std::fmt;
 use std::time::Duration;
 use strum::IntoEnumIterator;
-use crate::prelude::{NumberValue, Value};
 use utils::{Error, ImageSize, Result, user_error};
 
 /// What part a slot plays: it decides who fills it and which archetype its

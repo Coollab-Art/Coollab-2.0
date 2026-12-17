@@ -10,9 +10,7 @@ use media::DecodedAudio;
 use runtime::operations::prelude::{DataType, Executable};
 use runtime::{Clock, Data, EntryParameter, audio_argument};
 use slots::prelude::*;
-use slots::{
-    AngleUnit, EditingSpec, InheritedRole, Role, SlotType, Stored, render_aspect_ratio,
-};
+use slots::{AngleUnit, EditingSpec, InheritedRole, Role, SlotType, Stored, render_aspect_ratio};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use utils::{ImageSize, OptionExt, ResultExt, internal_error, unsupported_error, user_error};

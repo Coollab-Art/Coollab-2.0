@@ -138,7 +138,11 @@ impl RoleProducers {
 
     /// These, with `role` played by `producer`, a graph's parameter of it: each role a graph
     /// derives from another is a parameter of its own, which its caller gives in step.
-    pub(crate) fn with_parameter(mut self, role: InheritedRole, producer: impl IntoOutputPin) -> Self {
+    pub(crate) fn with_parameter(
+        mut self,
+        role: InheritedRole,
+        producer: impl IntoOutputPin,
+    ) -> Self {
         self.0.push((role, producer.into_output_pin()));
         self
     }

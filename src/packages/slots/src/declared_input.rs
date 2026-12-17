@@ -7,8 +7,7 @@ use crate::{
     DirectionRemap, Domain, EditingSpec, Encoding, Form, GenericName, InheritedRole, InputFields,
     InputPart, InputSlot, InputSlotContract, Interface, LeafInput, LeafType, OptionId,
     RadianceUnit, ReadPoint, Role, SlotId, SlotType, SubtypeReading, TimeEncodingUnit, ValueType,
-    ValueTypeFamily,
-    read_by_dimension, read_optional_by_dimension,
+    ValueTypeFamily, read_by_dimension, read_optional_by_dimension,
 };
 use crate::{
     DeclaredLeaf, DeclaredValueType, DefaultFunction, DefaultInput, LibraryEntryId, NamedTable,
@@ -633,8 +632,12 @@ impl DeclaredInput {
             (Some(widget), _) => Ok((widget, None)),
             (None, true) => Ok((Widget::Function, None)),
             (None, false) => {
-                let is_subject = (self.role.as_ref().and_then(DeclaredInputRole::archetype_part))
-                    .is_some_and(|input_part| input_part.part().is_subject());
+                let input_part = self
+                    .role
+                    .as_ref()
+                    .and_then(DeclaredInputRole::archetype_part);
+                let is_subject =
+                    input_part.is_some_and(|input_part| input_part.part().is_subject());
                 // A generic one starting at a value keeps its value widget whatever it is bound
                 // to: Multiply's `b: 1` multiplies a position by 1, as it multiplies a number.
                 if !is_subject || (self.is_bound_generic && self.writes_a_default_value()) {

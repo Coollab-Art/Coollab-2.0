@@ -518,10 +518,7 @@ fn its_graph_compiles() {
 }
 
 /// The Brick `text` compiled as the app compiles a scene's, named `name`.
-fn compiled_as_a_root(
-    text: String,
-    name: &'static str,
-) -> utils::Result<compiler::Compiled> {
+fn compiled_as_a_root(text: String, name: &'static str) -> utils::Result<compiler::Compiled> {
     let brick = BrickText::new(text).with_modules(shipped_modules());
     let tasks = Tasks::new(Config {
         worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),

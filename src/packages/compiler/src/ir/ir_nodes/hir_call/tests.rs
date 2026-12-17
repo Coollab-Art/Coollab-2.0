@@ -9,11 +9,11 @@ use crate::{BakeSetting, CompileDebugOptions};
 use runtime::operations::Executable;
 use runtime::operations::prelude::Operation;
 use slots::prelude::{ImageSizeValue, NumberValue};
-use utils::ImageSize;
 use slots::{
     AlphaEncoding, Encoding, InputSlotContract, LeafType, OutputSlotContract, ProducedEncoding,
     ResolutionSource, SampleType, SlotId, StorageFormats, StorageRequirement,
 };
+use utils::ImageSize;
 
 fn shape_encoding() -> Encoding {
     Encoding::linear_color(AlphaEncoding::Premultiplied)
@@ -393,15 +393,22 @@ fn a_call_given_another_render_size_gives_its_aspect_ratio() {
         .unwrap();
         if let Some(size) = given {
             let size = graph.add_node(HirConstant::new(ImageSizeValue(size)));
-            call.input_pin("render_size").unwrap().connect(size).unwrap();
+            call.input_pin("render_size")
+                .unwrap()
+                .connect(size)
+                .unwrap();
         }
-        let aspect_ratio = graph.add_node(call).output_pin_named("aspect_ratio").unwrap();
+        let aspect_ratio = graph
+            .add_node(call)
+            .output_pin_named("aspect_ratio")
+            .unwrap();
         graph.add_output("aspect_ratio", aspect_ratio);
-        let reads = (graph.role_parameters())
-            .contains(&&InheritedRole::RenderAspectRatio);
+        let reads = (graph.role_parameters()).contains(&&InheritedRole::RenderAspectRatio);
         compile_root_blocking(Box::new(graph)).unwrap();
         reads
     };
     assert!(caller_reads_an_aspect_ratio(None));
-    assert!(!caller_reads_an_aspect_ratio(Some(ImageSize::new(200, 100).unwrap())));
+    assert!(!caller_reads_an_aspect_ratio(Some(
+        ImageSize::new(200, 100).unwrap()
+    )));
 }
