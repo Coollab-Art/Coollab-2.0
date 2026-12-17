@@ -742,6 +742,11 @@ impl<'a> InputValues<'a> {
                     }
                 },
             },
+            // TODO(Library) a Number set on a slot whose type became a Duration or a Frequency
+            // read as seconds or hertz rather than dropped, so that Init Lifetime's `lifetime`
+            // becomes a Duration, and Spawn at Rate's and Spray's `rate` Frequencies, keeping what
+            // a project set on them (an oscillator's `period` stays a Number: it is in the units
+            // of what is wired into its `x`, not a time).
             Some(value) if !slot_takes(slot, value) => {
                 let of_another_type = user_error!(
                     "the value set on input \"{}\" is a {}, but the input now takes a {}",

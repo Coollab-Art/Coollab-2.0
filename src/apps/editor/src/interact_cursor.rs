@@ -21,6 +21,11 @@ pub fn point_at_clickable(ctx: &Context) {
     }
     let hovered: Vec<egui::Id> =
         ctx.interaction_snapshot(|snapshot| snapshot.hovered.iter().copied().collect());
+    // TODO(Editor) no hand over a window's title bar, which senses a focusable click only for a
+    // double-click to collapse it: the windows stay collapsible.
+    // TODO(Editor) the keyframe editor, the colour ramp and the audio levels' plot are one
+    // clickable strip each, all of it showing the hand: show it only over their keys, stops
+    // and bands, and over the empty strip only where a click adds one.
     let over_control = hovered.into_iter().any(|id| {
         ctx.read_response(id).is_some_and(|response| {
             response.enabled() && response.sense.senses_click() && response.sense.is_focusable()
