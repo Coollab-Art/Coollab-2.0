@@ -2,6 +2,10 @@
   {
     // Frame 10 is the time clip 10 frames in, 30 the red clip, 50 the time clip restarted
     // 10 frames ago: the same grey as frame 10.
+    inputs_at: {
+      "20": { selection: "column 1" },
+      "40": { selection: "column 0" },
+    },
     clock: { frames: [10, 30, 50] },
   },
 ]

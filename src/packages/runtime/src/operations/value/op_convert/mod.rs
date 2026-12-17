@@ -120,9 +120,6 @@ pub fn verify_value_type_step(
         Some(ValueTypeStep::EnumPosition(_)) => {
             from_value_type == ValueType::Enum && to_value_type == ValueType::Integer
         }
-        Some(ValueTypeStep::EnumOption(_)) => {
-            from_value_type == ValueType::Integer && to_value_type == ValueType::Enum
-        }
         Some(step) => ValueTypeStep::between(&from_value_type, &Form::Value, &to_value_type)
             .is_some_and(|between| between.is_same_step_as(step)),
     };
@@ -172,12 +169,6 @@ fn converted_by_step(
         }
         ValueTypeStep::EnumPosition(positions) => match value {
             Value::Enum(value) => Some(Value::Integer(IntegerValue(positions.position_of(value)?))),
-            _ => None,
-        },
-        ValueTypeStep::EnumOption(options) => match value {
-            Value::Integer(IntegerValue(position)) => {
-                Some(Value::Enum(options.option_at(*position)?))
-            }
             _ => None,
         },
         ValueTypeStep::Route(route) => match read_out(value, route.read_out, route.through)? {
@@ -551,24 +542,6 @@ mod tests {
     fn an_enum_position_errs_on_a_label_that_is_no_option() {
         assert!(enum_position_of(EnumValue::label_only("Hue")).is_err());
         assert!(enum_position_of(EnumValue::from_int(1, &[])).is_err());
-    }
-
-    fn enum_option_at(position: i64) -> Result<Value> {
-        let options = EnumLabels {
-            labels: ["Alpha", "Brightness"].map(str::to_owned).into(),
-        };
-        op(DataType::ENUM, Some(ValueTypeStep::EnumOption(options)))
-            .converted(&Value::Integer(IntegerValue(position)))
-    }
-
-    #[test]
-    fn an_integer_converts_to_the_option_at_its_position_and_errs_off_them() {
-        assert_eq!(
-            enum_option_at(1).unwrap(),
-            Value::Enum(EnumValue::label_only("Brightness"))
-        );
-        assert!(enum_option_at(2).is_err());
-        assert!(enum_option_at(-1).is_err());
     }
 
     /// A subtype two steps up still converts: an integer read as a grey, 1

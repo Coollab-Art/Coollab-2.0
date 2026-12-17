@@ -20,11 +20,6 @@ pub enum ValueTypeStep {
     /// option, and one off them errs: inserted by the code that knows the options, a Rust type's
     /// (`EnumValueBridge::labels`), never offered on a wire. See `86-Enum Value Model.md`.
     EnumPosition(EnumLabels),
-    /// An `Integer` into the option at that position among the labels, by its label alone, and
-    /// one off them errs: an option picked by a number a graph computes, as the tests drive a
-    /// Switcher's selection from the clock. Inserted by the code that knows the options, never
-    /// offered on a wire.
-    EnumOption(EnumLabels),
     /// Through the plain type of a family both ValueTypes are in, each half as the wire chooses.
     Route(Route),
     /// A `SignedDistance` drawn into its coverage, an opacity - 1 inside, 0 outside, antialiased
@@ -91,14 +86,12 @@ impl ValueTypeStep {
             ValueTypeStep::Subtype
             | ValueTypeStep::ShaderStorage
             | ValueTypeStep::EnumPosition(_)
-            | ValueTypeStep::EnumOption(_)
             | ValueTypeStep::Drawn => None,
         }
     }
 }
 
-/// The labels of an enum's options, in order ([`ValueTypeStep::EnumPosition`],
-/// [`ValueTypeStep::EnumOption`]).
+/// The labels of an enum's options, in order ([`ValueTypeStep::EnumPosition`]).
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct EnumLabels {
     pub labels: Arc<[String]>,
@@ -120,24 +113,6 @@ impl EnumLabels {
                     value.as_int()
                 ),
             }),
-        }
-    }
-
-    /// The option at `position` among its labels, by its label alone, erring off them.
-    pub fn option_at(&self, position: i64) -> Result<EnumValue> {
-        let label = usize::try_from(position)
-            .ok()
-            .and_then(|position| self.labels.get(position));
-        match label {
-            Some(label) => Ok(EnumValue::label_only(label.clone())),
-            None => Err(user_error!(
-                "{position} is the position of no option of {}",
-                self.labels.join(", ")
-            )
-            .fix(format!(
-                "keep it from 0 to {}",
-                self.labels.len().saturating_sub(1)
-            ))),
         }
     }
 }

@@ -2,14 +2,9 @@
 //! transition, so a frame mid-switch is a readable blend of the two and the
 //! endpoints are exactly one scene or the other.
 //!
-//! The selector is driven from the clock (`floor(time * 2)`) rather than from an
-//! input of the root, because a switch is an *event in time* and the harness
-//! gives a variant's inputs once for the whole run. This is what the
-//! `selection` pin buys over the ambient variable it replaced: the graph can
-//! compute it.
-//!
-//! The switch therefore happens at t = 0.5 s = frame 30, and with a 0.25 s
-//! duration the crossfade runs to frame 45. The frames sampled sit at the start,
+//! The selection is the root's input, which the config switches to the blue
+//! column on frame 30 (t = 0.5 s), so with a 0.25 s duration the crossfade
+//! runs to frame 45. The frames sampled sit at the start,
 //! three points inside, and past the end. Frame 30 is exactly progress 0, so it
 //! must be pure red - the same endpoint check the ISF transition tests make.
 
@@ -20,22 +15,20 @@ use compiler::gpu_helpers::{
 };
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::pin::OutputPin;
-use runtime::operations::prelude::{
-    DataType, DtyColorImage, DtyEnum, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes,
-    SamplerFilter, WhileHidden,
-};
 use runtime::Key;
+use runtime::operations::prelude::{
+    DtyColorImage, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter, WhileHidden,
+};
 use slots::prelude::*;
-use slots::{AcceptedEncodings, Encoding, ResolvedConversion, Rounding, Stored};
-use slots::{ClockRole, InheritedRole};
+use slots::{AcceptedEncodings, Encoding, Stored};
 
 pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let mut graph = HirGraph::new();
 
     let mut switcher = HirSwitcher::new();
-    let scene_index = scene_index_over_time(&mut graph)?;
-    switcher.selection.connect(scene_index);
+    switcher
+        .selection
+        .connect(super::selection_input(&mut graph, 2));
     super::add_columns(&mut switcher, 0..2)?;
     for (color, column) in [
         ColorValue::new(1.0, 0.0, 0.0, 1.0),
@@ -62,30 +55,6 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
     Ok(Box::new(graph))
-}
-
-/// The column `floor(time * 2)` - the scene changes every half second,
-/// which puts a switch inside a short test run.
-fn scene_index_over_time(graph: &mut HirGraph) -> Result<OutputPin<DtyEnum>> {
-    // TODO(Switcher) read `current_time`, now that a time can feed a math
-    // expression, read in seconds (`slots::ReadOut::InTimeUnit`): `frame_index / 30`
-    // is the same at the tests' 60 frames per second.
-    let frame_index = {
-        let frame_index = graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex));
-        let mut convert = HirConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
-        convert.input.connect(frame_index)?;
-        graph.add_node(convert)
-    };
-    let index = {
-        let mut expression = HirMathExpression::new("{frame_index} / 30");
-        expression.input_pin("frame_index")?.connect(frame_index)?;
-        graph.add_node(expression)
-    };
-    let mut to_int = HirConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
-    to_int.conversion = ResolvedConversion::number_rounded(Rounding::Floor);
-    to_int.input.connect(index)?;
-    let place = graph.add_node(to_int);
-    super::selection_at(graph, place, 2)
 }
 
 /// One scene: a single colour filling the render size.

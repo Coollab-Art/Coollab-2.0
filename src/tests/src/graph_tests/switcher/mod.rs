@@ -3,21 +3,20 @@
 //!
 //! `selects_scene` covers the selection itself, an empty cell included.
 //! `transition` covers the crossfade, and `clip_time_under_restart` a clip's
-//! own clock, restarted on its return: both depend on *time*, so they drive
-//! the selection from the clock rather than from an input the harness gives
-//! once.
+//! own clock, restarted on its return: both switch during the run, their
+//! configs setting the selection on the frames it changes (`inputs_at`).
 //! `radiance_and_color_scenes` covers what it shows: a `Color`, a scene giving
 //! `Radiance` tonemapped.
 
 use crate::Result;
 use crate::graph_tests;
 use compiler::hir_graph::HirGraph;
-use compiler::ir::{HirConvertTo, HirSwitcher};
+use compiler::ir::HirSwitcher;
 use compiler::pin::OutputPin;
 use runtime::AuthoredId;
-use runtime::operations::prelude::{DataType, DtyEnum, DtyInteger};
+use runtime::operations::prelude::DtyEnum;
+use slots::EditingSpec;
 use slots::prelude::{EnumOption, EnumValue, Value};
-use slots::{EditingSpec, EnumLabels, ResolvedConversion, ValueTypeStep};
 
 graph_tests!(
     clip_time_under_restart,
@@ -46,7 +45,8 @@ fn add_columns(switcher: &mut HirSwitcher, places: std::ops::Range<u64>) -> Resu
 }
 
 /// A selection of a switcher of `columns` columns, the root's input `selection`, starting on
-/// the column 0: a config selects the column `n` by the option's int, `n`.
+/// the column 0: a config selects the column `n` by the option's int, `n`, or its label,
+/// `"column n"`.
 fn selection_input(graph: &mut HirGraph, columns: u64) -> OutputPin<DtyEnum> {
     let options: Vec<EnumOption> = (0..columns)
         .map(|place| EnumOption {
@@ -61,20 +61,4 @@ fn selection_input(graph: &mut HirGraph, columns: u64) -> OutputPin<DtyEnum> {
         first,
         EditingSpec::of_options(options),
     )
-}
-
-/// The selection naming the column at `place` among a switcher's `columns` columns, a number a
-/// graph computes.
-fn selection_at(
-    graph: &mut HirGraph,
-    place: OutputPin<DtyInteger>,
-    columns: u64,
-) -> Result<OutputPin<DtyEnum>> {
-    let mut selection = HirConvertTo::<DtyEnum>::new_from(DataType::INTEGER);
-    selection.conversion =
-        ResolvedConversion::of_value_type_step(ValueTypeStep::EnumOption(EnumLabels {
-            labels: (0..columns).map(column_label).collect(),
-        }));
-    selection.input.connect(place)?;
-    Ok(graph.add_node(selection))
 }
