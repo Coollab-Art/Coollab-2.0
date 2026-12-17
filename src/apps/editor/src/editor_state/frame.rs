@@ -22,8 +22,7 @@ use crate::document::NodeId;
 use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
 use crate::frame_times::{
-    Freeze, FreezeCause, Phase, PhaseTimer, UiFroze, WindowPresence,
-    thread_cpu_time,
+    Freeze, FreezeCause, Phase, PhaseTimer, UiFroze, WindowPresence, thread_cpu_time,
 };
 use crate::import_prompt::show_large_import_prompt;
 use crate::interact_cursor::point_at_clickable;
@@ -60,6 +59,14 @@ const MAIN_LANE_BUDGET: Duration = Duration::from_millis(2);
 /// doesn't flicker one.
 const SPINNER_DELAY: Duration = Duration::from_millis(200);
 
+/// How often an idle editor runs a frame to judge a pending freeze: as often as the watchdog
+/// samples the machine's load.
+#[cfg(not(target_arch = "wasm32"))]
+const PENDING_FREEZES_JUDGED_EVERY: Duration = crate::freeze_watchdog::CHECK_EVERY;
+/// In a browser, no load is sampled: only the preview's GPU times are waited for.
+#[cfg(target_arch = "wasm32")]
+const PENDING_FREEZES_JUDGED_EVERY: Duration = Duration::from_millis(500);
+
 impl EditorState {
     /// Brings the graph up to date and renders it, before the UI that
     /// displays the result is built. The graph renders *before* egui so its
@@ -74,10 +81,12 @@ impl EditorState {
         self.frame_times
             .begin_frame(began, thread_cpu_time(), window);
         self.report_freezes(began);
-        let in_other_phases = self.before_frame_untimed();
+        self.before_frame_work();
+        // The frame began with this one: what its phases took so far is what the work timed apart.
+        let timed_apart = self.frame_times.current_frame_total();
         self.frame_times.add_phase_time(
             Phase::BeforeFrame,
-            began.elapsed().saturating_sub(in_other_phases),
+            began.elapsed().saturating_sub(timed_apart),
         );
     }
 
@@ -98,7 +107,7 @@ impl EditorState {
             now,
         );
         for freeze in judged {
-            self.report_freeze(&freeze);
+            self.report_freeze(&freeze, now);
         }
     }
 
@@ -108,7 +117,7 @@ impl EditorState {
     /// machine most likely caused - the window in the background, other apps
     /// filling it - is never reported, only logged; and the user is told
     /// when their machine paused Coollab long enough to feel.
-    fn report_freeze(&mut self, freeze: &Freeze) {
+    fn report_freeze(&mut self, freeze: &Freeze, now: Instant) {
         let frame = &freeze.frame;
         if let Some(likely) = freeze.cause.not_ours_because() {
             let message = format!(
@@ -116,7 +125,7 @@ impl EditorState {
                 frame.total().as_secs_f64(),
                 frame.describe_culprit(),
                 frame.window,
-                freeze.describe_load()
+                freeze.describe_circumstances()
             );
             // In every log when the user felt it, for whoever reads a report
             // later; the shorter ones, frequent on a loaded machine, only in
@@ -126,7 +135,7 @@ impl EditorState {
             } else {
                 tracing::debug!(target: "coollab::freeze", "{message}")
             }
-            self.tell_the_machine_paused_us(freeze);
+            self.tell_the_machine_paused_us(freeze, now);
             return;
         }
         let waited = match freeze.cause {
@@ -140,19 +149,19 @@ impl EditorState {
             "the UI froze for {:.1} s, in {}{waited}: {}",
             frame.total().as_secs_f64(),
             frame.describe_culprit(),
-            freeze.describe_load()
+            freeze.describe_circumstances()
         )
         .attach(UiFroze);
-        let frames = serde_json::to_string(&self.frame_times.summary(freeze.ended))
-            .unwrap_or_else(|error| format!("<not serialized: {error}>"));
-        tracing::info!(
-            target: "coollab::freeze",
-            "the editor's frames before the freeze: {frames}"
-        );
-        // TODO(Profiling) log what the UI thread ran in the frozen frame, which call in a phase
-        // waited: an always-on flight recording of its scopes did it in b40b498cb, dropped for its
-        // allocations (~2 a span) until a span's scope is recorded without any.
         if self.frame_times.claim_first_report(freeze) {
+            let frames = serde_json::to_string(&self.frame_times.summary(freeze.ended))
+                .unwrap_or_else(|error| format!("<not serialized: {error}>"));
+            tracing::info!(
+                target: "coollab::freeze",
+                "the editor's frames before the freeze: {frames}"
+            );
+            // TODO(Profiling) log what the UI thread ran in the frozen frame, which call in a phase
+            // waited: an always-on flight recording of its scopes did it in b40b498cb, dropped for its
+            // allocations (~2 a span) until a span's scope is recorded without any (`372-Freeze Reports.md`).
             self.errors.report(error, None);
         } else {
             tracing::info!(
@@ -165,14 +174,11 @@ impl EditorState {
     /// When other apps filling their machine paused Coollab, tells the user,
     /// and what may help: they saw it stall, and would blame Coollab
     /// otherwise.
-    fn tell_the_machine_paused_us(&mut self, freeze: &Freeze) {
+    fn tell_the_machine_paused_us(&mut self, freeze: &Freeze, now: Instant) {
         let FreezeCause::WaitWhileMachineBusy(bottleneck) = freeze.cause else {
             return;
         };
-        if !self
-            .frame_times
-            .claim_machine_notice(freeze, Instant::now())
-        {
+        if !self.frame_times.claim_machine_notice(freeze, now) {
             return;
         }
         let why = match bottleneck {
@@ -186,16 +192,16 @@ impl EditorState {
             freeze.frame.total().as_secs_f64()
         ));
     }
-    /// [`Self::before_frame`]'s work. Returns the time its phases of their own took: the task
-    /// slices, and the steps timed apart, so that a freeze names the one that waited.
-    fn before_frame_untimed(&mut self) -> Duration {
+    /// [`Self::before_frame`]'s work. The task slices and the steps run [`Self::in_phase`] are
+    /// timed apart, as phases of their own, so that a freeze names the one that waited.
+    fn before_frame_work(&mut self) {
         // Handed the editor itself: a Main slice applies a task's result
         // (`192-Task System.md`).
         let tasks = self.tasks.clone();
         self.frame_times.enter(Phase::TaskSlices);
         let main_lane = tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
         self.frame_times.enter(Phase::BeforeFrame);
-        let mut in_other_phases = self.frame_times.add_task_slices(main_lane.ran);
+        self.frame_times.add_task_slices(main_lane.ran);
         self.surface_failed_ui_answers();
         self.surface_unread_task_failures();
         #[cfg(not(target_arch = "wasm32"))]
@@ -249,7 +255,7 @@ impl EditorState {
             self.last_compiled = Some(compile_key);
             self.start_compile(previewed, compile_key.debug_options);
         }
-        in_other_phases += self.in_phase(Phase::ApplyCompile, Self::apply_finished_compile);
+        self.in_phase(Phase::ApplyCompile, Self::apply_finished_compile);
         // The document's values reach the simulation even in a frame that
         // renders nothing: its next step applies them.
         self.project_authored_document();
@@ -260,15 +266,12 @@ impl EditorState {
         // A frame the GPU is behind on submits nothing (`FramesInFlight`,
         // report `2026-12-09-edeca033`). Polled first, to see the last
         // frame's end: the poll below reports a failure.
-        in_other_phases += self.in_phase(Phase::PollDevice, |editor| {
-            let _ = editor.gpu_lane.runtime.poll_device();
+        let _ = self.in_phase(Phase::PollDevice, |editor| {
+            editor.gpu_lane.runtime.poll_device()
         });
         let gpu_has_room = self.frames_in_flight.has_room(self.gpu_lane.runtime.gpu());
         if gpu_has_room {
-            let mut rendered = Ok(());
-            in_other_phases += self.in_phase(Phase::RenderPreview, |editor| {
-                rendered = editor.render_preview();
-            });
+            let rendered = self.in_phase(Phase::RenderPreview, Self::render_preview);
             let rendered = debug_options::or_pretend(&FAULT_RENDER, rendered, || {
                 internal_error!("a pretend render error, from the Debug menu")
             });
@@ -281,7 +284,7 @@ impl EditorState {
                     self.errors.set_status(StatusKey::Render, error, location);
                 }
             }
-            in_other_phases += self.in_phase(Phase::WidgetRenders, |editor| {
+            self.in_phase(Phase::WidgetRenders, |editor| {
                 editor.update_widget_renders();
                 editor.update_thumbnails();
             });
@@ -319,14 +322,13 @@ impl EditorState {
                 .tasks
                 .poll(Lane::Gpu, &mut self.gpu_lane, Budget::Count(1));
             self.frame_times.enter(Phase::BeforeFrame);
-            in_other_phases += self.frame_times.add_task_slices(gpu_lane.ran);
+            self.frame_times.add_task_slices(gpu_lane.ran);
             self.frames_in_flight.end_frame(self.gpu_lane.runtime.gpu());
         }
         // What the GPU finished, to whoever awaits it: a readback's callback
         // fires from here when the frame submitted nothing.
-        let mut polled = Ok(());
-        in_other_phases += self.in_phase(Phase::PollDevice, |editor| {
-            polled = editor.gpu_lane.runtime.poll_device();
+        let polled = self.in_phase(Phase::PollDevice, |editor| {
+            editor.gpu_lane.runtime.poll_device()
         });
         self.errors.set_status_from(StatusKey::GpuDevice, polled);
         match &self.preview_gpu_crash {
@@ -346,17 +348,15 @@ impl EditorState {
         self.errors.set_status_from(StatusKey::AudioDevice, audio);
         self.errors
             .set_status_from(StatusKey::AudioFile, audio_file);
-        in_other_phases
     }
 
-    /// Runs `work` timed as `phase` of [`Self::before_frame`], which it then goes back to: the
-    /// time it took.
-    fn in_phase(&mut self, phase: Phase, work: impl FnOnce(&mut Self)) -> Duration {
+    /// Runs `work` timed as `phase`, then goes back to [`Phase::BeforeFrame`].
+    fn in_phase<T>(&mut self, phase: Phase, work: impl FnOnce(&mut Self) -> T) -> T {
         let timer = self.frame_times.begin_phase(phase);
-        work(self);
-        let took = self.frame_times.end_phase(timer);
+        let result = work(self);
+        self.frame_times.end_phase(timer);
         self.frame_times.enter(Phase::BeforeFrame);
-        took
+        result
     }
 
     /// Builds the whole UI for one frame, then runs every command the frame
@@ -377,12 +377,10 @@ impl EditorState {
         }
         // Before any widget, so one setting a cursor of its own replaces the hand.
         point_at_clickable(ui.ctx());
-        // An idle editor runs no frame: a freeze waiting for the machine's
-        // load to be sampled needs one to be judged.
-        #[cfg(not(target_arch = "wasm32"))]
+        // An idle editor runs no frame: a freeze waiting for the preview's GPU times, or for the
+        // machine's load to be sampled, needs one to be judged.
         if self.frame_times.has_pending_freezes() {
-            ui.ctx()
-                .request_repaint_after(crate::freeze_watchdog::CHECK_EVERY);
+            ui.ctx().request_repaint_after(PENDING_FREEZES_JUDGED_EVERY);
         }
         if let Some(recording) = &self.scope_recordings.performance_recording {
             // An idle editor runs no frame: its countdown and its stop need one.

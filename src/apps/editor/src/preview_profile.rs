@@ -14,13 +14,13 @@ use web_time::Instant;
 
 /// The frames a UiNode's timing is taken over.
 const KEPT_FRAMES: usize = 120;
-/// How long a counted frame is kept for [`PreviewProfile::slowest_frame_over`]: past the frames a
-/// freeze waiting for its judgment looks back on.
-const RAN_FRAMES_KEPT_FOR: Duration = Duration::from_secs(30);
+/// How long a counted frame is kept: past a freeze's frame and the `PREVIEW_TIMES_WAITED_FOR` its
+/// judgment may wait, as `frame_times`' own `KEPT_FOR` is.
+const COUNTED_FRAMES_KEPT_FOR: Duration = Duration::from_secs(30);
 
-/// What the preview's counted frames say of the ones that ran over a span of time.
+/// What the preview's counted frames say of the slowest that ran over a span of time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PreviewFrames {
+pub enum SlowestPreviewFrame {
     /// Its slowest frame's UiNodes' time, zero when none ran.
     Known(Duration),
     /// A frame that ran over it is not counted yet: its GPU times are still on their way.
@@ -37,16 +37,24 @@ pub struct PreviewProfile {
     /// The latest step and render pulls seen, by their index: what tells a
     /// frame's pulls from the earlier ones.
     last_seen: (Option<u64>, Option<u64>),
-    /// Each frame not counted yet, oldest first: when it ran, its render pull's index, and its
-    /// step's when it stepped.
-    uncounted_frames: VecDeque<(Instant, u64, Option<u64>)>,
+    /// Each frame not counted yet, oldest first.
+    uncounted_frames: VecDeque<UncountedFrame>,
     last_counted: Option<CountedFrame>,
-    /// The frames counted over the last [`RAN_FRAMES_KEPT_FOR`], oldest first: when each ran,
+    /// The frames counted over the last [`COUNTED_FRAMES_KEPT_FOR`], oldest first: when each ran,
     /// and its UiNodes' time - what a freeze is weighed against.
-    ran_frames: VecDeque<(Instant, Duration)>,
+    counted_frames: VecDeque<(Instant, Duration)>,
     /// The step and render pulls of the latest frame that ran any, by their
     /// index: a frame that failed its step renders nothing.
     latest_frame_pulls: (Option<u64>, Option<u64>),
+}
+
+/// A frame whose pulls are not counted yet.
+#[derive(Debug, Clone, Copy)]
+struct UncountedFrame {
+    ran_at: Instant,
+    render_index: u64,
+    /// `None` when it did not step.
+    step_index: Option<u64>,
 }
 
 /// The last frame counted.
@@ -97,7 +105,12 @@ impl PreviewProfile {
         self.note_frame();
         runtime.poll_profiles(&mut self.profiler)?;
         let timed = runtime.has_gpu_timestamps();
-        while let Some(&(ran_at, render_index, step_index)) = self.uncounted_frames.front() {
+        while let Some(&UncountedFrame {
+            ran_at,
+            render_index,
+            step_index,
+        }) = self.uncounted_frames.front()
+        {
             // Gone from the profiler's history: never counted.
             let Some(render) = self.profiler.pull(PullKind::Render, render_index) else {
                 self.uncounted_frames.pop_front();
@@ -125,11 +138,11 @@ impl PreviewProfile {
                 nodes_time,
                 executed_any,
             });
-            self.ran_frames.push_back((ran_at, nodes_time));
-            while (self.ran_frames.front())
-                .is_some_and(|(ran, _)| now.saturating_duration_since(*ran) > RAN_FRAMES_KEPT_FOR)
-            {
-                self.ran_frames.pop_front();
+            self.counted_frames.push_back((ran_at, nodes_time));
+            while (self.counted_frames.front()).is_some_and(|(ran, _)| {
+                now.saturating_duration_since(*ran) > COUNTED_FRAMES_KEPT_FOR
+            }) {
+                self.counted_frames.pop_front();
             }
             self.uncounted_frames.pop_front();
             self.count_frame(frame);
@@ -147,12 +160,10 @@ impl PreviewProfile {
         // A preview slower than the UI is counted as seldom as it renders,
         // and a UI frame waiting behind it begins long after the last count.
         const STOPPED_AFTER: Duration = Duration::from_millis(200);
-        const QUEUED_FRAMES: u32 = FramesInFlight::MAX as u32;
         self.last_counted.is_some_and(|counted| {
-            let queued_gpu_time = counted.nodes_time.saturating_mul(QUEUED_FRAMES);
             counted.executed_any
                 && now.saturating_duration_since(counted.at)
-                    < queued_gpu_time.saturating_add(STOPPED_AFTER)
+                    < queued_gpu_time(counted.nodes_time).saturating_add(STOPPED_AFTER)
         })
     }
 
@@ -160,18 +171,18 @@ impl PreviewProfile {
     /// that ran by `ended`, and not so long before `started` that the frames the GPU may have
     /// queued with them were done by then. Measured once their times come back, so it also sees
     /// the first frames of a simulation that just landed, which [`Self::is_animating`] cannot.
-    pub fn slowest_frame_over(&self, started: Instant, ended: Instant) -> PreviewFrames {
-        const QUEUED_FRAMES: u32 = FramesInFlight::MAX as u32;
-        if (self.uncounted_frames.front()).is_some_and(|(ran_at, ..)| *ran_at <= ended) {
-            return PreviewFrames::NotYet;
+    pub fn slowest_frame_over(&self, started: Instant, ended: Instant) -> SlowestPreviewFrame {
+        if (self.uncounted_frames.front()).is_some_and(|frame| frame.ran_at <= ended) {
+            return SlowestPreviewFrame::NotYet;
         }
-        let slowest = (self.ran_frames.iter())
+        let slowest = (self.counted_frames.iter())
             .filter(|(ran_at, nodes_time)| {
-                *ran_at <= ended && *ran_at + nodes_time.saturating_mul(QUEUED_FRAMES) >= started
+                *ran_at <= ended
+                    && started.saturating_duration_since(*ran_at) <= queued_gpu_time(*nodes_time)
             })
             .map(|(_, nodes_time)| *nodes_time)
             .max();
-        PreviewFrames::Known(slowest.unwrap_or(Duration::ZERO))
+        SlowestPreviewFrame::Known(slowest.unwrap_or(Duration::ZERO))
     }
 
     /// Every UiNode's time in the last frame counted, the plumbing between them
@@ -328,9 +339,12 @@ impl PreviewProfile {
         if step.is_some() || render.is_some() {
             self.latest_frame_pulls = (step, render);
         }
-        if let Some(render) = render {
-            self.uncounted_frames
-                .push_back((Instant::now(), render, step));
+        if let Some(render_index) = render {
+            self.uncounted_frames.push_back(UncountedFrame {
+                ran_at: Instant::now(),
+                render_index,
+                step_index: step,
+            });
         }
     }
 
@@ -352,6 +366,12 @@ impl PreviewProfile {
                 .insert(node, VecDeque::from([Some(time)]));
         }
     }
+}
+
+/// What the frames the GPU may have queued with one whose UiNodes take `nodes_time` take, up to
+/// [`FramesInFlight::MAX`] of them.
+fn queued_gpu_time(nodes_time: Duration) -> Duration {
+    nodes_time.saturating_mul(FramesInFlight::MAX as u32)
 }
 
 /// The UiNodes that make up most of the preview's time, the costliest first:
@@ -496,7 +516,7 @@ mod tests {
         let at = |milliseconds: u64| start + Duration::from_millis(milliseconds);
         let took = Duration::from_millis;
         let profile = PreviewProfile {
-            ran_frames: VecDeque::from([
+            counted_frames: VecDeque::from([
                 (at(0), took(900)),
                 (at(1_500), took(400)),
                 (at(1_900), took(5)),
@@ -507,24 +527,28 @@ mod tests {
         // From 2000 to 2500: the 400 ms frame of 1500 may still run, the 900 ms one of 0 cannot.
         assert_eq!(
             profile.slowest_frame_over(at(2_000), at(2_500)),
-            PreviewFrames::Known(took(400))
+            SlowestPreviewFrame::Known(took(400))
         );
         assert_eq!(
             profile.slowest_frame_over(at(10_000), at(10_500)),
-            PreviewFrames::Known(Duration::ZERO)
+            SlowestPreviewFrame::Known(Duration::ZERO)
         );
         let awaiting = PreviewProfile {
-            uncounted_frames: VecDeque::from([(at(2_200), 1, None)]),
+            uncounted_frames: VecDeque::from([UncountedFrame {
+                ran_at: at(2_200),
+                render_index: 1,
+                step_index: None,
+            }]),
             ..profile
         };
         assert_eq!(
             awaiting.slowest_frame_over(at(2_000), at(2_500)),
-            PreviewFrames::NotYet
+            SlowestPreviewFrame::NotYet
         );
         // One that ran after the freeze does not hold its verdict.
         assert_eq!(
             awaiting.slowest_frame_over(at(1_000), at(1_500)),
-            PreviewFrames::Known(took(900))
+            SlowestPreviewFrame::Known(took(900))
         );
     }
 

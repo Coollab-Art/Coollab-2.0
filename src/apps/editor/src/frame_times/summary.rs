@@ -201,9 +201,7 @@ mod tests {
             kind,
             took: milliseconds(took),
         };
-        let took =
-            frame_times.add_task_slices(vec![entry("Load", 1), entry("Save", 5), entry("Load", 2)]);
-        assert_eq!(took, milliseconds(8));
+        frame_times.add_task_slices(vec![entry("Load", 1), entry("Save", 5), entry("Load", 2)]);
         let now = Instant::now();
         begin(&mut frame_times, now);
         let kinds: Vec<(&str, usize)> = frame_times

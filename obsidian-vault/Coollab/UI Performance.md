@@ -1,3 +1,4 @@
 - Maybe rendering the node graph is where the web perf could struggle? (Just like Figma needed to use WebGL to render their canvas (need to fact-check this story))
 - How much of the slowness of web apps comes from communicating with backend / database over internet, vs local frontend performance
 - Mentionner handmade hero talk "high-level is the goal"
+- Open: on an M2 with 8 GB, 2.0.0-alpha.4/5, four freezes of 0.3-0.5 s in `before_frame` with the UI thread nearly idle (4-10 ms), each 0.5-1 s after *Insert node into the wire*, the frame its compile landed (reports d7bd1a48, 90cbe76b, 301a9883, 2c98696b). A wait, not our CPU work, and `before_frame` was one bucket then. It is now split into phases (`372-Freeze Reports.md`), so the next report names the step that waited: applying the compile, polling the device, rendering the preview, or the widget renders?

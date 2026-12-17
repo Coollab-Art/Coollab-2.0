@@ -9,7 +9,7 @@ pub use freeze::{FROZEN_AFTER, Freeze, FreezeCause, SampledLoad, UiFroze};
 pub use summary::FrameTimesSummary;
 
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 use strum::{EnumCount, IntoEnumIterator};
 use tasks::RanEntry;
@@ -29,6 +29,7 @@ const KEPT_FOR: Duration = Duration::from_secs(30);
     Debug,
     PartialEq,
     Eq,
+    Hash,
     Serialize,
     strum::EnumCount,
     strum::EnumIter,
@@ -50,7 +51,7 @@ pub enum Phase {
     PollDevice,
     /// The preview's step and render, submitted.
     RenderPreview,
-    /// The Inspector's widget renders and the nodes' thumbnails, brought up to date.
+    /// Bringing up to date the Inspector's widget renders, and the UiNodes' thumbnails.
     WidgetRenders,
     Ui,
     AfterFrame,
@@ -100,23 +101,39 @@ impl FrameWork {
         self.phases.iter().sum()
     }
 
-    /// What took its time, in words: its longest phase, and its longest task
-    /// slice's kind when that phase is the slices.
-    pub fn describe_culprit(&self) -> String {
+    /// What took its time: its longest phase, and its longest task slice when that phase is the
+    /// slices.
+    pub fn culprit(&self) -> Culprit {
         let longest = Phase::iter()
             .max_by_key(|phase| self.phase(*phase))
             .unwrap_or(Phase::Ui);
         match self.task_slices.iter().max_by_key(|entry| entry.took) {
-            Some(slice) if longest == Phase::TaskSlices => {
-                format!("a task slice of `{}`", slice.kind)
-            }
-            _ => format!("its `{}` phase", <&str>::from(longest)),
+            Some(slice) if longest == Phase::TaskSlices => Culprit::TaskSlice { kind: slice.kind },
+            _ => Culprit::Phase(longest),
+        }
+    }
+
+    /// [`Self::culprit`], in words.
+    pub fn describe_culprit(&self) -> String {
+        match self.culprit() {
+            Culprit::Phase(phase) => format!("its `{}` phase", <&str>::from(phase)),
+            Culprit::TaskSlice { kind } => format!("a task slice of `{kind}`"),
         }
     }
 
     fn phase(&self, phase: Phase) -> Duration {
         self.phases[phase as usize]
     }
+}
+
+/// What took a frame's time, from [`FrameWork::culprit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Culprit {
+    Phase(Phase),
+    /// A task slice of this kind (`Task::kind`), the longest of the frame's.
+    TaskSlice {
+        kind: &'static str,
+    },
 }
 
 /// A phase of the frame under way, from [`EditorFrameTimes::begin_phase`].
@@ -158,7 +175,7 @@ pub struct EditorFrameTimes {
     /// When the user was last told a freeze was their machine's.
     machine_noticed_at: Option<Instant>,
     /// The culprit and cause of each freeze of ours reported this session.
-    reported_freeze_kinds: Vec<(String, FreezeCause)>,
+    reported_freeze_kinds: HashSet<(Culprit, FreezeCause)>,
 }
 
 impl EditorFrameTimes {
@@ -271,11 +288,8 @@ impl EditorFrameTimes {
         }
     }
 
-    /// Returns the time the phase took.
-    pub fn end_phase(&mut self, timer: PhaseTimer) -> Duration {
-        let took = timer.began.elapsed();
-        self.add_phase_time(timer.phase, took);
-        took
+    pub fn end_phase(&mut self, timer: PhaseTimer) {
+        self.add_phase_time(timer.phase, timer.began.elapsed());
     }
 
     pub fn add_phase_time(&mut self, phase: Phase, took: Duration) {
@@ -284,13 +298,19 @@ impl EditorFrameTimes {
         }
     }
 
-    /// What a lane's poll ran; returns the time it took.
-    pub fn add_task_slices(&mut self, ran: Vec<RanEntry>) -> Duration {
+    /// What a lane's poll ran.
+    pub fn add_task_slices(&mut self, ran: Vec<RanEntry>) {
         let took = ran.iter().map(|entry| entry.took).sum();
         self.add_phase_time(Phase::TaskSlices, took);
         if let Some(current) = &mut self.current {
             current.task_slices.extend(ran);
         }
-        took
+    }
+
+    /// The time the frame under way's phases took so far.
+    pub fn current_frame_total(&self) -> Duration {
+        self.current
+            .as_ref()
+            .map_or(Duration::ZERO, FrameWork::total)
     }
 }

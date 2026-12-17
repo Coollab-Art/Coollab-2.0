@@ -8,3 +8,4 @@ A preview slower than a frame on the GPU makes the whole editor lag, since the U
 	- Split a preview frame into tiles shorter than a display frame, submitted over several UI frames, so egui's draw slips in between. Costs: a tile boundary for every pass, feedback effects reading the previous frame whole?
 	- A second queue (where the backend offers one, Metal does) so the UI never waits behind the preview: wgpu exposes one queue per device today?
 	- Lower the preview's resolution automatically while it is slower than a frame (see [[Preview Resolution]]), and say so: the user picks quality back.
+- 4 more reports from the same M2 (2026-12-15/16: d3ee1905, 91142a8d, f4d89b17, ebf81aea), ~1 s in `acquire_surface` 2-3 s after a project opened. The detector missed them because a simulation that had just landed had no preview time counted yet. It now judges on the preview's measured slowest frame around the freeze (`372-Freeze Reports.md`). The lag itself is still there.

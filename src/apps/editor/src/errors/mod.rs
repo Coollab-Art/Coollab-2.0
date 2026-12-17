@@ -457,6 +457,7 @@ fn vet(error: Error, location: Option<&Location>, status: Option<&StatusKey>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::AuthoredIdMinter;
     use crate::document::test_support::place;
     use utils::{internal_error, user_error};
 
@@ -513,7 +514,7 @@ mod tests {
     fn node_errors_come_from_active_statuses_only() {
         let mut errors = Errors::default();
         let mut document = Document::new();
-        let mut minter = crate::document::AuthoredIdMinter::new().unwrap();
+        let mut minter = AuthoredIdMinter::new().unwrap();
         let node = place(&mut document, &mut minter, "generator.fs");
         errors.report(user_error!("once"), Some(Location::Nodes(vec![node])));
         assert!(errors.node_errors(&document).is_empty());

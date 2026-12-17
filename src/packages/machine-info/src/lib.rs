@@ -63,7 +63,7 @@ pub struct MachineLoad {
 }
 
 /// What other apps nearly filled, stalling every app's threads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Bottleneck {
     /// The RAM, so the OS pages memory out and back in.
     Memory,
