@@ -1,5 +1,4 @@
 use crate::command::commands::switcher::AddLayer;
-use crate::command::commands::switcher::add_layer::verify_defaults_loaded;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -111,12 +110,8 @@ impl Command for Add {
         Ok(CommandOutput::Json(serde_json::json!({ "scene": id })).into())
     }
 
-    /// A Switcher waits for the library to hold what its first layer nests.
-    fn availability(&self, ctx: &CommandContext) -> Availability {
-        match self.scene {
-            NewScene::Switcher => Availability::from(&verify_defaults_loaded(ctx)),
-            NewScene::Graph { .. } | NewScene::Particles { .. } => Availability::Available,
-        }
+    fn availability(&self, _: &CommandContext) -> Availability {
+        Availability::Available
     }
 
     fn display_name(&self) -> String {

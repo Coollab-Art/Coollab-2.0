@@ -13,6 +13,7 @@ use super::{
     PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use compiler::ModulePath;
+use coollab_formats::layer_function_inputs;
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary};
 use scene_format::FileOnDisk;
 use slots::LibraryEntryId;
@@ -279,13 +280,14 @@ impl Document {
 
     /// The edits giving each authored scene the copies the default functions of its image Inputs
     /// resolve to - those the UiNodes placing it place, and each Input shown on its own -, and the
-    /// scenes its bridged wires go through: each it resolves already kept, the others copied from
-    /// `library` ([`Self::dependencies_of`]), one it no longer names dropped. None for a scene
-    /// resolving them already. See `309-Default Functions.md`.
+    /// scenes its bridged wires go through, and each Switcher holding a layer those of a layer's
+    /// transition and blend: each it resolves already kept, the others copied from `library`
+    /// ([`Self::dependencies_of`]), one it no longer names dropped. None for a scene resolving
+    /// them already. See `309-Default Functions.md`.
     pub(super) fn owned_entry_copy_edits(&self, library: &SceneLibrary) -> Result<Vec<Edit>> {
         let mut plan = DependencyPlan::new(library, Vec::new());
         let mut resolving = Vec::new();
-        for (scene, entry, source) in self.authored_scenes() {
+        let graphs = self.authored_scenes().map(|(scene, entry, source)| {
             // What its bridged wires route through, too.
             let mut named: BTreeSet<LibraryEntryId> = (source.bridged_wires().into_iter())
                 .flat_map(|wire| wire.bridge.steps().iter().map(|step| step.entry()))
@@ -298,6 +300,16 @@ impl Document {
                     named.extend(function.entries().cloned());
                 }
             }
+            (scene, entry, named)
+        });
+        let switchers = self.switchers().map(|(scene, entry, source)| {
+            let named: BTreeSet<LibraryEntryId> = (layer_function_inputs().into_iter())
+                .filter(|_| !source.layers().is_empty())
+                .flat_map(|input| input.default.entries().cloned().collect::<Vec<_>>())
+                .collect();
+            (scene, entry, named)
+        });
+        for (scene, entry, named) in graphs.chain(switchers) {
             let held = &entry.dependencies.owned_entry_copies;
             let mut owned_entry_copies: BTreeMap<LibraryEntryId, SceneId> = (named.iter())
                 .filter_map(|named| Some((named.clone(), *held.get(named)?)))

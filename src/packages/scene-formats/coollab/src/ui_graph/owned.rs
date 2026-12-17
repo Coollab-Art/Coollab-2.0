@@ -16,9 +16,10 @@ use super::{
 use crate::default_function::places_a_function;
 use crate::ui_graph::NodeId;
 use crate::{
-    CompileTimeValues, NestedUiPlacement, PlacedAs, Placement, UiNodeKind, default_function_input,
+    CompileTimeValues, LayerFunctionInput, NestedUiPlacement, PlacedAs, Placement, UiNodeKind,
+    default_function_input, layer_function_inputs,
 };
-use scene_format::{Placed, Scene, SceneId, ScenePlacementId, Scenes};
+use scene_format::{InterfaceState, Placed, Scene, SceneId, ScenePlacementId, Scenes};
 use slots::{
     DefaultFunction, Dimension, InputSlot, Interface, LibraryEntryId, PassableScene, SlotId,
     SlotPath, TableRows, UserWires,
@@ -33,8 +34,8 @@ pub trait PlacementsView {
     /// The values its placements set on their inputs.
     type Values;
 
-    /// What holds inputs in it: its UiNodes, the placements nested in them, and those it holds
-    /// off its canvas.
+    /// What holds inputs in it: a graph's UiNodes and those it holds off its canvas, a Switcher's
+    /// clips and layers, and the placements nested in them.
     fn holders(&self) -> Vec<ViewedHolder<'_, Self::Values>>;
 
     /// The UiNode wired into the input `input` of `node`, or the placement nested in it.
@@ -71,12 +72,16 @@ pub enum ViewedKind<'a, A> {
     UiNode(&'a UiNodeKind<A>),
     /// A placement off the canvas.
     Placement(&'a Placement<A>),
+    /// A Switcher's layer, holding its transition and its blend ([`layer_function_inputs`]).
+    Layer,
 }
 
 /// Where a UiNode or a placement the planner reads is.
 pub enum ViewedAt<'a> {
     /// On the canvas: a UiNode.
     Canvas,
+    /// In a Switcher's grid: a clip, a layer.
+    Grid,
     /// Held off the canvas and off any input.
     Held(HeldBy),
     /// Nested in the input `input` of `holder` - a UiNode, or a placement - as the function
@@ -90,6 +95,7 @@ impl<'a, A> ViewedKind<'a, A> {
         match *self {
             ViewedKind::UiNode(kind) => kind.placement(),
             ViewedKind::Placement(placement) => Some(placement),
+            ViewedKind::Layer => None,
         }
     }
 
@@ -241,7 +247,7 @@ pub fn plan_placements(
     let is_orphan = |node: &ViewedHolder<_>| {
         let scene_gone = (node.kind.scene()).is_some_and(|scene| scenes.name(scene).is_none());
         match &node.at {
-            ViewedAt::Canvas => false,
+            ViewedAt::Canvas | ViewedAt::Grid => false,
             ViewedAt::Nested { holder, input } => {
                 scene_gone
                     || graph.wired_into(*holder, input) != Some(node.id)
@@ -261,7 +267,7 @@ pub fn plan_placements(
                         Producer::Placement(id) => {
                             (bridge_steps.get(&id)).is_none_or(|step| *held_by != step.held_by)
                         }
-                        Producer::UiNode(_) => true,
+                        Producer::UiNode(_) | Producer::Layer(_) => true,
                     }
             }
         }
@@ -330,10 +336,12 @@ pub fn plan_placements(
         // A step of a wire's bridge takes the wire into the input its bridge routes it into.
         let routed_input = match node.id {
             Producer::Placement(id) => bridge_steps.get(&id).map(|step| &step.routed_input),
-            Producer::UiNode(_) => None,
+            Producer::UiNode(_) | Producer::Layer(_) => None,
         };
+        let passed_by_layer = passed_by_layer(&node, scenes);
         let is_fed = |input: &SlotId| {
             routed_input == Some(input)
+                || passed_by_layer.contains(input)
                 || node.value_set_by_owner(input).is_some()
                 || graph.is_function_argument(node.id, input)
                 || (graph.wired_into(node.id, input)).is_some_and(|from| !removed.contains(&from))
@@ -348,6 +356,13 @@ pub fn plan_placements(
                 defaults_of(scenes, holder, None, &is_fed, &mut Vec::new())
             });
             match defaults {
+                Ok(defaults) => push_owned_tree(&mut plan, scenes, node.id, &defaults)?,
+                Err(error) => plan.errors.push((node.id, error)),
+            }
+            continue;
+        }
+        if let ViewedKind::Layer = node.kind {
+            match layer_defaults(scenes, owned_entry_copies, &is_fed) {
                 Ok(defaults) => push_owned_tree(&mut plan, scenes, node.id, &defaults)?,
                 Err(error) => plan.errors.push((node.id, error)),
             }
@@ -528,6 +543,89 @@ pub fn defaults_to_place(
 ) -> Result<Vec<DefaultToPlace>> {
     let holder = Holder::of_scene(scenes.get(holder)?)?;
     defaults_of(scenes, holder, None, &is_fed, &mut Vec::new())
+}
+
+/// What a Switcher's layer places into each of its inputs taking a scene that `is_fed` says
+/// nothing feeds: its default ([`layer_function_inputs`]), from its output playing the part the
+/// layer reads, with what its own inputs the layer does not feed place, each entry the scene
+/// `resolved` - its Switcher's copies - resolves it to. One it holds no copy of, the library
+/// still loading, is left out: the Switcher says so until it is placed.
+fn layer_defaults(
+    scenes: &Scenes,
+    resolved: &BTreeMap<LibraryEntryId, SceneId>,
+    is_fed: &dyn Fn(&SlotId) -> bool,
+) -> Result<Vec<DefaultToPlace>> {
+    let mut placed = Vec::new();
+    for function in layer_function_inputs() {
+        if is_fed(&function.id) {
+            continue;
+        }
+        let Some(&default) = resolved.get(&function.default.entry) else {
+            continue;
+        };
+        let scene = scenes.get(default)?;
+        // Placed once it is known, as a UiNode's defaults wait for its interface.
+        if matches!(scene.interface(), InterfaceState::Pending) {
+            continue;
+        }
+        let interface = scene.interface().ready_or_error()?;
+        let output = (interface.output_playing(function.output)).ok_or_else(|| {
+            user_error!(
+                "'{}', the default of a layer's '{}', has no output playing {}",
+                scene.name(),
+                function.id,
+                function.output
+            )
+            .fix("give it an output playing that part")
+        })?;
+        let passed = passed_by(&function, interface);
+        let nested = defaults_of(
+            scenes,
+            Holder::of_scene(scene)?,
+            Some((&function.default, resolved)),
+            &|input: &SlotId| passed.contains(input),
+            &mut vec![default],
+        )?;
+        let values = (function.default.values())
+            .map(|(input, value)| (input.clone(), value.clone()))
+            .collect();
+        placed.push(DefaultToPlace {
+            input: function.id.clone(),
+            scene: default,
+            output: output.contract.id.clone(),
+            values,
+            nested,
+        });
+    }
+    Ok(placed)
+}
+
+/// The inputs of `node`, nested in a layer's transition or blend, that the layer feeds; none for
+/// anything else.
+fn passed_by_layer<A>(node: &ViewedHolder<A>, scenes: &Scenes) -> Vec<SlotId> {
+    let ViewedAt::Nested {
+        holder: Producer::Layer(_),
+        input,
+    } = node.at
+    else {
+        return Vec::new();
+    };
+    let function = layer_function_inputs()
+        .into_iter()
+        .find(|function| function.id == *input);
+    let interface = (node.kind.scene()).and_then(|scene| scenes.interface(scene));
+    match (function, interface) {
+        (Some(function), Some(interface)) => passed_by(&function, interface),
+        _ => Vec::new(),
+    }
+}
+
+/// The inputs of a scene of `interface` placed in a layer's `function` that the layer feeds
+/// ([`LayerFunctionInput::passed`]).
+fn passed_by(function: &LayerFunctionInput, interface: &Interface) -> Vec<SlotId> {
+    (function.passed.iter())
+        .filter_map(|part| Some(interface.input_playing(*part)?.contract.id.clone()))
+        .collect()
 }
 
 /// What holds the inputs whose defaults are placed: a scene, or an Input UiNode of an image.
@@ -769,6 +867,11 @@ fn nest(
             owner.of_its_placement()
         }
         Producer::Placement(id) => id,
+        Producer::Layer(layer) => {
+            return Err(internal_error!(
+                "nesting a placement in the layer {layer}, which no graph holds"
+            ));
+        }
     };
     let placement =
         (ui_graph.outermost_placements_mut()).find_map(|placement| placement.placement_mut(id));
@@ -829,6 +932,7 @@ impl PlacementsView for UiGraph {
                     placement.nested.get(input)?.placement.id,
                 ));
             }
+            Producer::Layer(_) => return None,
         };
         let to = self.nodes.iter().position(|ui_node| ui_node.id() == node)?;
         let wire = (self.connections.iter())

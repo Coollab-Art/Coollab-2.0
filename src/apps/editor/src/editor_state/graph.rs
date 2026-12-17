@@ -404,8 +404,8 @@ impl EditorState {
         }
     }
 
-    /// Why the defaults of each UiNode cannot be placed, as a status on it, once a convergence of
-    /// the document ran ([`crate::document::Document::take_default_failures`]).
+    /// Why the defaults of each UiNode or layer cannot be placed, as a status on it, once a
+    /// convergence of the document ran ([`crate::document::Document::take_default_failures`]).
     pub(super) fn show_default_failures(&mut self) {
         let Some(failures) = self.document.take_default_failures() else {
             return;
@@ -413,7 +413,11 @@ impl EditorState {
         let statuses: Vec<_> = (failures.into_iter())
             .map(|(id, error)| {
                 let key = StatusKey::DefaultFunctions(id);
-                (key, error, Some(Location::Nodes(vec![id])))
+                (
+                    key,
+                    error,
+                    id.node().map(|node| Location::Nodes(vec![node])),
+                )
             })
             .collect();
         (self.errors).replace_statuses(

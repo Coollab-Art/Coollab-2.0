@@ -143,9 +143,9 @@ pub struct Document {
     /// The UiNodes whose interface was read again, or that are gone, since the last
     /// [`Self::take_interfaces_read`]: whose interface status is to show again.
     interfaces_read: BTreeSet<NodeId>,
-    /// Why the defaults of each UiNode could not be placed, as the last convergence found, until
-    /// [`Self::take_default_failures`].
-    default_failures: Option<BTreeMap<NodeId, Error>>,
+    /// Why the defaults of each UiNode or layer could not be placed, as the last convergence
+    /// found, until [`Self::take_default_failures`].
+    default_failures: Option<BTreeMap<HolderId, Error>>,
     /// Run right before the next edit's commit, once: what opens the undo
     /// entry of the command being executed, only if it changes something
     /// (`History::begin_entry`).
@@ -807,6 +807,12 @@ impl Document {
         let scenes = (self.scenes.iter())
             .filter_map(|(id, scene)| Some((*id, scene, scene.graph_source()?)));
         sorted_by_order(scenes, |(id, _, graph)| (graph.order, *id)).into_iter()
+    }
+
+    /// The Switcher scenes, in no particular order.
+    pub fn switchers(&self) -> impl Iterator<Item = (SceneId, &EntryInProject, &SwitcherSource)> {
+        (self.scenes.iter())
+            .filter_map(|(id, scene)| Some((*id, scene, scene.switcher_source()?)))
     }
 
     /// The scenes the scene view shows - node graphs, particle scenes and Switchers - in their

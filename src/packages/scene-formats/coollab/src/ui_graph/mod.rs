@@ -66,8 +66,8 @@ pub(crate) use particles::{
 
 use crate::ui_node_kind::{split_hashes, value_encoding};
 use crate::{
-    AuthoredSceneKind, CompileTimeValues, InputDeclaration, NestedUiPlacement, OutputDeclaration,
-    Placement, StoredKind, UiNodeKind,
+    AuthoredSceneKind, CompileTimeValues, InputDeclaration, LayerId, NestedUiPlacement,
+    OutputDeclaration, Placement, StoredKind, UiNodeKind,
 };
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
@@ -109,11 +109,14 @@ impl NodeId {
 }
 
 /// What feeds an input - a UiNode of the canvas, wired into it, or a placement nested in it -
-/// and what a planned placement is nested in: each by the id only it holds.
+/// and what a planned placement is nested in, a Switcher's layer among them: each by the id only
+/// it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Producer {
     UiNode(NodeId),
     Placement(ScenePlacementId),
+    /// Holds its transition and its blend, and feeds nothing.
+    Layer(LayerId),
 }
 
 impl Producer {
@@ -122,14 +125,15 @@ impl Producer {
         match self {
             Producer::UiNode(id) => id.as_authored(),
             Producer::Placement(id) => id.as_authored(),
+            Producer::Layer(id) => id.as_authored(),
         }
     }
 
-    /// The canvas UiNode it is; `None` for a nested placement.
+    /// The canvas UiNode it is; `None` for a nested placement, and a layer.
     pub fn ui_node(self) -> Option<NodeId> {
         match self {
             Producer::UiNode(id) => Some(id),
-            Producer::Placement(_) => None,
+            Producer::Placement(_) | Producer::Layer(_) => None,
         }
     }
 }
@@ -139,6 +143,7 @@ impl std::fmt::Display for Producer {
         match self {
             Producer::UiNode(id) => write!(formatter, "node {id}"),
             Producer::Placement(id) => write!(formatter, "placement {id}"),
+            Producer::Layer(id) => write!(formatter, "layer {id}"),
         }
     }
 }

@@ -141,6 +141,11 @@ impl<'a> SceneLowering<'a> {
                 user_error!("the scene picked for '{into}' no longer has the output it fed it from")
                     .fix("pick its scene again for this input, or pick another one")
             })?,
+            Producer::Layer(layer) => {
+                return Err(internal_error!(
+                    "'{into}' is fed by the layer {layer}, which feeds nothing"
+                ));
+            }
         };
         let (Some(reads), Some(passable)) = (reads, &placed.passable) else {
             return Ok(value);

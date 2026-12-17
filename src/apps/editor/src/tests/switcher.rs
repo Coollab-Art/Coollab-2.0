@@ -25,6 +25,7 @@ use egui_noodle::{InPin, OutPin};
 use slots::prelude::{DurationValue, EnumValue, Value};
 use slots::{ArchetypePart, SlotId, SlotPath};
 use std::time::Duration;
+use utils::ErrorKind;
 
 /// A new Switcher scene, and its one layer.
 pub(super) fn add_switcher(editor: &mut TestEditor) -> (SceneId, LayerId) {
@@ -90,13 +91,13 @@ fn a_new_switcher_has_a_layer_with_a_transition_and_a_blend() {
     }
 }
 
-/// Until the library holds the defaults of a layer's transition and blend - the editor starts
-/// with an empty library, its files loaded on a task, and a shipped file may fail to load - neither
-/// a Switcher nor a layer can be added, and each says why; once they land, both can.
+/// The editor starts with an empty library, its files loaded on a task: a Switcher and its layers
+/// are added at once, each layer's transition and blend nested in it once the library holds them,
+/// off the undo history - undoing a layer then removes it with them, in one step - and the layer
+/// crossfades through its transition.
 #[test]
-fn a_switcher_and_its_layers_wait_for_the_library_to_hold_their_defaults() {
+fn a_layer_gets_its_transition_and_blend_once_the_library_holds_them() {
     let mut editor = TestEditor::new();
-    let (scene, _) = add_switcher(&mut editor);
     let defaults: Vec<LibraryEntry> = [Group::Transition, Group::Blend]
         .map(|group| {
             (editor.scene_library().find(&group.default_implementation()))
@@ -108,16 +109,40 @@ fn a_switcher_and_its_layers_wait_for_the_library_to_hold_their_defaults() {
         &mut editor,
         defaults.iter().map(|entry| entry.location().clone()),
     );
-    assert!(is_unavailable(
-        &mut editor,
-        Add {
-            scene: NewScene::Switcher
-        }
-    ));
-    assert!(is_unavailable(&mut editor, AddLayer { scene, name: None }));
+    let (scene, bottom) = add_switcher(&mut editor);
+    let answer = editor.run_command_json(AddLayer { scene, name: None });
+    let top: LayerId = serde_json::from_value(answer["layer"].clone()).unwrap();
+    editor.settle();
+    let nested = |editor: &TestEditor, layer: LayerId| -> Vec<SlotId> {
+        let switcher = editor.document().switcher(scene).unwrap();
+        let layer = switcher.layers().get(&layer);
+        (layer.into_iter())
+            .flat_map(|layer| layer.nested.keys().cloned())
+            .collect()
+    };
+    assert!(nested(&editor, bottom).is_empty() && nested(&editor, top).is_empty());
+    // Meanwhile the Switcher says its layers have no blend yet.
+    assert_eq!(editor.take_error().unwrap().kind(), ErrorKind::User);
+
     load_entries_after_opening(&mut editor, defaults);
-    add_switcher(&mut editor);
-    editor.run_command(AddLayer { scene, name: None }).unwrap();
+    editor.settle();
+    for layer in [bottom, top] {
+        assert_eq!(
+            nested(&editor, layer),
+            vec![blend_input(), transition_input()]
+        );
+    }
+    undo(&mut editor);
+    let switcher = editor.document().switcher(scene).unwrap();
+    assert!(!switcher.layers().contains_key(&top));
+    assert!(editor.document().owned_at(top, &blend_input()).is_none());
+    assert_eq!(
+        nested(&editor, bottom),
+        vec![blend_input(), transition_input()]
+    );
+
+    let pixels = switching_in(&mut editor, scene, bottom);
+    assert!(fade_in(&pixels), "{pixels:?}");
 }
 
 /// A cell holds only a scene: a node of a graph's own dropped on it is refused, saying why - what

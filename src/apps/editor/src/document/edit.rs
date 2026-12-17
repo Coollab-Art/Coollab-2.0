@@ -151,8 +151,8 @@ pub enum Edit {
         scene: SceneId,
         folder: Option<String>,
     },
-    /// What the authored graph or particle scene depends on: the copies its Inputs' default
-    /// functions resolve to (`Document::owned_entry_copy_edits`).
+    /// What the authored graph, particle scene or Switcher depends on: the copies its Inputs' or
+    /// its layers' default functions resolve to (`Document::owned_entry_copy_edits`).
     SetDependencies {
         scene: SceneId,
         dependencies: Dependencies,
@@ -675,12 +675,10 @@ impl Edit {
                 scene,
                 dependencies,
             } => {
-                if verify_scene(scene, "resolving the defaults of")?
-                    .graph_source()
-                    .is_none()
-                {
+                let resolving = verify_scene(scene, "resolving the defaults of")?;
+                if resolving.graph_source().is_none() && resolving.switcher_source().is_none() {
                     return Err(internal_error!(
-                        "resolving the defaults of scene {scene}, which is no graph"
+                        "resolving the defaults of scene {scene}, which is no graph nor Switcher"
                     ));
                 }
                 store::set_dependencies(loro, scene, &dependencies)?;

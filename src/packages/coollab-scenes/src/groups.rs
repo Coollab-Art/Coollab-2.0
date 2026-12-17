@@ -6,7 +6,8 @@
 //! `361-Grouped Blend and Transition.md`.
 
 use crate::spots::main_pin_type;
-use slots::{Archetype, EntryId, Form, Interface, LibraryEntryId};
+use coollab_formats::{default_blend, default_transition};
+use slots::{Archetype, Form, Interface, LibraryEntryId};
 
 /// A UiNode the user picks the implementation of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, strum::EnumIter)]
@@ -32,13 +33,10 @@ impl Group {
     /// The entry the menu places before one is picked: Normal for a blend, Mix Colors for a
     /// transition.
     pub fn default_implementation(self) -> LibraryEntryId {
-        let id = match self {
-            // Normal declares Over's id, which projects name it by.
-            Group::Blend => "Over",
-            Group::Transition => "Mix Colors",
-        };
-        #[expect(clippy::unwrap_used, reason = "a valid constant id")]
-        LibraryEntryId::coollab(EntryId::new(id).unwrap())
+        match self {
+            Group::Blend => default_blend(),
+            Group::Transition => default_transition(),
+        }
     }
 }
 

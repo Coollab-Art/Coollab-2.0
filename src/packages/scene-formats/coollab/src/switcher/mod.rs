@@ -26,9 +26,9 @@ use scene_format::{
 };
 use slots::prelude::{EnumOption, EnumValue, Value};
 use slots::{
-    AcceptedEncodings, ArchetypePart, Dimension, EditingSpec, Encoding, InputSlot,
-    InputSlotContract, Interface, LeafType, ProducedEncoding, ResolutionScale, SlotId, SlotPath,
-    ValueType,
+    AcceptedEncodings, ArchetypePart, DefaultFunction, Dimension, EditingSpec, Encoding, EntryId,
+    InputSlot, InputSlotContract, Interface, LeafType, LibraryEntryId, ProducedEncoding,
+    ResolutionScale, SlotId, SlotPath, ValueType,
 };
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
@@ -141,7 +141,8 @@ pub struct Layer {
     /// Where it stacks: the layers are composited by increasing order, the lowest at the bottom.
     pub order: f64,
     /// Its transition, under [`transition_input`] (none cuts), and its blend, under
-    /// [`blend_input`]: what a pick is to its input.
+    /// [`blend_input`]: what a pick is to its input, its default while none is picked
+    /// ([`layer_function_inputs`]).
     pub nested: BTreeMap<SlotId, NestedUiPlacement>,
 }
 
@@ -179,6 +180,56 @@ pub fn blend_input() -> SlotId {
 #[expect(clippy::unwrap_used, reason = "a constant following the id convention")]
 pub fn selection_input_id() -> SlotId {
     SlotId::new(SELECTION_INPUT).unwrap()
+}
+
+/// An input of a layer taking a scene of a group, nested in it: its transition, its blend.
+pub struct LayerFunctionInput {
+    pub id: SlotId,
+    /// What is placed there while nothing is: Mix Colors, Normal.
+    pub default: DefaultFunction,
+    /// The part its output feeding the layer plays.
+    pub output: ArchetypePart,
+    /// The parts of its inputs the layer feeds, nothing placed into them: the images, the
+    /// progress.
+    pub passed: &'static [ArchetypePart],
+}
+
+/// A layer's transition and its blend, each with its default.
+pub fn layer_function_inputs() -> [LayerFunctionInput; 2] {
+    [
+        LayerFunctionInput {
+            id: transition_input(),
+            default: DefaultFunction::of_entry(default_transition()),
+            output: ArchetypePart::TransitionOutput,
+            passed: &[
+                ArchetypePart::TransitionFrom,
+                ArchetypePart::TransitionTo,
+                ArchetypePart::TransitionProgress,
+            ],
+        },
+        LayerFunctionInput {
+            id: blend_input(),
+            default: DefaultFunction::of_entry(default_blend()),
+            output: ArchetypePart::BlendOutput,
+            passed: &[ArchetypePart::BlendOver, ArchetypePart::BlendUnder],
+        },
+    ]
+}
+
+/// The transition placed before one is picked: Mix Colors.
+pub fn default_transition() -> LibraryEntryId {
+    coollab_entry("Mix Colors")
+}
+
+/// The blend placed before one is picked: Normal, which declares Over's id, the one projects name
+/// it by.
+pub fn default_blend() -> LibraryEntryId {
+    coollab_entry("Over")
+}
+
+fn coollab_entry(id: &str) -> LibraryEntryId {
+    #[expect(clippy::unwrap_used, reason = "a valid constant id")]
+    LibraryEntryId::coollab(EntryId::new(id).unwrap())
 }
 
 /// The values a layer holds, edited in its Inspector, each read from its scene's value store
@@ -439,8 +490,11 @@ impl SwitcherScene {
         below: OutputPin<TypedAtConstruction>,
     ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
         let (shown, mut warnings) = self.place_switcher(graph, layer, winning)?;
-        let blend = (layer.nested.get(&blend_input()))
-            .with_internal_context(|| format!("the layer '{}' has no blend", layer.name))?;
+        // Its default is nested once the library holds it, as a graph's input's is.
+        let blend = (layer.nested.get(&blend_input())).ok_or_else(|| {
+            user_error!("the layer '{}' has no blend yet", layer.name)
+                .fix("wait for the library to load its default blend")
+        })?;
         let scene = blend.placement.scene(&self.scenes)?;
         let interface = scene.interface().ready_or_error()?;
         let playing = |part| input_playing(interface, part, &blend.placement);

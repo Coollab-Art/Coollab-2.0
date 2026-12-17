@@ -33,6 +33,14 @@ impl EditorState {
         if !moved.is_empty() {
             self.hot_reload(&moved);
         }
+        // What waited for an entry the library did not hold yet - a layer's transition and blend,
+        // a default function - is placed now, off the undo history.
+        let converged =
+            (self.document).converge_placements_and_tables_unrecorded(Some(&self.scene_library));
+        if let Err(error) = converged {
+            let error = error.context("placing the defaults the library now holds");
+            self.errors.report(error, None);
+        }
     }
 
     /// The status each of `changes` leaves its file ([`LibraryFileChange::problem`]): a file that

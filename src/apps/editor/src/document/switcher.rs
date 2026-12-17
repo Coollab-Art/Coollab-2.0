@@ -173,8 +173,16 @@ impl SwitcherSource {
         })
     }
 
+    /// The placement `id`: a clip, or one nested in a clip or a layer.
+    pub(super) fn placement_of(&self, id: NodeId) -> Option<&Placement> {
+        match self.clips.get(&id) {
+            Some(clip) => Some(&clip.placement),
+            None => self.nested_placement(&self.nested.get(&id)?.path),
+        }
+    }
+
     /// The placement nested at `path`, from a clip or a layer.
-    fn nested_placement(&self, path: &NestedPath) -> Option<&Placement> {
+    pub(super) fn nested_placement(&self, path: &NestedPath) -> Option<&Placement> {
         let (first, deeper) = path.inputs.split_first()?;
         let mut placement = &self.nested_in_inputs_of(path.root)?.get(first)?.placement;
         for input in deeper {
@@ -197,7 +205,10 @@ impl SwitcherSource {
 
     /// The placements nested in the inputs of `holder` - a clip, a layer, or a placement nested
     /// in either - by input.
-    fn nested_in_inputs_of(&self, holder: HolderId) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
+    pub(super) fn nested_in_inputs_of(
+        &self,
+        holder: HolderId,
+    ) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
         let node = match holder {
             HolderId::Layer(layer) => return Some(&self.layers.get(&layer)?.nested),
             HolderId::Node(node) => node,

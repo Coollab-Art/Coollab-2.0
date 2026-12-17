@@ -431,10 +431,7 @@ fn pack_not_loading(scene: SceneId) -> Error {
 
 /// What every command that names a library entry answers when `library` lacks it: wait while
 /// the library is still loading, else check its file.
-pub(in crate::command) fn missing_library_entry(
-    library: &SceneLibrary,
-    entry_id: &LibraryEntryId,
-) -> Error {
+fn missing_library_entry(library: &SceneLibrary, entry_id: &LibraryEntryId) -> Error {
     match library.load_state() {
         LibraryLoad::Loading => {
             user_error!("the library has not read '{entry_id}' yet, still loading its files")
