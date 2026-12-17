@@ -72,7 +72,8 @@ pub(super) fn show_in_switcher(
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 for (choice, label) in choices {
-                    if ui.selectable_label(choice == while_hidden, label).clicked() {
+                    let does = choice.unwrap_or(default);
+                    if while_hidden_option(ui, choice == while_hidden, label, does).clicked() {
                         commands.push(SetWhileHidden {
                             of: WhileHiddenOf::Clip {
                                 clip: id,
@@ -98,6 +99,25 @@ pub(crate) fn while_hidden_choices(default: WhileHidden) -> Vec<(Option<WhileHid
     let follow_the_switcher = (None, format!("The Switcher's ({})", default.label()));
     let own = WhileHidden::iter().map(|choice| (Some(choice), choice.label().to_owned()));
     std::iter::once(follow_the_switcher).chain(own).collect()
+}
+
+/// One choice of a "While hidden" menu, labelled `label`, which makes a clip do `does`: what that
+/// does on hover, a warning first when it costs while hidden.
+pub(crate) fn while_hidden_option(
+    ui: &mut Ui,
+    selected: bool,
+    label: impl Into<egui::WidgetText>,
+    does: WhileHidden,
+) -> egui::Response {
+    let response = ui.selectable_label(selected, label);
+    if does.costs_while_hidden() {
+        response.on_hover_ui(|ui| {
+            ui.colored_label(ui.visuals().warn_fg_color, "\u{26a0} Costs while hidden");
+            ui.label(does.description());
+        })
+    } else {
+        response.on_hover_text(does.description())
+    }
 }
 
 /// The layer `layer`: its values, its transition and its blend, each picked and its values below
@@ -140,9 +160,7 @@ fn show_layer(
             .selected_text(default.label())
             .show_ui(ui, |ui| {
                 for choice in WhileHidden::iter() {
-                    if ui
-                        .selectable_label(choice == default, choice.label())
-                        .clicked()
+                    if while_hidden_option(ui, choice == default, choice.label(), choice).clicked()
                     {
                         commands.push(SetWhileHidden {
                             of: WhileHiddenOf::Switcher {

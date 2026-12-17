@@ -38,7 +38,7 @@ pub use node::InspectorContext;
 use node::show_node;
 use scene::show_scene;
 use switcher::show_in_switcher;
-pub(crate) use switcher::{slot_value_widget, while_hidden_choices};
+pub(crate) use switcher::{slot_value_widget, while_hidden_choices, while_hidden_option};
 use wire::show_wire;
 
 /// What the Inspector is named for a screen reader.

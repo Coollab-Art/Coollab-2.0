@@ -124,6 +124,32 @@ impl WhileHidden {
             WhileHidden::KeepRunning => "Keep running",
         }
     }
+
+    /// What it does, as the user reads it on hovering its choice.
+    pub fn description(self) -> &'static str {
+        match self {
+            WhileHidden::Resume => {
+                "The clip pauses while hidden, and picks up where it left off when shown again."
+            }
+            WhileHidden::Restart => {
+                "The clip starts over each time it is shown, as if just placed: its time back at 0, its trails and particles emptied."
+            }
+            WhileHidden::ContinueTime => {
+                "The clip's time keeps going while it is hidden, but nothing of it runs, so it costs nothing. When shown again it is at the time it would have reached, while what it builds up over time (trails, particles) is as it left it."
+            }
+            WhileHidden::KeepRunning => {
+                "The clip keeps running while hidden, so it is always up to date when shown, trails and particles included. It costs as much as a visible clip: several clips kept running can hurt performance."
+            }
+        }
+    }
+
+    /// Whether a hidden clip still costs as much as a shown one, which the user is warned of.
+    pub fn costs_while_hidden(self) -> bool {
+        match self {
+            WhileHidden::Resume | WhileHidden::Restart | WhileHidden::ContinueTime => false,
+            WhileHidden::KeepRunning => true,
+        }
+    }
 }
 
 /// What the clip `from` fades out from while a crossfade runs, and for how long it has run.
