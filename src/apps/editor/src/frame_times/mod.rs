@@ -5,7 +5,7 @@
 mod freeze;
 mod summary;
 
-pub use freeze::{FROZEN_AFTER, Freeze, FreezeCause, SampledLoad, UiFroze};
+pub use freeze::{FROZEN_AFTER, Freeze, FreezeCause, SampledLoad, UiFroze, describe_calls};
 pub use summary::FrameTimesSummary;
 
 use serde::Serialize;
@@ -39,11 +39,19 @@ const KEPT_FOR: Duration = Duration::from_secs(30);
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum Phase {
-    /// Before the UI: compiles, the preview's step and render. The task
-    /// slices it runs are a phase of their own.
+    /// Before the UI, what none of the phases below it takes: starting a compile, the document's
+    /// values projected, the clock advanced, the statuses.
     BeforeFrame,
     /// The Main and Gpu lanes' slices, which run on the UI thread.
     TaskSlices,
+    /// A compile that landed swapped in as the preview's simulation.
+    ApplyCompile,
+    /// Asking the GPU what it finished, never waiting for it.
+    PollDevice,
+    /// The preview's step and render, submitted.
+    RenderPreview,
+    /// The Inspector's widget renders and the nodes' thumbnails, brought up to date.
+    WidgetRenders,
     Ui,
     AfterFrame,
     /// Waiting for the window's surface to give a texture to draw on: on Metal, until the GPU
@@ -83,9 +91,6 @@ pub struct FrameWork {
     pub window: WindowPresence,
     /// Whether the frame before was [`WindowPresence::Unseen`]: the first back on screen.
     pub follows_unseen: bool,
-    /// The UiNodes' time in the preview's last counted frame (GPU time where the device has
-    /// timestamps), zero for a preview not animating: the work the UI's draw queues behind.
-    pub preview_nodes_time: Duration,
 }
 
 impl FrameWork {
@@ -152,6 +157,8 @@ pub struct EditorFrameTimes {
     pending_freezes: VecDeque<(FrameWork, Instant)>,
     /// When the user was last told a freeze was their machine's.
     machine_noticed_at: Option<Instant>,
+    /// The culprit and cause of each freeze of ours reported this session.
+    reported_freeze_kinds: Vec<(String, FreezeCause)>,
 }
 
 impl EditorFrameTimes {
@@ -167,14 +174,12 @@ impl EditorFrameTimes {
     /// Ends the frame before - a frame lasts until the next one starts, so
     /// one that painted nothing still ends - and starts one, in
     /// [`Phase::BeforeFrame`]. `thread_cpu_time` is the UI thread's, when the
-    /// OS says; `window` is where the window is now; `preview_nodes_time` as
-    /// [`FrameWork::preview_nodes_time`].
+    /// OS says; `window` is where the window is now.
     pub fn begin_frame(
         &mut self,
         now: Instant,
         thread_cpu_time: Option<Duration>,
         window: WindowPresence,
-        preview_nodes_time: Duration,
     ) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(watchdog) = &self.watchdog {
@@ -204,7 +209,6 @@ impl EditorFrameTimes {
             cpu: None,
             window,
             follows_unseen,
-            preview_nodes_time,
         });
         self.cpu_at_current_start = thread_cpu_time;
         while self
@@ -267,8 +271,11 @@ impl EditorFrameTimes {
         }
     }
 
-    pub fn end_phase(&mut self, timer: PhaseTimer) {
-        self.add_phase_time(timer.phase, timer.began.elapsed());
+    /// Returns the time the phase took.
+    pub fn end_phase(&mut self, timer: PhaseTimer) -> Duration {
+        let took = timer.began.elapsed();
+        self.add_phase_time(timer.phase, took);
+        took
     }
 
     pub fn add_phase_time(&mut self, phase: Phase, took: Duration) {

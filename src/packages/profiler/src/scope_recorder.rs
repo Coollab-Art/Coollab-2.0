@@ -7,7 +7,7 @@
 use serde::Serialize;
 use serde_json::json;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -36,10 +36,16 @@ struct Shared {
     /// Tells this recorder's entries apart in a thread's cache, unlike an
     /// address, which a later recorder can reuse.
     id: u64,
-    /// Whether any recording lives, read by the filter on every call site.
+    /// Whether a recording of every thread lives, read by the filter on every call site.
     is_recording: AtomicBool,
+    /// Whether a flight recording lives.
+    is_flying: AtomicBool,
+    /// The thread a flight recording keeps the last slices of ([`ScopeRecorder::start_flight`]),
+    /// by its [`current_thread_id`]: 0 while none lives.
+    flight_thread: AtomicU64,
     /// How many live recordings keep a trace: none, and a span neither
-    /// formats its fields nor reaches the thread parts on exit.
+    /// formats its fields nor reaches the thread parts on exit, unless a flight recording keeps
+    /// its slices.
     keeping_trace: AtomicUsize,
     recordings: Mutex<Vec<Arc<RecordingData>>>,
     /// Bumped whenever a recording starts or ends, so a thread knows its
@@ -53,6 +59,8 @@ impl Default for Shared {
         Self {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             is_recording: AtomicBool::new(false),
+            is_flying: AtomicBool::new(false),
+            flight_thread: AtomicU64::new(0),
             keeping_trace: AtomicUsize::new(0),
             recordings: Mutex::new(Vec::new()),
             generation: AtomicU64::new(0),
@@ -83,6 +91,8 @@ pub struct Recording {
 struct RecordingData {
     started_at: Instant,
     trace: Trace,
+    /// For a flight recording, how long its slices are kept: it keeps no statistics.
+    flight_keeps_for: Option<Duration>,
     /// One part per thread that closed or left a span, each locked by its
     /// own thread only, except while a report reads it.
     threads: Mutex<Vec<Arc<Mutex<ThreadPart>>>>,
@@ -95,7 +105,7 @@ struct ThreadPart {
     thread: u64,
     thread_name: String,
     statistics: HashMap<Arc<str>, DurationHistogram>,
-    trace_slices: Vec<TraceSlice>,
+    trace_slices: VecDeque<TraceSlice>,
 }
 
 /// One stretch of a span between an enter and its exit, on its part's
@@ -164,9 +174,26 @@ impl ScopeRecorder {
     }
 
     pub fn start(&self, trace: Trace) -> Recording {
+        self.start_recording(trace, None)
+    }
+
+    /// A recording of the calling thread alone that keeps the slices that ended within the
+    /// last `keeps_for`, and no statistics: cheap enough to stay on, so that what a thread did
+    /// just before something went wrong can be read afterwards ([`FlightRecording::slices`]).
+    /// `profiling`'s scopes (wgpu's, egui's) are left out: they are too many to stay on. One
+    /// at a time per recorder.
+    pub fn start_flight(&self, keeps_for: Duration) -> FlightRecording {
+        self.shared
+            .flight_thread
+            .store(current_thread_id(), Ordering::Relaxed);
+        FlightRecording(self.start_recording(Trace::Skip, Some(keeps_for)))
+    }
+
+    fn start_recording(&self, trace: Trace, flight_keeps_for: Option<Duration>) -> Recording {
         let data = Arc::new(RecordingData {
             started_at: Instant::now(),
             trace,
+            flight_keeps_for,
             threads: Mutex::new(Vec::new()),
             trace_slice_count: AtomicUsize::new(0),
         });
@@ -184,15 +211,31 @@ impl ScopeRecorder {
 
 impl Shared {
     fn change_recordings(&self, change: impl FnOnce(&mut Vec<Arc<RecordingData>>)) {
-        let is_recording = {
+        let (is_recording, is_flying) = {
             let mut recordings = lock(&self.recordings);
             change(&mut recordings);
-            !recordings.is_empty()
+            let is_flight = |data: &Arc<RecordingData>| data.flight_keeps_for.is_some();
+            (
+                recordings.iter().any(|data| !is_flight(data)),
+                recordings.iter().any(is_flight),
+            )
         };
+        if !is_flying {
+            self.flight_thread.store(0, Ordering::Relaxed);
+        }
         self.generation.fetch_add(1, Ordering::Release);
-        if self.is_recording.swap(is_recording, Ordering::Relaxed) != is_recording {
+        let was_flying = self.is_flying.swap(is_flying, Ordering::Relaxed);
+        if self.is_recording.swap(is_recording, Ordering::Relaxed) != is_recording
+            || was_flying != is_flying
+        {
             tracing::callsite::rebuild_interest_cache();
         }
+    }
+
+    /// Whether a span made on the calling thread is a flight recording's.
+    fn is_flight_thread(&self) -> bool {
+        self.is_flying.load(Ordering::Relaxed)
+            && self.flight_thread.load(Ordering::Relaxed) == current_thread_id()
     }
 
     /// Runs `callback` on this thread's part of every live recording.
@@ -253,7 +296,7 @@ impl ThreadParts {
                         thread,
                         thread_name,
                         statistics: HashMap::new(),
-                        trace_slices: Vec::new(),
+                        trace_slices: VecDeque::new(),
                     }));
                     lock(&recording.threads).push(part.clone());
                     part
@@ -278,6 +321,43 @@ impl Recording {
     /// Ends it, and what it measured.
     pub fn finish(self) -> ScopeReport {
         self.data.report(self.data.trace)
+    }
+}
+
+/// A recording [`ScopeRecorder::start_flight`] started, which ends when dropped.
+pub struct FlightRecording(Recording);
+
+/// One stretch of a span between an enter and its exit, on a flight recording's thread.
+#[derive(Clone, Debug)]
+pub struct FlightSlice {
+    /// The span's name, and its `kind` after a colon when it has one, as [`ScopeTiming::scope`].
+    pub scope: Arc<str>,
+    pub entered_at: Instant,
+    pub took: Duration,
+}
+
+impl FlightRecording {
+    /// The slices it kept that overlap `from`..`to`, in the order they ended: a span's slice
+    /// after those of the spans nested in it.
+    pub fn slices(&self, from: Instant, to: Instant) -> Vec<FlightSlice> {
+        let data = &self.0.data;
+        let threads = lock(&data.threads);
+        let mut slices = Vec::new();
+        for part in threads.iter() {
+            for slice in &lock(part).trace_slices {
+                let entered_at =
+                    data.started_at + Duration::from_secs_f64(slice.start_in_microseconds / 1e6);
+                let took = Duration::from_secs_f64(slice.duration_in_microseconds / 1e6);
+                if entered_at <= to && entered_at + took >= from {
+                    slices.push(FlightSlice {
+                        scope: slice.scope.clone(),
+                        entered_at,
+                        took,
+                    });
+                }
+            }
+        }
+        slices
     }
 }
 
@@ -430,29 +510,36 @@ impl ScopeReport {
 }
 
 /// Disables every span's call site while nothing records, and every event
-/// always: the layer only times spans.
+/// always: the layer only times spans. While only a flight recording lives, a span is enabled
+/// on its thread alone, its call sites asked each time.
 struct RecordingFilter {
     shared: Arc<Shared>,
 }
 
-impl RecordingFilter {
-    fn wants(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.is_span() && self.shared.is_recording.load(Ordering::Relaxed)
-    }
-}
-
 impl<S> Filter<S> for RecordingFilter {
     fn enabled(&self, metadata: &Metadata<'_>, _context: &Context<'_, S>) -> bool {
-        self.wants(metadata)
+        metadata.is_span()
+            && (self.shared.is_recording.load(Ordering::Relaxed)
+                || (!is_profiling_scope(metadata) && self.shared.is_flight_thread()))
     }
 
     fn callsite_enabled(&self, metadata: &'static Metadata<'static>) -> Interest {
-        if self.wants(metadata) {
+        if !metadata.is_span() {
+            Interest::never()
+        } else if self.shared.is_recording.load(Ordering::Relaxed) {
             Interest::always()
+        } else if self.shared.is_flying.load(Ordering::Relaxed) && !is_profiling_scope(metadata) {
+            Interest::sometimes()
         } else {
             Interest::never()
         }
     }
+}
+
+/// `profiling`'s function scopes (wgpu's, egui's) are all named `function_scope`, with the
+/// function's name as their message.
+fn is_profiling_scope(metadata: &Metadata<'_>) -> bool {
+    metadata.name() == "function_scope"
 }
 
 struct RecorderLayer {
@@ -492,10 +579,8 @@ where
         };
         attributes.record(&mut fields);
         let metadata = attributes.metadata();
-        // `profiling`'s function scopes (wgpu's, egui's) are all named
-        // `function_scope`, with the function's name as their message.
         let name = match fields.message {
-            Some(message) if metadata.name() == "function_scope" => message,
+            Some(message) if is_profiling_scope(metadata) => message,
             _ => metadata.name().to_owned(),
         };
         // TODO(Profiling) intern the scope per call site and kind if stage B's
@@ -533,26 +618,50 @@ where
         let Some(entered_at) = timing.entered_at.take() else {
             return;
         };
-        let took = entered_at.elapsed();
+        let exited_at = Instant::now();
+        let took = exited_at - entered_at;
         timing.busy += took;
-        if self.shared.keeping_trace.load(Ordering::Relaxed) == 0 {
+        let is_flight_thread = self.shared.is_flight_thread();
+        if self.shared.keeping_trace.load(Ordering::Relaxed) == 0 && !is_flight_thread {
             return;
         }
         self.shared.with_thread_parts(|parts| {
             for (recording, part) in parts {
-                if recording.trace == Trace::Skip || entered_at < recording.started_at {
+                if entered_at < recording.started_at {
                     continue;
                 }
-                if recording.trace_slice_count.fetch_add(1, Ordering::Relaxed) >= MAX_TRACE_SLICES {
-                    continue;
-                }
-                lock(part).trace_slices.push(TraceSlice {
+                let slice = || TraceSlice {
                     scope: timing.scope.clone(),
                     fields: timing.fields.clone(),
                     task: timing.task,
                     start_in_microseconds: (entered_at - recording.started_at).as_secs_f64() * 1e6,
                     duration_in_microseconds: took.as_secs_f64() * 1e6,
-                });
+                };
+                match recording.flight_keeps_for {
+                    Some(keeps_for) if is_flight_thread => {
+                        let mut part = lock(part);
+                        part.trace_slices.push_back(slice());
+                        let kept_from = (exited_at.saturating_duration_since(recording.started_at))
+                            .saturating_sub(keeps_for)
+                            .as_secs_f64()
+                            * 1e6;
+                        while part.trace_slices.front().is_some_and(|oldest| {
+                            oldest.start_in_microseconds + oldest.duration_in_microseconds
+                                < kept_from
+                        }) {
+                            part.trace_slices.pop_front();
+                        }
+                    }
+                    Some(_) => {}
+                    None if recording.trace == Trace::Skip => {}
+                    None => {
+                        if recording.trace_slice_count.fetch_add(1, Ordering::Relaxed)
+                            < MAX_TRACE_SLICES
+                        {
+                            lock(part).trace_slices.push_back(slice());
+                        }
+                    }
+                }
             }
         });
     }
@@ -566,7 +675,8 @@ where
         };
         self.shared.with_thread_parts(|parts| {
             for (recording, part) in parts {
-                if timing.created_at >= recording.started_at {
+                if recording.flight_keeps_for.is_none() && timing.created_at >= recording.started_at
+                {
                     lock(part)
                         .statistics
                         .entry(timing.scope.clone())
@@ -578,19 +688,23 @@ where
     }
 }
 
-/// A small id for the current thread, which the trace format wants as a
-/// number, and its name.
-fn current_thread_id_and_name() -> (u64, String) {
+/// A small id for the current thread, never 0, which the trace format wants as a number.
+fn current_thread_id() -> u64 {
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
     thread_local! {
         static ID: Cell<u64> = const { Cell::new(0) };
     }
-    let id = ID.with(|id| {
+    ID.with(|id| {
         if id.get() == 0 {
             id.set(NEXT_ID.fetch_add(1, Ordering::Relaxed));
         }
         id.get()
-    });
+    })
+}
+
+/// [`current_thread_id`], and the thread's name.
+fn current_thread_id_and_name() -> (u64, String) {
+    let id = current_thread_id();
     let name = std::thread::current()
         .name()
         .map_or_else(|| format!("thread {id}"), str::to_owned);
@@ -754,6 +868,40 @@ mod tests {
         let report = recording.finish();
         let job = timing(&report, "job");
         assert_eq!((job.thread.as_str(), job.count), ("worker", 2));
+    }
+
+    /// A flight recording keeps the last slices of its own thread, the older ones dropped as
+    /// new ones end, and no statistics.
+    #[test]
+    fn a_flight_recording_keeps_its_thread_s_last_slices() {
+        let recorder = ScopeRecorder::new();
+        let subscriber = Arc::new(tracing_subscriber::registry().with(recorder.layer()));
+        let keeps_for = Duration::from_millis(200);
+        tracing::subscriber::with_default(subscriber.clone(), || {
+            let flight = recorder.start_flight(keeps_for);
+            let started = Instant::now();
+            drop(tracing::info_span!("old").entered());
+            std::thread::sleep(keeps_for * 2);
+            {
+                let _outer = tracing::info_span!("outer").entered();
+                drop(tracing::info_span!("execute", kind = "Blit").entered());
+            }
+            std::thread::scope(|scope| {
+                std::thread::Builder::new()
+                    .name("elsewhere".to_owned())
+                    .spawn_scoped(scope, || {
+                        tracing::subscriber::with_default(subscriber.clone(), || {
+                            drop(tracing::info_span!("elsewhere").entered());
+                        });
+                    })
+                    .unwrap();
+            });
+            let scopes: Vec<String> = (flight.slices(started, Instant::now()).into_iter())
+                .map(|slice| slice.scope.to_string())
+                .collect();
+            assert_eq!(scopes, ["execute: Blit", "outer"]);
+            assert!(flight.0.snapshot().scopes.is_empty());
+        });
     }
 
     #[test]

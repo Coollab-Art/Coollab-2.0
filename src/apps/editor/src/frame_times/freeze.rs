@@ -1,6 +1,8 @@
 //! Telling a frozen frame of ours from the machine stalling us.
 
 use super::{EditorFrameTimes, FrameWork, WindowPresence};
+use crate::preview_profile::PreviewFrames;
+use profiler::FlightSlice;
 use machine_info::{Bottleneck, MachineLoad};
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -43,10 +45,10 @@ pub enum FreezeCause {
     /// The same while other apps nearly filled the machine: most likely its
     /// memory paged out, or its CPUs taken, which is no bug of ours.
     WaitWhileMachineBusy(Bottleneck),
-    /// The same while the preview animates, its last frame taking past half the threshold (its
-    /// GPU time, or its CPU time on a device without timestamps): the UI's draw queues behind up
-    /// to two of its frames (`runtime::FramesInFlight`), the cost of the user's scene, which the
-    /// slow-preview status tells them.
+    /// The same while a preview frame whose work may have run over it took past half the
+    /// threshold (its GPU time, or its CPU time on a device without timestamps): the UI's draw
+    /// queues behind up to two of its frames (`runtime::FramesInFlight`), the cost of the user's
+    /// scene, which the slow-preview status tells them.
     // TODO(Profiling) Keep the UI smooth while a slow preview fills the GPU's queue (`Slow Preview Starves the UI.md`).
     WaitBehindPreview,
     /// The first frame back on screen after the window was unseen, its thread running less than
@@ -101,27 +103,49 @@ pub enum SampledLoad {
     Unknown,
 }
 
-/// Judges the `pending` freezes in order, `sampled_load_over` saying the
-/// machine's load over each; stops at the first that waits for its sample.
+/// How long a freeze waits for the GPU times of the preview frames that may have run over it,
+/// before it is judged without them: a preview that stopped rendering counts none.
+const PREVIEW_TIMES_AWAITED_FOR: Duration = Duration::from_secs(3);
+
+/// Judges the `pending` freezes in order, as of `now`, `sampled_load_over` saying the machine's
+/// load over each and `slowest_preview_frame_over` the preview's slowest frame around it; stops at
+/// the first whose verdict waits for one of them.
 fn judge(
     pending: &mut VecDeque<(FrameWork, Instant)>,
     sampled_load_over: impl Fn(Instant, Instant) -> SampledLoad,
+    slowest_preview_frame_over: impl Fn(Instant, Instant) -> PreviewFrames,
+    now: Instant,
 ) -> Vec<Freeze> {
     let mut judged = Vec::new();
     while let Some((frame, ended)) = pending.pop_front() {
+        let slowest_preview_frame = if frame.verdict_depends_on_preview() {
+            match slowest_preview_frame_over(frame.started, ended) {
+                PreviewFrames::Known(slowest) => Some(slowest),
+                PreviewFrames::NotYet
+                    if now.saturating_duration_since(ended) < PREVIEW_TIMES_AWAITED_FOR =>
+                {
+                    pending.push_front((frame, ended));
+                    break;
+                }
+                PreviewFrames::NotYet => None,
+            }
+        } else {
+            None
+        };
         let machine_load = match sampled_load_over(frame.started, ended) {
             SampledLoad::Known(load) => Some(load),
-            SampledLoad::NotYet if frame.verdict_depends_on_load() => {
+            SampledLoad::NotYet if frame.verdict_depends_on_load(slowest_preview_frame) => {
                 pending.push_front((frame, ended));
                 break;
             }
             SampledLoad::NotYet | SampledLoad::Unknown => None,
         };
-        if let Some(cause) = frame.freeze_cause(machine_load) {
+        if let Some(cause) = frame.freeze_cause(slowest_preview_frame, machine_load) {
             judged.push(Freeze {
                 frame,
                 ended,
                 machine_load,
+                slowest_preview_frame,
                 cause,
             });
         }
@@ -138,6 +162,9 @@ pub struct Freeze {
     /// The heaviest the machine was while it ran: `None` when nothing
     /// measured it.
     pub machine_load: Option<MachineLoad>,
+    /// The UiNodes' time in the slowest preview frame whose work may have run while it did:
+    /// `None` when its verdict did not need it, or its times never came.
+    pub slowest_preview_frame: Option<Duration>,
     pub cause: FreezeCause,
 }
 
@@ -147,13 +174,19 @@ impl Freeze {
         self.frame.total() > FELT_AFTER
     }
 
-    /// How long its thread ran, and how loaded the machine was, in words,
-    /// as far as the OS says.
+    /// How long its thread ran, how long the preview's slowest frame around it took, and how
+    /// loaded the machine was, in words, as far as the OS says.
     pub fn describe_load(&self) -> String {
-        let thread = match self.frame.cpu {
+        let mut thread = match self.frame.cpu {
             Some(cpu) => format!("its thread ran for {:.0} ms of it", in_milliseconds(cpu)),
             None => "its thread's CPU time is unknown".to_owned(),
         };
+        if let Some(slowest) = self.slowest_preview_frame {
+            thread += &format!(
+                ", the preview's slowest frame around it took {:.0} ms",
+                in_milliseconds(slowest)
+            );
+        }
         let percent = |fraction: f64| fraction * 100.0;
         match self.machine_load {
             Some(load) => format!(
@@ -167,9 +200,49 @@ impl Freeze {
         }
     }
 }
+/// The scopes the UI thread ran in a frozen frame, as an indented tree, a scope's nested ones
+/// under it: those past a hundredth of the frame, so the few that took its time stand out. What
+/// the frame's phases cannot say: which call in a phase waited.
+pub fn describe_calls(mut slices: Vec<FlightSlice>, frame_took: Duration) -> String {
+    const MOST_LINES: usize = 40;
+    const DEEPEST: usize = 8;
+    let shortest = frame_took / 100;
+    slices.sort_by_key(|slice| (slice.entered_at, std::cmp::Reverse(slice.took)));
+    let mut lines = Vec::new();
+    // The ends of the scopes enclosing the one at hand, outermost first.
+    let mut enclosing: Vec<Instant> = Vec::new();
+    for slice in slices {
+        let ended_at = slice.entered_at + slice.took;
+        while enclosing.last().is_some_and(|end| *end < ended_at) {
+            enclosing.pop();
+        }
+        let depth = enclosing.len();
+        enclosing.push(ended_at);
+        if slice.took < shortest || depth >= DEEPEST {
+            continue;
+        }
+        if lines.len() == MOST_LINES {
+            lines.push(format!("{}...", "  ".repeat(depth)));
+            break;
+        }
+        lines.push(format!(
+            "{}{} {:.0} ms",
+            "  ".repeat(depth),
+            slice.scope,
+            in_milliseconds(slice.took)
+        ));
+    }
+    lines.join("\n")
+}
+
 impl FrameWork {
-    /// Why it froze the UI, when it did.
-    pub fn freeze_cause(&self, machine_load: Option<MachineLoad>) -> Option<FreezeCause> {
+    /// Why it froze the UI, when it did, `slowest_preview_frame` the UiNodes' time in the slowest
+    /// preview frame whose work may have run over it.
+    pub fn freeze_cause(
+        &self,
+        slowest_preview_frame: Option<Duration>,
+        machine_load: Option<MachineLoad>,
+    ) -> Option<FreezeCause> {
         if !self.froze() {
             return None;
         }
@@ -179,7 +252,7 @@ impl FrameWork {
             FreezeCause::Work
         } else if self.window != WindowPresence::Frontmost {
             FreezeCause::WaitInBackground
-        } else if self.waited_behind_preview() {
+        } else if explains_a_wait(slowest_preview_frame) {
             FreezeCause::WaitBehindPreview
         } else if let Some(bottleneck) = machine_load.and_then(|load| load.bottleneck()) {
             FreezeCause::WaitWhileMachineBusy(bottleneck)
@@ -202,44 +275,73 @@ impl FrameWork {
         self.follows_unseen && self.cpu.is_none_or(|cpu| cpu <= OURS_BACK_FROM_UNSEEN_PAST)
     }
 
-    fn waited_behind_preview(&self) -> bool {
-        self.preview_nodes_time > PREVIEW_EXPLAINS_A_FREEZE_PAST
-    }
-
-    /// Whether the machine's load can change why it froze: not when its own
-    /// work froze the UI, nor when the window was in the background, nor when the preview
-    /// explains it.
-    fn verdict_depends_on_load(&self) -> bool {
+    /// Whether the preview's frames can change why it froze: only for a wait while frontmost, its
+    /// own work and the window's whereabouts deciding the rest.
+    fn verdict_depends_on_preview(&self) -> bool {
         !self.is_back_from_unseen()
             && !self.was_our_work()
             && self.window == WindowPresence::Frontmost
-            && !self.waited_behind_preview()
+    }
+
+    /// Whether the machine's load can change why it froze: not when the preview explains it,
+    /// `slowest_preview_frame` as [`Self::freeze_cause`] takes it.
+    fn verdict_depends_on_load(&self, slowest_preview_frame: Option<Duration>) -> bool {
+        self.verdict_depends_on_preview() && !explains_a_wait(slowest_preview_frame)
     }
 }
 
+/// Whether a preview frame taking `slowest_preview_frame` makes the UI's draw wait long enough
+/// behind it to freeze.
+fn explains_a_wait(slowest_preview_frame: Option<Duration>) -> bool {
+    slowest_preview_frame.is_some_and(|slowest| slowest > PREVIEW_EXPLAINS_A_FREEZE_PAST)
+}
+
 impl EditorFrameTimes {
-    /// The freezes judged since the last call, oldest first, each once. A
-    /// frame that waited is judged only once the machine's load over all of
-    /// it is sampled, within about the watchdog's `CHECK_EVERY` of its end;
-    /// one whose own work froze the UI is ours whatever the load, and judged
-    /// at once.
-    pub fn judge_pending_freezes(&mut self) -> Vec<Freeze> {
+    /// The freezes judged since the last call, oldest first, each once. A frame that waited
+    /// while frontmost is judged only once the GPU times of the preview frames that may have run
+    /// over it came back (at most [`PREVIEW_TIMES_AWAITED_FOR`] after its end), and, unless they
+    /// explain it, the machine's load over all of it is sampled, within about the watchdog's
+    /// `CHECK_EVERY` of its end; one whose own work froze the UI is ours whatever they say, and
+    /// judged at once. `slowest_preview_frame_over` as `PreviewProfile::slowest_frame_over`.
+    pub fn judge_pending_freezes(
+        &mut self,
+        slowest_preview_frame_over: impl Fn(Instant, Instant) -> PreviewFrames,
+        now: Instant,
+    ) -> Vec<Freeze> {
         #[cfg(not(target_arch = "wasm32"))]
         let watchdog = self.watchdog.as_ref();
-        judge(&mut self.pending_freezes, |started, ended| {
+        let sampled_load_over = |started, ended| {
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(watchdog) = watchdog {
                 return watchdog.sampled_load_over(started, ended);
             }
             let _ = (started, ended);
             SampledLoad::Unknown
-        })
+        };
+        judge(
+            &mut self.pending_freezes,
+            sampled_load_over,
+            slowest_preview_frame_over,
+            now,
+        )
     }
 
     /// Whether a freeze waits for the machine's load to be sampled: the
     /// editor then runs a frame soon after, even idle, to judge it.
     pub fn has_pending_freezes(&self) -> bool {
         !self.pending_freezes.is_empty()
+    }
+
+    /// Whether `freeze`, of ours, is the first this session of its culprit and cause - and when
+    /// it is, counts it as reported: another like it tells us nothing its report did not, and a
+    /// user asked to report it again and again learns to dismiss reports.
+    pub fn claim_first_report(&mut self, freeze: &Freeze) -> bool {
+        let kind = (freeze.frame.describe_culprit(), freeze.cause);
+        let is_first = !self.reported_freeze_kinds.contains(&kind);
+        if is_first {
+            self.reported_freeze_kinds.push(kind);
+        }
+        is_first
     }
 
     /// Whether `freeze`, which the machine caused, is worth telling the
@@ -279,12 +381,11 @@ mod tests {
         let mut frame_times = EditorFrameTimes::default();
         let start = Instant::now();
         let cpu_at_start = cpu.map(|_| milliseconds(1000));
-        frame_times.begin_frame(start, cpu_at_start, window, Duration::ZERO);
+        frame_times.begin_frame(start, cpu_at_start, window);
         frame_times.add_phase_time(Phase::Tessellate, wall);
         let cpu_at_end = cpu_at_start.zip(cpu).map(|(at_start, cpu)| at_start + cpu);
-        frame_times.begin_frame(start + wall, cpu_at_end, then, Duration::ZERO);
-        frame_times
-            .judge_pending_freezes()
+        frame_times.begin_frame(start + wall, cpu_at_end, then);
+        judge_now(&mut frame_times)
             .pop()
             .map(|freeze| freeze.cause)
     }
@@ -301,8 +402,17 @@ mod tests {
             cpu,
             window: WindowPresence::Frontmost,
             follows_unseen: false,
-            preview_nodes_time: Duration::ZERO,
         }
+    }
+
+    /// What a preview that never rendered says of any span.
+    fn no_preview_frames(_: Instant, _: Instant) -> PreviewFrames {
+        PreviewFrames::Known(Duration::ZERO)
+    }
+
+    /// The freezes pending in `frame_times`, judged now, no preview having rendered.
+    fn judge_now(frame_times: &mut EditorFrameTimes) -> Vec<Freeze> {
+        frame_times.judge_pending_freezes(no_preview_frames, Instant::now())
     }
 
     fn memory_used_by_others(memory_used: f64) -> MachineLoad {
@@ -359,18 +469,18 @@ mod tests {
         let long = FROZEN_AFTER * 3;
         let barely = Some(milliseconds(5));
         let heavy = Some(memory_used_by_others(0.95));
-        let cause = frame(long, barely).freeze_cause(heavy);
+        let cause = frame(long, barely).freeze_cause(None, heavy);
         assert_eq!(
             cause,
             Some(FreezeCause::WaitWhileMachineBusy(Bottleneck::Memory))
         );
         assert!(cause.is_some_and(|cause| cause.not_ours_because().is_some()));
         assert_eq!(
-            frame(long, Some(long)).freeze_cause(heavy),
+            frame(long, Some(long)).freeze_cause(None, heavy),
             Some(FreezeCause::Work)
         );
         assert_eq!(
-            frame(long, barely).freeze_cause(Some(memory_used_by_others(0.6))),
+            frame(long, barely).freeze_cause(None, Some(memory_used_by_others(0.6))),
             Some(FreezeCause::WaitWhileWatched)
         );
     }
@@ -385,10 +495,10 @@ mod tests {
         let ended = Instant::now();
         let mut pending =
             VecDeque::from([(frame(long, barely), ended), (frame(long, barely), ended)]);
-        assert!(judge(&mut pending, |_, _| SampledLoad::NotYet).is_empty());
+        assert!(judge(&mut pending, |_, _| SampledLoad::NotYet, no_preview_frames, Instant::now()).is_empty());
         assert_eq!(pending.len(), 2);
         let heavy = SampledLoad::Known(memory_used_by_others(0.95));
-        let judged = judge(&mut pending, |_, _| heavy);
+        let judged = judge(&mut pending, |_, _| heavy, no_preview_frames, Instant::now());
         assert_eq!(judged.len(), 2);
         assert!(
             judged
@@ -398,7 +508,7 @@ mod tests {
         assert!(pending.is_empty());
 
         let mut ours = VecDeque::from([(frame(long, Some(long)), ended)]);
-        let judged = judge(&mut ours, |_, _| SampledLoad::NotYet);
+        let judged = judge(&mut ours, |_, _| SampledLoad::NotYet, no_preview_frames, Instant::now());
         assert_eq!(judged.len(), 1);
         assert_eq!(judged[0].cause, FreezeCause::Work);
     }
@@ -413,6 +523,7 @@ mod tests {
             frame: frame(took, None),
             ended: now,
             machine_load: None,
+            slowest_preview_frame: None,
             cause: FreezeCause::WaitWhileMachineBusy(Bottleneck::Memory),
         };
         let felt = freeze(FELT_AFTER * 2);
@@ -429,22 +540,107 @@ mod tests {
     fn a_wait_behind_a_slow_preview_is_the_preview_s() {
         let long = FROZEN_AFTER * 2;
         let barely = Some(milliseconds(5));
-        let mut slow = frame(long, barely);
-        slow.preview_nodes_time = FROZEN_AFTER;
-        let cause = slow.freeze_cause(None);
+        let slow = Some(FROZEN_AFTER);
+        let waiting = frame(long, barely);
+        let cause = waiting.freeze_cause(slow, None);
         assert_eq!(cause, Some(FreezeCause::WaitBehindPreview));
         assert!(cause.is_some_and(|cause| cause.not_ours_because().is_some()));
-        assert!(!slow.verdict_depends_on_load());
+        assert!(!waiting.verdict_depends_on_load(slow));
 
-        let mut light = frame(long, barely);
-        light.preview_nodes_time = milliseconds(5);
         assert_eq!(
-            light.freeze_cause(None),
+            waiting.freeze_cause(Some(milliseconds(5)), None),
             Some(FreezeCause::WaitWhileWatched)
         );
-        let mut working = frame(long, Some(long));
-        working.preview_nodes_time = FROZEN_AFTER;
-        assert_eq!(working.freeze_cause(None), Some(FreezeCause::Work));
+        let working = frame(long, Some(long));
+        assert_eq!(working.freeze_cause(slow, None), Some(FreezeCause::Work));
+    }
+
+    /// The first frames of a simulation that just landed are timed a frame or two late: a freeze
+    /// waits for their times rather than judging the preview light, then is the preview's when
+    /// they say it was slow (reports 2026-12-15-91142a8d, 2026-12-15-d3ee1905: a project opened on
+    /// a preview of 113 ms to 1.3 s a frame).
+    #[test]
+    fn a_freeze_waits_for_the_preview_s_times_then_is_judged_on_them() {
+        let long = FROZEN_AFTER * 3;
+        let barely = Some(milliseconds(5));
+        let ended = Instant::now();
+        let mut pending = VecDeque::from([(frame(long, barely), ended)]);
+        let known_load = |_, _| SampledLoad::Known(MachineLoad::default());
+        let not_yet = |_, _| PreviewFrames::NotYet;
+        assert!(judge(&mut pending, known_load, not_yet, ended).is_empty());
+        assert_eq!(pending.len(), 1);
+        let slow = |_, _| PreviewFrames::Known(FROZEN_AFTER);
+        let judged = judge(&mut pending, known_load, slow, ended);
+        assert_eq!(judged.len(), 1);
+        assert_eq!(judged[0].cause, FreezeCause::WaitBehindPreview);
+
+        // Times that never come - a preview that stopped rendering - are given up on.
+        let mut pending = VecDeque::from([(frame(long, barely), ended)]);
+        let later = ended + PREVIEW_TIMES_AWAITED_FOR * 2;
+        let judged = judge(&mut pending, known_load, not_yet, later);
+        assert_eq!(judged.len(), 1);
+        assert_eq!(judged[0].cause, FreezeCause::WaitWhileWatched);
+
+        // Our own work does not wait for them.
+        let mut ours = VecDeque::from([(frame(long, Some(long)), ended)]);
+        let judged = judge(&mut ours, known_load, not_yet, ended);
+        assert_eq!(judged.len(), 1);
+        assert_eq!(judged[0].cause, FreezeCause::Work);
+    }
+
+    /// A frozen frame's calls nest by time, the short ones left out, so the one that waited
+    /// shows under its phase.
+    #[test]
+    fn a_frozen_frame_s_calls_show_the_one_that_waited_under_its_phase() {
+        let start = Instant::now();
+        let slice = |scope: &str, from: u64, took: u64| FlightSlice {
+            scope: scope.into(),
+            entered_at: start + milliseconds(from),
+            took: milliseconds(took),
+        };
+        let described = describe_calls(
+            vec![
+                slice("submit", 12, 480),
+                slice("render_preview", 10, 490),
+                slice("execute: Blit", 2, 0),
+                slice("frame", 0, 500),
+            ],
+            milliseconds(500),
+        );
+        let lines: Vec<&str> = described.lines().collect();
+        assert_eq!(lines.len(), 3, "{described}");
+        for (line, scope) in lines.iter().zip(["frame", "render_preview", "submit"]) {
+            assert!(line.contains(scope), "{described}");
+        }
+        let depth = |line: &str| line.len() - line.trim_start().len();
+        let depths: Vec<usize> = described.lines().map(depth).collect();
+        assert!(depths[0] < depths[1] && depths[1] < depths[2], "{described}");
+    }
+
+    /// Nine reports of one machine's freezes came from one session's few causes, each sent in
+    /// one click (reports 2026-12-14-ebf81aea, 2026-12-14-f4d89b17 and their kin).
+    #[test]
+    fn a_freeze_like_one_already_reported_is_not_reported_again() {
+        let mut frame_times = EditorFrameTimes::default();
+        let freeze = |took: Duration, phase: Phase, cause: FreezeCause| {
+            let mut frame = frame(took, None);
+            frame.phases = [Duration::ZERO; Phase::COUNT];
+            frame.phases[phase as usize] = took;
+            Freeze {
+                frame,
+                ended: Instant::now(),
+                machine_load: None,
+                slowest_preview_frame: None,
+                cause,
+            }
+        };
+        let watched = FreezeCause::WaitWhileWatched;
+        let long = FROZEN_AFTER * 2;
+        assert!(frame_times.claim_first_report(&freeze(long, Phase::AcquireSurface, watched)));
+        assert!(!frame_times.claim_first_report(&freeze(long * 2, Phase::AcquireSurface, watched)));
+        assert!(frame_times.claim_first_report(&freeze(long, Phase::RenderPreview, watched)));
+        let work = FreezeCause::Work;
+        assert!(frame_times.claim_first_report(&freeze(long, Phase::AcquireSurface, work)));
     }
 
     /// Back on screen after the OS throttled it, the app pages its memory back in, which the OS
@@ -459,17 +655,15 @@ mod tests {
             start,
             Some(Duration::ZERO),
             WindowPresence::Unseen,
-            Duration::ZERO,
         );
         frame_times.begin_frame(
             start + milliseconds(10),
             Some(Duration::ZERO),
             frontmost,
-            Duration::ZERO,
         );
         frame_times.add_phase_time(Phase::Paint, long);
-        frame_times.begin_frame(start + long * 2, Some(long), frontmost, Duration::ZERO);
-        let causes: Vec<_> = (frame_times.judge_pending_freezes().into_iter())
+        frame_times.begin_frame(start + long * 2, Some(long), frontmost);
+        let causes: Vec<_> = (judge_now(&mut frame_times).into_iter())
             .map(|freeze| freeze.cause)
             .collect();
         assert_eq!(causes, [FreezeCause::BackFromUnseen]);
@@ -482,17 +676,15 @@ mod tests {
             start,
             Some(Duration::ZERO),
             WindowPresence::Unseen,
-            Duration::ZERO,
         );
         frame_times.begin_frame(
             start + milliseconds(10),
             Some(Duration::ZERO),
             frontmost,
-            Duration::ZERO,
         );
         frame_times.add_phase_time(Phase::Paint, busy);
-        frame_times.begin_frame(start + busy * 2, Some(busy), frontmost, Duration::ZERO);
-        let causes: Vec<_> = (frame_times.judge_pending_freezes().into_iter())
+        frame_times.begin_frame(start + busy * 2, Some(busy), frontmost);
+        let causes: Vec<_> = (judge_now(&mut frame_times).into_iter())
             .map(|freeze| freeze.cause)
             .collect();
         assert_eq!(causes, [FreezeCause::Work]);
@@ -507,11 +699,11 @@ mod tests {
         let frontmost = WindowPresence::Frontmost;
         let mut frame_times = EditorFrameTimes::default();
         let start = Instant::now();
-        frame_times.begin_frame(start, Some(Duration::ZERO), frontmost, Duration::ZERO);
+        frame_times.begin_frame(start, Some(Duration::ZERO), frontmost);
         frame_times.add_phase_time(Phase::Paint, long);
         frame_times.end_frame(Some(milliseconds(5)));
-        frame_times.begin_frame(start + long * 3, Some(long * 2), frontmost, Duration::ZERO);
-        let judged = frame_times.judge_pending_freezes();
+        frame_times.begin_frame(start + long * 3, Some(long * 2), frontmost);
+        let judged = judge_now(&mut frame_times);
         assert_eq!(judged.len(), 1);
         assert_eq!(judged[0].frame.cpu, Some(milliseconds(5)));
         assert_eq!(judged[0].cause, FreezeCause::WaitWhileWatched);
@@ -535,7 +727,7 @@ mod tests {
             took: FROZEN_AFTER,
         }]);
         begin(&mut frame_times, start + FROZEN_AFTER * 2);
-        let judged = frame_times.judge_pending_freezes();
+        let judged = judge_now(&mut frame_times);
         let [frozen] = judged.as_slice() else {
             panic!("one frame froze: {judged:?}");
         };
@@ -543,12 +735,12 @@ mod tests {
         frame_times.add_phase_time(Phase::Ui, milliseconds(4));
         begin(&mut frame_times, start + FROZEN_AFTER * 3);
         assert!(
-            frame_times.judge_pending_freezes().is_empty(),
+            judge_now(&mut frame_times).is_empty(),
             "each freeze is judged once"
         );
     }
     /// A frame begun at `at`, the window frontmost, the CPU time unknown.
     fn begin(frame_times: &mut EditorFrameTimes, at: Instant) {
-        frame_times.begin_frame(at, None, WindowPresence::Frontmost, Duration::ZERO);
+        frame_times.begin_frame(at, None, WindowPresence::Frontmost);
     }
 }
