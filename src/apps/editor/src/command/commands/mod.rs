@@ -51,7 +51,7 @@ use crate::document::{
 use compiler::particles::ParticleFilter;
 use coollab_formats::intrinsic_ui_node_entry;
 use coollab_formats::ui_graph;
-use coollab_scenes::MainTab;
+use coollab_scenes::{LibraryLoad, MainTab, SceneLibrary};
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
 use schemars::JsonSchema;
@@ -292,7 +292,9 @@ impl SceneToRun {
             return Availability::Available;
         }
         match self {
-            SceneToRun::Library(entry) => missing_library_entry(entry),
+            SceneToRun::Library(entry) => {
+                Availability::from(&missing_library_entry(ctx.library, entry))
+            }
             SceneToRun::Scene(scene) => {
                 Availability::unavailable(format!("scene {scene} is no longer in the project"))
             }
@@ -426,11 +428,20 @@ fn pack_not_loading(scene: SceneId) -> Error {
         .fix("show it: its errors say what to fix")
 }
 
-/// What every command that names a library entry answers when it is not there.
-fn missing_library_entry(entry_id: &LibraryEntryId) -> Availability {
-    Availability::unavailable(format!(
-        "no library entry is `{entry_id}` - check it exists in a library folder, and no other entry has its id"
-    ))
+/// What every command that names a library entry answers when `library` lacks it: wait while
+/// the library is still loading, else check its file.
+pub(in crate::command) fn missing_library_entry(
+    library: &SceneLibrary,
+    entry_id: &LibraryEntryId,
+) -> Error {
+    match library.load_state() {
+        LibraryLoad::Loading => {
+            user_error!("the library has not read '{entry_id}' yet, still loading its files")
+                .fix("wait for it to finish loading")
+        }
+        LibraryLoad::Loaded => user_error!("no library entry is '{entry_id}'")
+            .fix("check it exists in a library folder, and no other entry has its id"),
+    }
 }
 
 /// The project's copy of the library entry `entry_id`, copied now unless

@@ -60,7 +60,8 @@ fn is_unavailable(editor: &mut TestEditor, command: impl Command + 'static) -> b
     )
 }
 
-fn cell_of(editor: &TestEditor, clip: NodeId) -> Option<GridCell> {
+/// The cell holding the clip `clip`.
+pub(super) fn cell_of(editor: &TestEditor, clip: NodeId) -> Option<GridCell> {
     let scene = editor.document().scene_of(clip)?;
     let switcher = editor.document().switcher(scene)?;
     Some(switcher.clips().get(&clip)?.cell)
@@ -83,9 +84,9 @@ fn a_new_switcher_has_a_layer_with_a_transition_and_a_blend() {
     }
 }
 
-/// The editor starts with an empty library, its files loaded on a task: until the defaults of a
-/// layer's transition and blend land, neither a Switcher nor a layer can be added, and each says
-/// why; once they land, both can.
+/// Until the library holds the defaults of a layer's transition and blend - the editor starts
+/// with an empty library, its files loaded on a task, and a shipped file may fail to load - neither
+/// a Switcher nor a layer can be added, and each says why; once they land, both can.
 #[test]
 fn a_switcher_and_its_layers_wait_for_the_library_to_hold_their_defaults() {
     let mut editor = TestEditor::new();

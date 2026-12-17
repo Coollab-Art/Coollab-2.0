@@ -1,17 +1,17 @@
 use super::switcher;
-use crate::command::commands::{Placing, SceneToRun, placed_kind};
+use crate::command::commands::{Placing, SceneToRun, missing_library_entry, placed_kind};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
 use crate::document::{Edit, NodeId, SceneId, output_id};
 use coollab_formats::{LayerId, blend_input, transition_input};
-use coollab_scenes::Group;
+use coollab_scenes::{Group, LibraryLoad};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{ArchetypePart, SlotId};
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, first_unused, order_after_last, user_error};
+use utils::{OptionExt, Result, first_unused, internal_error, order_after_last};
 
 /// Add a layer on top of a Switcher's others, empty, its transition a Mix of Colors and its blend
 /// Normal: each picked as a Blend node's (`graph.pick_implementation`). Answers with its id.
@@ -81,20 +81,22 @@ fn nested_defaults() -> [(Group, SlotId, ArchetypePart); 2] {
     ]
 }
 
-/// Errs while the library lacks an entry a new layer nests ([`nested_defaults`]): the editor
-/// starts with an empty library, its files loaded on a task.
+/// Errs while the library lacks an entry a new layer nests ([`nested_defaults`]): a user error
+/// while it is still loading - the editor starts with an empty library, its files loaded on a
+/// task - and an internal one once loaded, since we ship them.
 pub(in crate::command) fn verify_defaults_loaded(ctx: &CommandContext) -> Result<()> {
     for (group, ..) in nested_defaults() {
         let entry = group.default_implementation();
-        if ctx.library.find(&entry).is_none() {
-            return Err(user_error!(
-                "the library has not loaded `{entry}`, the default {} of a layer, yet",
-                group.label()
-            )
-            .fix(format!(
-                "wait for the library to finish loading - if it never does, check `{entry}` is in a library folder"
-            )));
+        if ctx.library.find(&entry).is_some() {
+            continue;
         }
+        return Err(match ctx.library.load_state() {
+            LibraryLoad::Loading => missing_library_entry(ctx.library, &entry),
+            LibraryLoad::Loaded => internal_error!(
+                "the library we ship lacks '{entry}', the default {} of a layer",
+                group.label()
+            ),
+        });
     }
     Ok(())
 }

@@ -724,6 +724,7 @@ pub fn library() -> SceneLibrary {
     ] {
         library.add_or_replace_entry(LibraryEntry::of_module(&location(path), text).unwrap());
     }
+    library.finish_loading();
     library
 }
 

@@ -102,6 +102,16 @@ pub struct SceneLibrary {
     /// Bumped by every change to the library, so a consumer can tell a
     /// reload happened by comparing two values rather than being told.
     revision: u64,
+    load: LibraryLoad,
+}
+
+/// Whether a library's folders have been read once ([`SceneLibrary::finish_loading`]): until
+/// then, an entry may be missing only because its file is not read yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryLoad {
+    /// Only the built-in scenes, and what was added by hand.
+    Loading,
+    Loaded,
 }
 
 /// One change to a library ([`SceneLibrary::apply`]), to the entry read from a location.
@@ -141,6 +151,7 @@ impl SceneLibrary {
             load_errors: BTreeMap::new(),
             roots: BTreeMap::from([(Package::Coollab, shipped_root.into())]),
             revision: 0,
+            load: LibraryLoad::Loading,
         };
         let built_in = (built_in_scenes().iter())
             .map(|scene| {
@@ -398,6 +409,15 @@ impl SceneLibrary {
     /// metadata changes.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub fn load_state(&self) -> LibraryLoad {
+        self.load
+    }
+
+    /// Records that its folders have been read once: an entry missing now is not there.
+    pub fn finish_loading(&mut self) {
+        self.load = LibraryLoad::Loaded;
     }
 
     /// The entry of the id `id`; `None` when none has it (removed, or given another id by a
