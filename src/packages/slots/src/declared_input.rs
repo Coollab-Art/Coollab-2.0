@@ -88,7 +88,8 @@ pub enum Widget {
 
 /// A role an input declares it plays, written by its name: an archetype's input part
 /// (`modifier.input`), a part of its caller's clock (`current_time`), which its caller gives it
-/// as a graph's Time is, or `particle_shape` ([`Role::ParticleShape`]).
+/// as a graph's Time is - still a pin, dimmed, which a wire overrides - or `particle_shape`
+/// ([`Role::ParticleShape`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
 #[serde(try_from = "String")]
 pub enum DeclaredInputRole {

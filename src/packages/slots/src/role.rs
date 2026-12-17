@@ -88,7 +88,9 @@ pub enum ChannelRole {
 
 /// A role every slot of which, left unplugged in a subtree, gets the same
 /// value, filled from the level above. A slot added to play it is named
-/// after it and has its type.
+/// after it and has its type. Filled is not hidden: its slot is still a pin of
+/// the UiNode placing its scene, drawn dimmed, on Auto until a wire overrides
+/// it (`guidelines/editor.md`).
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum InheritedRole {
     /// A part of the clock its caller runs it on.
