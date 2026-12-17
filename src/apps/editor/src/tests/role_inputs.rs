@@ -427,6 +427,50 @@ fn a_brick_also_read_as_a_value_has_no_argument() {
     assert!(!payload.derived().is_function_argument(&id("x")));
 }
 
+/// How far the aspect ratio it is given is from the one of the render size it is given.
+const ASPECT_RATIO_BRICK: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "size", type: "Size2D", role: "render_size"},
+        {id: "aspect_ratio", type: "Number", role: "render_aspect_ratio"},
+    ],
+    outputs: [{id: "main", type: "Number", role: "generator.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 {
+    return abs(aspect_ratio() - size().x / size().y);
+}
+```
+"#;
+
+/// A Brick reading the render size and its aspect ratio shows each as an inherited pin, and is
+/// given the preview's, in step: the ratio is the size's.
+#[test]
+fn a_brick_reading_the_render_size_and_its_aspect_ratio_is_given_them_in_step() {
+    let mut editor = TestEditor::new();
+    reload_entry(
+        &mut editor,
+        (
+            brick_entry("Bricks/Aspect Ratio.clbbrick", ASPECT_RATIO_BRICK),
+            Vec::new(),
+        ),
+    );
+    let brick = add(&mut editor, "Aspect Ratio", 0.0);
+    let pins: Vec<bool> = (editor.document().node(brick).unwrap().payload)
+        .derived()
+        .input_pins()
+        .iter()
+        .map(|pin| pin.kind == PinKind::Inherited)
+        .collect();
+    assert_eq!(pins, [true, true], "both are inherited pins");
+    editor.step();
+    let distance = render(&mut editor, brick).get_pixel(0, 0).0[0];
+    assert_eq!(distance, 0);
+}
+
 /// A Brick reading its caller's clock shows it as an inherited pin, on Auto, as any scene placed
 /// does, and is given the preview's time.
 #[test]
