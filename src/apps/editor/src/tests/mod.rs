@@ -330,8 +330,8 @@ fn wire_on_screen(editor: &TestEditor, wire: Wire<NodeId>) -> Pos2 {
     on_screen(editor, point)
 }
 
-/// A primary-button drag, holding `modifiers` throughout.
-fn drag(editor: &mut TestEditor, from: Pos2, to: Pos2, modifiers: Modifiers) {
+/// A primary-button drag, holding `modifiers` throughout, its events all sent in one frame.
+fn drag_in_one_frame(editor: &mut TestEditor, from: Pos2, to: Pos2, modifiers: Modifiers) {
     send(
         editor,
         testing::drag(from, to, PointerButton::Primary, modifiers),

@@ -19,6 +19,18 @@ pub fn drag_in_steps(
     modifiers: Modifiers,
     steps: usize,
 ) -> Vec<Event> {
+    drag_through(from, &[to], button, modifiers, steps)
+}
+
+/// Press at `from`, move to each of `stops` in turn, in `steps` moves each,
+/// release at the last, holding `modifiers` throughout.
+pub fn drag_through(
+    from: Pos2,
+    stops: &[Pos2],
+    button: PointerButton,
+    modifiers: Modifiers,
+    steps: usize,
+) -> Vec<Event> {
     let mut events = vec![
         Event::ModifiersChanged(modifiers),
         Event::PointerMoved(from),
@@ -29,12 +41,16 @@ pub fn drag_in_steps(
             modifiers,
         },
     ];
-    events.extend(
-        (1..=steps).map(|step| Event::PointerMoved(from.lerp(to, step as f32 / steps as f32))),
-    );
+    let mut at = from;
+    for &stop in stops {
+        events.extend(
+            (1..=steps).map(|step| Event::PointerMoved(at.lerp(stop, step as f32 / steps as f32))),
+        );
+        at = stop;
+    }
     events.extend([
         Event::PointerButton {
-            pos: to,
+            pos: at,
             button,
             pressed: false,
             modifiers,

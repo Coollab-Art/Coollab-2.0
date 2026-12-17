@@ -97,13 +97,15 @@ fn first_number(editor: &TestEditor) -> Pos2 {
 }
 
 /// Presses at `press`, moves the mouse by each of `moves` a frame each, and
-/// releases: the viewport commands each frame sent, in order. Each move
-/// starts from the press, where the drag moves the cursor back after every
-/// frame (`TestEditor::step` reports that move as the OS does); the first
-/// must go past egui's drag threshold, which starts the drag.
+/// releases where it pressed: the viewport commands each frame sent, in
+/// order. Each move starts from the press, where the drag moves the cursor
+/// back after every frame (`TestEditor::step` reports that move as the OS
+/// does); the first must go past egui's drag threshold, which starts the drag.
 fn drag_by(editor: &mut TestEditor, press: Pos2, moves: &[Vec2]) -> Vec<egui::ViewportCommand> {
-    let positions: Vec<Pos2> = moves.iter().map(|moved| press + *moved).collect();
-    editor.drag_frame_by_frame(press, &positions, press)
+    let stops: Vec<Pos2> = (moves.iter().map(|moved| press + *moved))
+        .chain([press])
+        .collect();
+    editor.drag_along(press, &stops, 1)
 }
 
 fn number_on(editor: &TestEditor, node: NodeId) -> f64 {

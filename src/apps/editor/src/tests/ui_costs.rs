@@ -18,8 +18,7 @@ use crate::test_harness::TestEditor;
 use compiler::SharedModuleResolver;
 use control::{ControlKind, Takeover, VirtualController};
 use coollab_scenes::LibraryEntry;
-use egui::{Modifiers, PointerButton, Pos2, Vec2};
-use egui_noodle::testing;
+use egui::{Pos2, Vec2};
 use runtime::{Counter, CounterSnapshot, OperationKind};
 use slots::SlotId;
 use slots::prelude::{EnumOption, EnumValue, LengthValue, NumberValue, Value};
@@ -45,7 +44,7 @@ fn dragging_a_node_recompiles_nothing() {
     let compiles = editor.compiles_ended();
     let start = node_pos(&editor, node);
     let grab = editor.header_on_screen(node);
-    drag_over_frames(&mut editor, grab, grab + Vec2::new(200.0, 100.0), 100);
+    editor.drag_along(grab, &[grab + Vec2::new(200.0, 100.0)], 100);
     assert_ne!(node_pos(&editor, node), start, "the drag moved the node");
     assert_eq!(editor.compiles_ended(), compiles);
 }
@@ -365,14 +364,6 @@ fn nodes_off_screen_draw_nothing() {
 
 fn shape_count(editor: &TestEditor) -> usize {
     editor.ui().output().shapes.len()
-}
-
-/// A primary-button drag from `from` to `to`, a move a frame for `frames`
-/// frames, as a hand drags.
-fn drag_over_frames(editor: &mut TestEditor, from: Pos2, to: Pos2, frames: usize) {
-    let events = testing::drag_in_steps(from, to, PointerButton::Primary, Modifiers::NONE, frames);
-    editor.frame_per_event(events);
-    editor.settle();
 }
 
 /// A line logged every frame buries a long show's log in noise.

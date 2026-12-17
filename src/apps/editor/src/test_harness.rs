@@ -455,33 +455,27 @@ impl TestEditor {
     /// releases at the last, and settles.
     pub fn drag_through(&mut self, press: egui::Pos2, stops: &[egui::Pos2]) {
         const MOVES_PER_STOP: usize = 4;
-        let mut positions = Vec::new();
-        let mut from = press;
-        for &to in stops {
-            positions.extend(
-                (1..=MOVES_PER_STOP).map(|step| from.lerp(to, step as f32 / MOVES_PER_STOP as f32)),
-            );
-            from = to;
-        }
-        self.drag_frame_by_frame(press, &positions, from);
+        self.drag_along(press, stops, MOVES_PER_STOP);
     }
 
-    /// Presses at `press`, moves the pointer to each of `positions`, and releases at `release`,
-    /// then settles: the viewport commands each frame sent, in order. Each event is a frame of its
-    /// own, as egui needs to see a drag start and a drag-and-drop payload reach the widget it is
-    /// released over; none is settled, since a drag still held never settles.
-    pub fn drag_frame_by_frame(
+    /// Presses at `press`, moves the pointer to each of `stops` in turn, in `moves_per_stop`
+    /// frames each, releases at the last, then settles: the viewport commands each frame sent, in
+    /// order. Each event is a frame of its own, as egui needs to see a drag start and a
+    /// drag-and-drop payload reach the widget it is released over; none is settled, since a drag
+    /// still held never settles.
+    pub fn drag_along(
         &mut self,
         press: egui::Pos2,
-        positions: &[egui::Pos2],
-        release: egui::Pos2,
+        stops: &[egui::Pos2],
+        moves_per_stop: usize,
     ) -> Vec<egui::ViewportCommand> {
-        let mut events = vec![
-            egui::Event::PointerMoved(press),
-            primary_button(press, true),
-        ];
-        events.extend(positions.iter().map(|&at| egui::Event::PointerMoved(at)));
-        events.push(primary_button(release, false));
+        let events = egui_noodle::testing::drag_through(
+            press,
+            stops,
+            egui::PointerButton::Primary,
+            egui::Modifiers::NONE,
+            moves_per_stop,
+        );
         let commands = self.frame_per_event(events);
         self.settle();
         commands

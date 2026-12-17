@@ -1,7 +1,7 @@
 //! A Switcher scene through its grid, its thumbnails and the controllers: what a click on a cell
 //! does, a pad selecting a cell, and a mapping onto a hidden clip's value.
 
-use super::switcher::{add_switcher, columns, fill};
+use super::switcher::{add_switcher, cell_of, columns, fill};
 use super::{click_label, is_shown, undo};
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, ConnectToOutput, SetSlotValue};
@@ -58,7 +58,7 @@ fn settings_columns(editor: &TestEditor, scene: SceneId) -> Vec<coollab_formats:
 }
 
 /// What the grid labels `cell`.
-fn label_of(editor: &TestEditor, scene: SceneId, cell: GridCell) -> String {
+pub(super) fn label_of(editor: &TestEditor, scene: SceneId, cell: GridCell) -> String {
     let layer = editor.document().name_of(cell.layer).unwrap();
     let switcher = editor.document().switcher(scene).unwrap();
     let column = switcher.settings().column_label(cell.column).unwrap();
@@ -157,33 +157,30 @@ fn a_clip_dragged_moves_to_an_empty_cell_and_swaps_with_another_clip() {
     let cell = |column| GridCell { layer, column };
     let clip = fill(&mut editor, scene, cell(columns[0]), "generator.fs");
     let other = fill(&mut editor, scene, cell(columns[2]), "generator.fs");
-    let cell_of =
-        |editor: &TestEditor, clip| editor.document().switcher(scene).unwrap().clips()[&clip].cell;
-
-    drag_cell(&mut editor, scene, &[cell(columns[0]), cell(columns[1])]);
-    assert_eq!(cell_of(&editor, clip), cell(columns[1]));
+    drag_through_cells(&mut editor, scene, &[cell(columns[0]), cell(columns[1])]);
+    assert_eq!(cell_of(&editor, clip).unwrap(), cell(columns[1]));
     undo(&mut editor);
-    assert_eq!(cell_of(&editor, clip), cell(columns[0]));
+    assert_eq!(cell_of(&editor, clip).unwrap(), cell(columns[0]));
 
-    drag_cell(
+    drag_through_cells(
         &mut editor,
         scene,
         &[cell(columns[0]), cell(columns[1]), cell(columns[0])],
     );
-    assert_eq!(cell_of(&editor, clip), cell(columns[0]));
+    assert_eq!(cell_of(&editor, clip).unwrap(), cell(columns[0]));
     assert!(editor.take_error().is_none());
 
-    drag_cell(&mut editor, scene, &[cell(columns[0]), cell(columns[2])]);
-    assert_eq!(cell_of(&editor, clip), cell(columns[2]));
-    assert_eq!(cell_of(&editor, other), cell(columns[0]));
+    drag_through_cells(&mut editor, scene, &[cell(columns[0]), cell(columns[2])]);
+    assert_eq!(cell_of(&editor, clip).unwrap(), cell(columns[2]));
+    assert_eq!(cell_of(&editor, other).unwrap(), cell(columns[0]));
     undo(&mut editor);
-    assert_eq!(cell_of(&editor, clip), cell(columns[0]));
-    assert_eq!(cell_of(&editor, other), cell(columns[2]));
+    assert_eq!(cell_of(&editor, clip).unwrap(), cell(columns[0]));
+    assert_eq!(cell_of(&editor, other).unwrap(), cell(columns[2]));
 }
 
 /// Presses on the first of `cells` of the Switcher `scene`'s grid, drags through the others, and
 /// releases on the last.
-fn drag_cell(editor: &mut TestEditor, scene: SceneId, cells: &[GridCell]) {
+fn drag_through_cells(editor: &mut TestEditor, scene: SceneId, cells: &[GridCell]) {
     let centers: Vec<Pos2> = (cells.iter())
         .map(|&cell| {
             let label = label_of(editor, scene, cell);

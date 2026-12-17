@@ -1103,10 +1103,10 @@ fn a_cell_both_filled_is_offered_and_moved_by_default() {
             settlement: CellSettlement::Move,
         })
         .unwrap();
-    let switcher = editor.document().switcher(scene).unwrap();
-    let moved = switcher.clips()[&hidden].cell;
+    let moved = super::switcher::cell_of(&editor, hidden).unwrap();
     assert_eq!(moved.layer, layer);
     assert!([columns[0], columns[2]].contains(&moved.column));
+    let switcher = editor.document().switcher(scene).unwrap();
     assert_eq!(switcher.clips_in(cell).count(), 1);
     assert!(conflicts(&editor).is_empty());
 }
@@ -1217,13 +1217,12 @@ fn a_clip_in_a_layer_removed_meanwhile_is_offered_and_moved() {
 
     settle_orphan(&mut editor, id, OrphanSettlement::Move);
     assert!(is_shown(&editor, scene, clip));
-    let switcher = editor.document().switcher(scene).unwrap();
     assert_eq!(
-        switcher.clips()[&clip].cell,
-        GridCell {
+        super::switcher::cell_of(&editor, clip),
+        Some(GridCell {
             layer: other_layer,
             column
-        }
+        })
     );
 
     undo(&mut editor);
@@ -1257,8 +1256,10 @@ fn a_clip_in_a_column_removed_meanwhile_is_moved_within_its_layer() {
     let (id, _) = orphan_conflict(&mut editor);
     settle_orphan(&mut editor, id, OrphanSettlement::Move);
     assert!(is_shown(&editor, scene, clip));
-    let switcher = editor.document().switcher(scene).unwrap();
-    assert_eq!(switcher.clips()[&clip].cell.layer, layer);
+    assert_eq!(
+        super::switcher::cell_of(&editor, clip).unwrap().layer,
+        layer
+    );
 }
 
 /// Removing a clip left in no cell takes it out of the project, undone in one step.

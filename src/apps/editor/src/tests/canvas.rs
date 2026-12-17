@@ -2,9 +2,9 @@
 //! event into, and the undo entry that command lands in.
 
 use super::{
-    add_intrinsic, click_at, click_label, connect, double_click_at, drag, generator_into_post,
-    is_shown, node_pos, nodes, on_screen, place, render_output, rendered_ui_node, undo,
-    wire_on_screen, wires,
+    add_intrinsic, click_at, click_label, connect, double_click_at, drag_in_one_frame,
+    generator_into_post, is_shown, node_pos, nodes, on_screen, place, render_output,
+    rendered_ui_node, undo, wire_on_screen, wires,
 };
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::ConnectToOutput;
@@ -27,7 +27,7 @@ fn a_drag_is_one_undo_entry_that_the_release_closes() {
     let start = node_pos(&editor, node);
 
     let grab = editor.header_on_screen(node);
-    drag(
+    drag_in_one_frame(
         &mut editor,
         grab,
         grab + Vec2::new(60.0, 40.0),
@@ -36,7 +36,7 @@ fn a_drag_is_one_undo_entry_that_the_release_closes() {
     let after_first = node_pos(&editor, node);
     assert_ne!(after_first, start);
     let grab = editor.header_on_screen(node);
-    drag(
+    drag_in_one_frame(
         &mut editor,
         grab,
         grab + Vec2::new(30.0, 0.0),
@@ -55,7 +55,7 @@ fn a_drag_is_one_line_in_the_log() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "generator.fs", Pos2::ZERO);
     let grab = editor.header_on_screen(node);
-    drag(
+    drag_in_one_frame(
         &mut editor,
         grab,
         grab + Vec2::new(60.0, 40.0),
@@ -79,7 +79,7 @@ fn a_wire_dropped_on_empty_canvas_is_completed_by_the_node_picked() {
         .rect
         .center();
     let from = on_screen(&editor, pin);
-    drag(
+    drag_in_one_frame(
         &mut editor,
         from,
         from + Vec2::new(250.0, 0.0),
@@ -195,7 +195,7 @@ fn a_cut_through_a_node_deletes_it_and_reconnects_the_chain() {
     let rect = editor.node_graph().canvas.layout().nodes[&middle].rect;
     let above = on_screen(&editor, rect.center_top() - Vec2::new(0.0, 30.0));
     let below = on_screen(&editor, rect.center_bottom() + Vec2::new(0.0, 30.0));
-    drag(&mut editor, above, below, Modifiers::COMMAND);
+    drag_in_one_frame(&mut editor, above, below, Modifiers::COMMAND);
 
     assert!(!nodes(&editor).contains(&middle));
     assert_eq!(
