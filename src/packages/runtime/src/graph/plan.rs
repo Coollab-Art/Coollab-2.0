@@ -252,7 +252,7 @@ impl<'a> PlanContext<'a> {
         self.state.read().switchers.get(&key)
     }
 
-    /// The switcher's state, to change: a step's work, an error in a render.
+    /// The switcher's state, to change. Only a step may: a render errs.
     pub(crate) fn change_switcher_state(&mut self) -> Result<&mut SwitcherState> {
         let key = (self.path.clone(), CallingOp::of(self.function, self.op));
         Ok(self.state.changeable()?.switchers.entry(key).or_default())
@@ -264,7 +264,7 @@ impl<'a> PlanContext<'a> {
         Ok(self.state.read().clip_clock_of(&path))
     }
 
-    /// Sets the clock of the switcher's clip `callee`: a step's work, an error in a render.
+    /// Sets the clock of the switcher's clip `callee`. Only a step may: a render errs.
     pub(crate) fn set_clip_clock(&mut self, callee: CallIndex, clock: ClipClock) -> Result<()> {
         let (_, path) = self.callee_path(callee)?;
         self.state.changeable()?.set_clip_clock(path, clock);
@@ -272,7 +272,7 @@ impl<'a> PlanContext<'a> {
     }
 
     /// Starts the switcher's clip `callee` over as if freshly placed
-    /// (`SimulationState::restart_call`): a step's work, an error in a render.
+    /// (`SimulationState::restart_call`). Only a step may: a render errs.
     pub(crate) fn restart_clip(&mut self, callee: CallIndex) -> Result<()> {
         let (_, path) = self.callee_path(callee)?;
         self.state.changeable()?.restart_call(&path);

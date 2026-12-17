@@ -408,22 +408,41 @@ impl SimulationState {
     }
 
     /// Starts the call at `path`, and every call under it, over as if freshly placed: their states
-    /// seeded again, in another run, what they keep between pulls and what their ops keep between
-    /// frames forgotten, and the switchers among them showing what they select at once, their clips'
-    /// clocks unstarted. The steps they counted stay, never going back (`Clock::step_index`).
+    /// seeded again as a new run, which reads back nothing cached of the old one; what they keep
+    /// between pulls and what their ops keep between frames forgotten; and the switchers among
+    /// them showing what they select at once, their clips' clocks unstarted. The steps they
+    /// counted stay, never going back (`Clock::step_index`).
     pub(crate) fn restart_call(&mut self, path: &CallPath) {
-        self.states.forget_calls_within(path);
-        for (_, steps) in (self.call_steps.iter_mut()).filter(|(call, _)| call.is_within(path)) {
+        // Every field named, so one added later is a compile error here until it says whether a
+        // restart forgets it. The per-call fields are kept apart rather than in one struct per
+        // call: each has its own lifetime (pruned each step, cleared each step, empty in a fork)
+        // and its own lock, which a struct would only move into per-field rules of its own.
+        let Self {
+            step_count: _,
+            call_steps,
+            step_generation: _,
+            generations_begun: _,
+            calls,
+            rendered_calls,
+            states,
+            switchers,
+            op_memory,
+            working_set: _,
+            jobs: _,
+            executed: _,
+        } = self;
+        states.forget_calls_within(path);
+        for (_, steps) in (call_steps.iter_mut()).filter(|(call, _)| call.is_within(path)) {
             *steps = CallSteps {
                 count: steps.count,
                 counted: steps.counted,
                 ..CallSteps::default()
             };
         }
-        self.calls.retain(|call, _| !call.is_within(path));
-        (ignore_poison(self.rendered_calls.get_mut())).retain(|call, _| !call.is_within(path));
-        self.switchers.retain(|(call, _), _| !call.is_within(path));
-        (ignore_poison(self.op_memory.get_mut())).retain(|(call, _), _| !call.is_within(path));
+        calls.retain(|call, _| !call.is_within(path));
+        (ignore_poison(rendered_calls.get_mut())).retain(|call, _| !call.is_within(path));
+        switchers.retain(|(call, _), _| !call.is_within(path));
+        (ignore_poison(op_memory.get_mut())).retain(|(call, _), _| !call.is_within(path));
     }
 
     /// The clock of the clip at `path`, `None` before it is first shown.
