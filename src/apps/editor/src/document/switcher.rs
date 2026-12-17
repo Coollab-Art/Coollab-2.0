@@ -761,10 +761,12 @@ mod tests {
     use super::super::test_support::*;
     use super::super::{AuthoredIdMinter, Edit, input_id, new_scene_id};
     use super::*;
-    use coollab_formats::{SELECTION_INPUT, selection_input_id, selection_options};
+    use coollab_formats::{
+        SELECTION_INPUT, TRANSITION_DURATION_INPUT, selection_input_id, selection_options,
+    };
     use scene_format::EntryMetadata;
     use slots::SlotPath;
-    use slots::prelude::{EnumValue, NumberValue};
+    use slots::prelude::{DurationValue, EnumValue, NumberValue};
 
     /// A Switcher of three columns, left to right, and one layer.
     fn switcher(
@@ -931,6 +933,29 @@ mod tests {
         assert!(misfit.is_none());
         assert_eq!(read.into_owned(), second_column);
         assert_eq!(document.scene_of(node), Some(scene));
+    }
+
+    /// A negative transition duration, which 2.0.0-alpha.6 let a layer hold, is read as none,
+    /// saying so: its domain holds no negative duration.
+    #[test]
+    fn a_negative_transition_duration_is_read_as_none() {
+        let (mut document, mut minter) = (Document::new(), AuthoredIdMinter::new().unwrap());
+        let (_, layer, _) = switcher(&mut document, &mut minter);
+        let negative = Value::Duration(DurationValue::from_seconds_f64(-1.0));
+        Edit::SetSlotValue {
+            id: HolderId::Layer(layer),
+            input: input_id(TRANSITION_DURATION_INPUT),
+            value: Some(negative),
+        }
+        .apply(&mut document)
+        .unwrap();
+
+        let duration = SlotPath::of_slot(SlotId::new(TRANSITION_DURATION_INPUT).unwrap());
+        let (read, misfit) = (document.input_values(HolderId::Layer(layer)).unwrap())
+            .unwired_value(&duration)
+            .unwrap();
+        assert_eq!(read.into_owned(), Value::Duration(DurationValue(0)));
+        assert!(misfit.is_some());
     }
 
     /// A value set on a layer, or on a clip, is the only thing projected again: the document is

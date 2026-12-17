@@ -26,9 +26,9 @@ use scene_format::{
 };
 use slots::prelude::{EnumOption, EnumValue, Value};
 use slots::{
-    AcceptedEncodings, ArchetypePart, DefaultFunction, Dimension, EditingSpec, Encoding, EntryId,
-    InputSlot, InputSlotContract, Interface, LeafType, LibraryEntryId, ProducedEncoding,
-    ResolutionScale, SlotId, SlotPath, ValueType,
+    AcceptedEncodings, ArchetypePart, ByDimension, DefaultFunction, Dimension, EditingSpec,
+    Encoding, EntryId, InputSlot, InputSlotContract, Interface, LeafInput, LeafType,
+    LibraryEntryId, ProducedEncoding, ResolutionScale, SlotId, SlotPath, ValueType,
 };
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
@@ -238,11 +238,14 @@ fn coollab_entry(id: &str) -> LibraryEntryId {
 pub fn layer_inputs(columns: &[GridColumn]) -> Result<Vec<InputSlot>> {
     let selection = selection_slot(columns);
     let duration_type = LeafType::single(ValueType::Duration);
-    let (default, editing_spec) = transition_duration_default();
-    let duration = InputSlot::new(InputSlotContract::new(
+    let (default, editing_spec, domain) = transition_duration_default();
+    let encodings = AcceptedEncodings::only(value_encoding(&duration_type)?);
+    let duration = InputSlot::new(InputSlotContract::of_leaves(
         SlotId::new(TRANSITION_DURATION_INPUT)?,
-        duration_type.clone(),
-        AcceptedEncodings::only(value_encoding(&duration_type)?),
+        ByDimension::Same(LeafInput {
+            domain: Some(domain),
+            ..LeafInput::new(duration_type, encodings)
+        }),
     ))
     .with_default(default, editing_spec)
     .with_label(Some("Transition duration".to_owned()), None);

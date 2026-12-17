@@ -456,15 +456,17 @@ impl OpSwitcher {
         })
     }
 
-    /// How long a crossfade lasts; `None` without a transition, zero for a negative duration.
+    /// How long a crossfade lasts; `None` without a transition. A user error for a negative
+    /// duration, which a layer's domain keeps its value out of
+    /// (`compiler::ir::transition_duration_default`).
     fn crossfade_duration(&self, ctx: &PlanContext<'_>) -> Result<Option<Duration>> {
         let Some(transition) = &self.transition else {
             return Ok(None);
         };
-        let DurationValue(nanoseconds) = ctx.resolve(&transition.duration)?;
-        Ok(Some(Duration::from_nanos(
-            u64::try_from(nanoseconds).unwrap_or(0),
-        )))
+        let duration = (ctx.resolve(&transition.duration)?)
+            .try_to_duration()
+            .context("the duration of a Switcher's transition")?;
+        Ok(Some(duration))
     }
 
     /// The arguments of the call of `callee`: its role pins, its clock roles given `clock` for a

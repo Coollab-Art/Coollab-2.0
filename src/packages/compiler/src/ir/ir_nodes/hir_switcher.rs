@@ -9,9 +9,9 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
 use runtime::{AuthoredId, Key, UiNodePath};
-use slots::EditingSpec;
 use slots::prelude::{ColorValue, DurationValue, Value};
 use slots::{AcceptedEncodings, AlphaEncoding, ClockRole, ColorAccepts, InheritedRole, Role};
+use slots::{Domain, EditingSpec};
 use std::time::Duration;
 use utils::{OptionExt, Result, internal_error};
 
@@ -48,13 +48,16 @@ pub struct HirSwitcher {
 /// How long a transition lasts until the user says otherwise.
 const DEFAULT_TRANSITION_DURATION: Duration = Duration::from_millis(200);
 
-/// What a transition's duration starts as, and the range its control spans, in seconds as a
-/// duration's numbers are. Its own default rather than a duration's, whose zero would make every
-/// switch an instant cut and the transition dead on arrival for anyone who just picks one.
-pub fn transition_duration_default() -> (Value, EditingSpec) {
+/// What a transition's duration starts as, the range its control spans, in seconds as a
+/// duration's numbers are, and the values it takes. Its own default rather than a duration's,
+/// whose zero would make every switch an instant cut and the transition dead on arrival for
+/// anyone who just picks one. Never negative, which would mean nothing: what reads a value brings
+/// it into the domain, so `OpSwitcher` never receives one.
+pub fn transition_duration_default() -> (Value, EditingSpec, Domain) {
     (
         Value::Duration(DurationValue::from_duration(DEFAULT_TRANSITION_DURATION)),
         EditingSpec::of_soft_range(0.0, 10.0),
+        Domain::NON_NEGATIVE,
     )
 }
 
@@ -239,7 +242,8 @@ impl HirSwitcher {
     /// builds rather than declares.
     pub fn set_transition(&mut self, transition: Option<Box<dyn ErasedHirNode>>) {
         self.transition_duration = transition.is_some().then(|| {
-            let (default, editing_spec) = transition_duration_default();
+            // A pin holds no domain: the value fed to it is in it already.
+            let (default, editing_spec, _) = transition_duration_default();
             InputPin::new_accepting_cpu_value("transition_duration")
                 .with_default(default)
                 .with_editing_spec(editing_spec)

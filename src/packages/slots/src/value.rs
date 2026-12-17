@@ -322,9 +322,29 @@ impl Value {
         }
     }
 
+    /// A Duration's or a TimePoint's seconds, the unit its domain is written in.
+    pub fn time_in_seconds_f64(&self) -> Option<f64> {
+        match self {
+            Value::Duration(duration) => Some(duration.in_seconds_f64()),
+            Value::TimePoint(time_point) => Some(time_point.in_seconds_f64()),
+            _ => None,
+        }
+    }
+
     /// Each of its numbers brought into a domain by `fit`, an integer's
-    /// rounded; `None` for a value holding no number.
+    /// rounded, a time's in seconds; `None` for a value holding no number.
     pub fn fitted(&self, fit: ResolvedFit) -> Option<Value> {
+        match self {
+            Value::Duration(duration) => {
+                let seconds = fit.fitted(duration.in_seconds_f64());
+                return Some(Value::Duration(DurationValue::from_seconds_f64(seconds)));
+            }
+            Value::TimePoint(time_point) => {
+                let seconds = fit.fitted(time_point.in_seconds_f64());
+                return Some(Value::TimePoint(TimePointValue::from_seconds_f64(seconds)));
+            }
+            _ => {}
+        }
         if self.float_components().is_none() && self.integer_components().is_none() {
             return None;
         }

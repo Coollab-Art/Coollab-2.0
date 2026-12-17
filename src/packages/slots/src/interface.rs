@@ -284,7 +284,9 @@ impl InputSlot {
                 .any(|&number| fit.fitted(number) != number),
             (None, Some(components)) => (components.iter())
                 .any(|&number| fit.fitted(number as f64).round() as i64 != number),
-            (None, None) => false,
+            (None, None) => {
+                (read.time_in_seconds_f64()).is_some_and(|seconds| fit.fitted(seconds) != seconds)
+            }
         };
         if !outside {
             return Ok(None);
