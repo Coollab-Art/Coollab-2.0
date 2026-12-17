@@ -10,7 +10,6 @@ use crate::Result;
 use compiler::gpu_helpers::{HirFullscreenPass, HirInitialColorAttachment, TextureReads};
 use compiler::hir_graph::*;
 use compiler::ir::*;
-use compiler::pin::OutputPin;
 use runtime::Key;
 use runtime::operations::prelude::{DataType, DtyNumber, WhileHidden};
 use slots::prelude::*;
@@ -43,20 +42,15 @@ pub fn test() -> Result<Box<dyn ErasedHirNode>> {
     Ok(Box::new(graph))
 }
 
-/// The index of the frame `graph`'s clock is on, as a Number.
-fn frame_index_as_a_number(graph: &mut HirGraph) -> Result<OutputPin<DtyNumber>> {
-    let frame_index = graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex));
-    let mut convert = HirConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
-    convert.input.connect(frame_index)?;
-    Ok(graph.add_node(convert))
-}
-
 /// A grey as bright as the seconds the clip's own clock reached, at the tests' 60 frames per
 /// second: its frame index over 60.
 fn grey_of_its_own_time() -> Result<HirGraph> {
     let mut scene = HirGraph::new();
     let seconds = {
-        let frame = frame_index_as_a_number(&mut scene)?;
+        let frame_index = scene.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex));
+        let mut frame = HirConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
+        frame.input.connect(frame_index)?;
+        let frame = scene.add_node(frame);
         let mut expression = HirMathExpression::new("{frame} / 60");
         expression.input_pin("frame")?.connect(frame)?;
         scene.add_node(expression)

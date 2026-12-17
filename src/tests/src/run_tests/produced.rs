@@ -171,8 +171,7 @@ pub(crate) fn step_and_render(
     mut profiler: Option<&mut OpProfiler>,
 ) -> Result<Vec<Data>> {
     step(runtime, simulation, inputs, frame, profiler.as_deref_mut())?;
-    let clock = inputs.clock_of(frame)?;
-    let arguments = |parameter: EntryParameter<'_>| inputs.argument(parameter, frame, &clock);
+    let arguments = |parameter: EntryParameter<'_>| inputs.argument(parameter, frame);
     runtime
         .render::<Await>(simulation, &arguments, profiler)
         .and_then(|render| render.into_done())
@@ -187,8 +186,7 @@ fn step(
     frame: u32,
     profiler: Option<&mut OpProfiler>,
 ) -> Result<()> {
-    let clock = inputs.clock_of(frame)?;
-    let arguments = |parameter: EntryParameter<'_>| inputs.argument(parameter, frame, &clock);
+    let arguments = |parameter: EntryParameter<'_>| inputs.argument(parameter, frame);
     runtime
         .step::<Await>(simulation, &arguments, profiler)
         .and_then(|step| step.into_done())

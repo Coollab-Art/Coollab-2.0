@@ -281,7 +281,7 @@ variants:
 ]
 ```
 
-`schema.json5` describes these fields for VS Code, which validates every `config.json5` against it (`.vscode/settings.json`): a field changed in `test_definition/variant.rs` changes there too.
+`schema.json5` describes these fields for VS Code, which validates every `config.json5` against it (`.vscode/settings.json`). A unit test fails when its field names or counters part from `test_definition/variant.rs`'s; a field's type or meaning changed there is changed in the schema by hand.
 
 All fields are optional:
 

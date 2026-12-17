@@ -206,7 +206,7 @@ impl Bench {
             .then(|| variant.render_size())
             .transpose()?;
         let mut frames = VariantFrames {
-            inputs: TestArguments::resolve(variant, signature, render_size)?,
+            inputs: TestArguments::resolve(variant, BTreeMap::new(), signature, render_size)?,
             profiler: self.is_profiled.then(OpProfiler::new),
             frame: 0,
         };

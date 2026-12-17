@@ -5,7 +5,7 @@ use super::produced::{
     ComparisonSubject, Produced, compare_with_reference, inline_text, produce_up_to_target_frame,
     save_preview, save_reference,
 };
-use super::soak::{Soaked, run_soak};
+use super::soak::{cycle_inputs_before, run_soak};
 use super::source::{CompiledSource, ReferenceRole, SourceRun};
 use crate::compare_images::DEFAULT_SSIM;
 use crate::reference_files::reference_is_usable;
@@ -149,37 +149,28 @@ pub(super) fn run_single_variant(
             }
         };
 
-        let inputs = match TestArguments::resolve(variant, signature, render_size) {
+        let soak_inputs = (compared.soak.as_ref())
+            .map(|soak| cycle_inputs_before(soak, target_frame))
+            .unwrap_or_default();
+        let inputs = match TestArguments::resolve(variant, soak_inputs, signature, render_size) {
             Ok(inputs) => inputs,
             Err(message) => {
                 results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
                 return;
             }
         };
-        let inputs = match &compared.soak {
-            None => inputs,
-            Some(soak) => {
-                let soaked = Soaked {
-                    soak,
-                    variant,
-                    signature,
-                    inputs: &inputs,
-                };
-                match run_soak(
-                    runtime,
-                    &mut simulation,
-                    &soaked,
-                    &mut current_frame,
-                    target_frame,
-                ) {
-                    Ok(inputs) => inputs,
-                    Err(message) => {
-                        results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
-                        return;
-                    }
-                }
-            }
-        };
+        if let Some(soak) = &compared.soak
+            && let Err(message) = run_soak(
+                runtime,
+                &mut simulation,
+                (soak, &inputs),
+                &mut current_frame,
+                target_frame,
+            )
+        {
+            results.push(frame_result(Some(target_frame), outcome_of_error(&message)));
+            return;
+        }
         let (produced, counted) = match produce_up_to_target_frame(
             runtime,
             &mut simulation,

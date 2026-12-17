@@ -91,10 +91,6 @@ during Play you must keep the screen on
 
 ## What does it take to finally make some cool creations? (i.e. what does the PTUT want, but that is not a priority in terms of saving time in the long run)
 
-### Make a selection of useful ISF effects
-
-- Don't ship full-effect ISFs, just small helper ones like Blur and other post-process effects, and maybe base generators like Noise.
-
 ### Let people import their own ISF
 
 - In release  (or should it be a separate flag?) don't hot reload the built in nodes, only the folder with the ones added by the user. Should we include_dir! the built-in nodes to bake them in the exe? If there are many isn't it a problem?
@@ -122,13 +118,9 @@ during Play you must keep the screen on
 
 ### Expose Text nodes
 
-### Polish the Switcher
-
-- Having the switcher as a node is cool, but we *also* need a dedicated UI really like resolume's grid where all the space is dedicated to laying out all your clips
-
 ### Scenes
 
-- save scenes. UI with folders where you can organize your node groups / graphs / scenes, eg having one folder for nice standalone video scenes, one for small helpers, one for each complete VJ show with a switcher setup, one for mapping setup / master scene for a specific venue. Maybe even one for small constants like the wifi address of my leds so I can link it in all projects and change it in one place and everything updates, or my color palette, etc. Are constants just a normal graph with a single node ? I think so, it's cool when we can reuse one familiar concept for many use cases. Also allows to transform it into more than one node, eg if the palette is now stored somewhere in the cloud and I have to do an HTTP request to get it.
+- UI with folders where you can organize your node groups / graphs / scenes, eg having one folder for nice standalone video scenes, one for small helpers, one for each complete VJ show with a switcher setup, one for mapping setup / master scene for a specific venue. Maybe even one for small constants like the wifi address of my leds so I can link it in all projects and change it in one place and everything updates, or my color palette, etc. Are constants just a normal graph with a single node ? I think so, it's cool when we can reuse one familiar concept for many use cases. Also allows to transform it into more than one node, eg if the palette is now stored somewhere in the cloud and I have to do an HTTP request to get it.
   - I can make my small graph setup to output to my led, and use that in master: the graph takes an image, picks a row, and sends that over wifi. No custom Coollab UI / concept, just normal data graph
 
 ### Nodes Library / Nodes Menu

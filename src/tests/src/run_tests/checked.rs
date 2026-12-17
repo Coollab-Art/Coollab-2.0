@@ -17,7 +17,7 @@ use compiler::hir_graph::ErasedHirNode;
 use indicatif::ProgressBar;
 use runtime::operations::prelude::Executable;
 use runtime::{BufferData, CounterSnapshot, Data, Runtime, Simulation};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::Arc;
@@ -158,7 +158,12 @@ fn run_check(
     let render_size = (checked_source.signature.reads_render_size())
         .then(|| variant.render_size())
         .transpose()?;
-    let inputs = TestArguments::resolve(variant, checked_source.signature, render_size)?;
+    let inputs = TestArguments::resolve(
+        variant,
+        BTreeMap::new(),
+        checked_source.signature,
+        render_size,
+    )?;
     let mut run = CheckRun {
         runtime,
         simulation,

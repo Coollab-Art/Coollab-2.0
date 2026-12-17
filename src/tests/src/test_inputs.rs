@@ -110,26 +110,29 @@ pub struct TestArguments {
     /// `Some` exactly when the root reads the render size
     /// (`RootSignature::reads_render_size`).
     pub render_size: Option<ImageSize>,
-    /// The root's own inputs, by name, before the first frame of
-    /// `own_inputs_from`.
-    own_inputs: BTreeMap<String, Value>,
-    /// The root's own inputs from each frame a variant's `inputs_at` sets
-    /// some on, all of them, by name.
-    own_inputs_from: BTreeMap<u32, BTreeMap<String, Value>>,
+    /// The root's own inputs, all of them, by name, from each frame on which
+    /// some change: frame 0 always, at their defaults and the variant's
+    /// `inputs`, then each frame a soak's cycle begins on or the variant's
+    /// `inputs_at` names.
+    own_inputs_by_frame: BTreeMap<u32, BTreeMap<String, Value>>,
     /// The roles the variant gives, instead of the driver's own values.
     roles: Vec<(InheritedRole, Value)>,
     clock: TestClock,
 }
 
 impl TestArguments {
-    /// What `variant` names in its `inputs` and `inputs_at`, read for
-    /// `signature`'s root, on its clock, at `render_size`. A name the root
-    /// has no input or role of is an error: a typo would otherwise silently do
-    /// nothing, and a test of several sources would render two variants alike
-    /// while comparing them to two references (`158-Test Sources.md`). So is
-    /// a role in `inputs_at`: the driver gives each role on every frame.
+    /// What `variant` names in its `inputs` and `inputs_at`, and a soak's
+    /// cycles in `soak_inputs` (`Soak::inputs_by_frame_before`), read for
+    /// `signature`'s root, on its clock, at `render_size`. A frame's inputs
+    /// hold until a later frame sets them again; on a frame both set, the
+    /// variant's `inputs_at` wins. A name the root has no input or role of is
+    /// an error: a typo would otherwise silently do nothing, and a test of
+    /// several sources would render two variants alike while comparing them
+    /// to two references (`158-Test Sources.md`). So is a role set on a frame:
+    /// the driver gives each role on every frame.
     pub fn resolve(
         variant: &Variant,
+        soak_inputs: BTreeMap<u32, &BTreeMap<String, serde_json::Value>>,
         signature: &RootSignature,
         render_size: Option<ImageSize>,
     ) -> utils::Result<Self> {
@@ -141,15 +144,9 @@ impl TestArguments {
             .collect();
         let mut roles = Vec::new();
         for (name, json_value) in &variant.inputs {
-            let read = |value: &mut Value, options: &[EnumOption]| {
-                apply_json_to_value(value, options, json_value)
-                    .with_context(|| format!("reading the input '{name}'"))
-            };
-            if let (Some(input), Some(value)) = (
-                signature.inputs.iter().find(|input| input.id == *name),
-                own_inputs.get_mut(name),
-            ) {
-                read(value, input.editing_spec.options())?;
+            let context = || format!("reading the input '{name}'");
+            if let Some(read) = read_own_input(signature, &mut own_inputs, name, json_value) {
+                read.with_context(context)?;
                 continue;
             }
             let Some(role) = signature
@@ -175,45 +172,38 @@ impl TestArguments {
             let mut value = DataType::Slot(role.slot_type())
                 .default_value()
                 .with_internal_context(|| format!("the {role} has no default"))?;
-            read(&mut value, &[])?;
+            apply_json_to_value(&mut value, &[], json_value).with_context(context)?;
             roles.push((role.clone(), value));
         }
-        let own_inputs_from = own_inputs_from(&variant.inputs_at, signature, &own_inputs)?;
+        let mut changes: BTreeMap<u32, BTreeMap<&str, &serde_json::Value>> = BTreeMap::new();
+        let inputs_at = (variant.inputs_at.iter()).map(|(frame, given)| (*frame, given));
+        for (frame, given) in soak_inputs.into_iter().chain(inputs_at) {
+            let set = changes.entry(frame).or_default();
+            set.extend(given.iter().map(|(name, value)| (name.as_str(), value)));
+        }
         Ok(Self {
             render_size,
-            own_inputs,
-            own_inputs_from,
+            own_inputs_by_frame: own_inputs_by_frame(own_inputs, changes, signature)?,
             roles,
             clock: variant.clock.clone(),
         })
     }
 
-    /// The clock of the test's frame `frame`.
-    pub fn clock_of(&self, frame: u32) -> utils::Result<Clock> {
-        self.clock.of_frame(frame)
-    }
-
     /// What the driver gives `parameter` of the root on the test's frame
-    /// `frame`, of clock `clock`, part by part: what the variant names, else
-    /// an input's default, else the driver's own value of a role.
-    pub fn argument(
-        &self,
-        parameter: EntryParameter<'_>,
-        frame: u32,
-        clock: &Clock,
-    ) -> utils::Result<Vec<Data>> {
+    /// `frame`, part by part: what the variant names, else an input's
+    /// default, else the driver's own value of a role.
+    pub fn argument(&self, parameter: EntryParameter<'_>, frame: u32) -> utils::Result<Vec<Data>> {
         let role = match parameter {
             EntryParameter::Input(name) => {
-                let own_inputs = (self.own_inputs_from.range(..=frame).next_back())
-                    .map_or(&self.own_inputs, |(_, own_inputs)| own_inputs);
-                let value = own_inputs
-                    .get(name)
+                let value = (self.own_inputs_by_frame.range(..=frame).next_back())
+                    .and_then(|(_, own_inputs)| own_inputs.get(name))
                     .cloned()
                     .with_internal_context(|| format!("the test's root has no input '{name}'"))?;
                 return Ok(vec![Data::Value(value)]);
             }
             EntryParameter::Role(role) => role,
         };
+        let clock = self.clock.of_frame(frame)?;
         if let InheritedRole::Audio { history } = role {
             let window =
                 test_audio()?.window_ending_at(clock.current_time_in_nanoseconds, *history);
@@ -222,7 +212,7 @@ impl TestArguments {
                 f64::from(media::DECODED_SAMPLE_RATE_IN_HERTZ),
             ));
         }
-        Ok(vec![Data::Value(self.role_value(role, clock)?)])
+        Ok(vec![Data::Value(self.role_value(role, &clock)?)])
     }
 
     /// What the driver gives `role`, of a single value, on the frame of `clock`.
@@ -267,21 +257,19 @@ impl TestArguments {
     }
 }
 
-/// The root's own inputs from each frame of `inputs_at`, all of them: those
-/// before it, `own_inputs` before the first, with the ones it sets read over.
-fn own_inputs_from(
-    inputs_at: &BTreeMap<u32, BTreeMap<String, serde_json::Value>>,
+/// The root's own inputs, all of them, from each frame on which some change:
+/// `own_inputs` from frame 0, then each frame of `changes`, in order, setting
+/// the ones it names over those before.
+fn own_inputs_by_frame(
+    own_inputs: BTreeMap<String, Value>,
+    changes: BTreeMap<u32, BTreeMap<&str, &serde_json::Value>>,
     signature: &RootSignature,
-    own_inputs: &BTreeMap<String, Value>,
 ) -> utils::Result<BTreeMap<u32, BTreeMap<String, Value>>> {
-    let mut from = BTreeMap::new();
     let mut current = own_inputs.clone();
-    for (frame, given) in inputs_at {
+    let mut by_frame = BTreeMap::from([(0, own_inputs)]);
+    for (frame, given) in changes {
         for (name, json_value) in given {
-            let (Some(input), Some(value)) = (
-                signature.inputs.iter().find(|input| input.id == *name),
-                current.get_mut(name),
-            ) else {
+            let Some(read) = read_own_input(signature, &mut current, name, json_value) else {
                 let is_a_role =
                     (signature.roles.iter()).any(|role| role.slot_id().as_str() == name);
                 return Err(if is_a_role {
@@ -296,12 +284,28 @@ fn own_inputs_from(
                     )
                 });
             };
-            apply_json_to_value(value, input.editing_spec.options(), json_value)
-                .with_context(|| format!("reading the input '{name}' set on frame {frame}"))?;
+            read.with_context(|| format!("reading the input '{name}' set on frame {frame}"))?;
         }
-        from.insert(*frame, current.clone());
+        by_frame.insert(frame, current.clone());
     }
-    Ok(from)
+    Ok(by_frame)
+}
+
+/// Reads `json_value` into the root's own input `name`, in `own_inputs`;
+/// `None` when the root has no own input of that name.
+fn read_own_input(
+    signature: &RootSignature,
+    own_inputs: &mut BTreeMap<String, Value>,
+    name: &str,
+    json_value: &serde_json::Value,
+) -> Option<utils::Result<()>> {
+    let input = signature.inputs.iter().find(|input| input.id == name)?;
+    let value = own_inputs.get_mut(name)?;
+    Some(apply_json_to_value(
+        value,
+        input.editing_spec.options(),
+        json_value,
+    ))
 }
 
 /// What the tests hear in place of a microphone, decoded once for them all
@@ -714,7 +718,7 @@ mod tests {
 
     fn resolve_variant(json5: &str) -> utils::Result<TestArguments> {
         let variant: Variant = json5::from_str(json5).unwrap();
-        TestArguments::resolve(&variant, &signature(), None)
+        TestArguments::resolve(&variant, BTreeMap::new(), &signature(), None)
     }
 
     fn argument(inputs: &TestArguments, parameter: EntryParameter<'_>) -> Value {
@@ -723,7 +727,7 @@ mod tests {
 
     fn argument_on(inputs: &TestArguments, parameter: EntryParameter<'_>, frame: u32) -> Value {
         let [Data::Value(value)]: [Data; 1] = inputs
-            .argument(parameter, frame, &inputs.clock_of(frame).unwrap())
+            .argument(parameter, frame)
             .unwrap()
             .try_into()
             .unwrap()
@@ -785,6 +789,28 @@ mod tests {
             (20, 2.0),
             (99, 2.0),
         ] {
+            assert_eq!(
+                amount(frame),
+                Value::Number(NumberValue(expected)),
+                "frame {frame}"
+            );
+        }
+    }
+
+    /// A soak's cycle and the variant's `inputs_at` share one timeline: a later frame sets an
+    /// input over an earlier one, whichever set them, and on a frame both set, `inputs_at` wins.
+    #[test]
+    fn a_later_frame_sets_an_input_over_an_earlier_and_inputs_at_wins_over_a_soak() {
+        let variant: Variant =
+            json5::from_str(r#"{ inputs_at: { "10": { amount: 1 }, "30": { amount: 3 } } }"#)
+                .unwrap();
+        let cycle =
+            |amount: f64| BTreeMap::from([("amount".to_owned(), serde_json::json!(amount))]);
+        let (at_20, at_30) = (cycle(2.0), cycle(-3.0));
+        let soak_inputs = BTreeMap::from([(20, &at_20), (30, &at_30)]);
+        let inputs = TestArguments::resolve(&variant, soak_inputs, &signature(), None).unwrap();
+        let amount = |frame| argument_on(&inputs, EntryParameter::Input("amount"), frame);
+        for (frame, expected) in [(0, 0.25), (10, 1.0), (20, 2.0), (30, 3.0), (99, 3.0)] {
             assert_eq!(
                 amount(frame),
                 Value::Number(NumberValue(expected)),

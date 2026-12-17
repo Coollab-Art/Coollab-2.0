@@ -5,9 +5,10 @@
 
 use super::step_and_render;
 use crate::Result;
-use crate::test_definition::{Soak, Variant};
-use crate::test_inputs::{RootSignature, TestArguments};
+use crate::test_definition::Soak;
+use crate::test_inputs::TestArguments;
 use runtime::{HeldResources, Runtime, Simulation};
+use std::collections::BTreeMap;
 use utils::{ResultExt, user_error};
 
 /// What the cache store may hold during a soak. It keeps what it can until
@@ -16,86 +17,78 @@ use utils::{ResultExt, user_error};
 /// outside its control.
 const SOAK_CACHE_BUDGET_IN_BYTES: u64 = 4 << 20;
 
-/// Runs the frames up to `target_frame`, the soak's script applied at each
-/// cycle's start, then verifies nothing grew. The target frame itself is
-/// left to the caller, at the variant's own size and inputs, which it
-/// returns: those of the last cycle begun, its size aside.
+/// The inputs `soak`'s cycles begun before `frame` set, by the frame each
+/// begins on, for `TestArguments::resolve`: the first cycle, from frame 0,
+/// runs at the variant's own.
+pub(crate) fn cycle_inputs_before(
+    soak: &Soak,
+    frame: u32,
+) -> BTreeMap<u32, &BTreeMap<String, serde_json::Value>> {
+    if soak.every == 0 {
+        return BTreeMap::new();
+    }
+    (soak.every..frame)
+        .step_by(soak.every as usize)
+        .filter_map(|begins| Some((begins, cycled(&soak.inputs, cycle_of(soak, begins))?)))
+        .collect()
+}
+
+/// Runs the frames up to `target_frame`, `inputs` holding the soak's
+/// cycles, each cycle at its render size, then verifies nothing grew. The
+/// target frame itself is left to the caller, at the variant's own size.
 pub(super) fn run_soak(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
-    soaked: &Soaked<'_>,
+    (soak, inputs): (&Soak, &TestArguments),
     current_frame: &mut u32,
     target_frame: u32,
-) -> Result<TestArguments> {
+) -> Result<()> {
     runtime.set_memory_budget_override(Some(SOAK_CACHE_BUDGET_IN_BYTES));
-    let frames = soak_frames(runtime, simulation, soaked, current_frame, target_frame);
+    let samples = soak_frames(
+        runtime,
+        simulation,
+        (soak, inputs),
+        current_frame,
+        target_frame,
+    );
     runtime.set_memory_budget_override(None);
-    let (samples, mut last_inputs) = frames?;
-    verify_plateau(&samples)?;
-    last_inputs.render_size = soaked.inputs.render_size;
-    Ok(last_inputs)
+    verify_plateau(&samples?)
 }
 
-/// What a soak runs: the variant's soak, over its inputs, for its root.
-pub(super) struct Soaked<'a> {
-    pub(super) soak: &'a Soak,
-    pub(super) variant: &'a Variant,
-    pub(super) signature: &'a RootSignature,
-    /// The variant's own.
-    pub(super) inputs: &'a TestArguments,
-}
-
-/// The frames of the soak, what the runtime held at each cycle's end, and
-/// the inputs of the last cycle begun.
+/// The frames of the soak, and what the runtime held at each cycle's end.
 fn soak_frames(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
-    soaked: &Soaked<'_>,
+    (soak, inputs): (&Soak, &TestArguments),
     current_frame: &mut u32,
     target_frame: u32,
-) -> Result<(Vec<HeldResources>, TestArguments)> {
-    let Soaked {
-        soak,
-        variant,
-        signature,
-        inputs,
-    } = *soaked;
-    let mut cycled_inputs = inputs.clone();
+) -> Result<Vec<HeldResources>> {
+    let mut sized_inputs = inputs.clone();
     // At the end of each cycle, when it has made all it makes.
     let mut samples = Vec::new();
     while *current_frame < target_frame {
         let frame = *current_frame;
         if frame > 0 && frame.is_multiple_of(soak.every) {
             samples.push(runtime.held_resources());
-            let cycle = (frame / soak.every) as usize;
-            if let Some(given) = cycled(&soak.inputs, cycle) {
-                let mut merged = variant.inputs.clone();
-                merged.extend(
-                    given
-                        .iter()
-                        .map(|(name, value)| (name.clone(), value.clone())),
-                );
-                let cycled_variant = Variant {
-                    inputs: merged,
-                    ..variant.clone()
-                };
-                cycled_inputs =
-                    TestArguments::resolve(&cycled_variant, signature, cycled_inputs.render_size)
-                        .with_context(|| format!("giving the soak's inputs on frame {frame}"))?;
-            }
+            let cycle = cycle_of(soak, frame);
             if let (Some(_), Some(size)) = (inputs.render_size, cycled(&soak.sizes, cycle)) {
-                cycled_inputs.render_size = Some(*size);
+                sized_inputs.render_size = Some(*size);
             }
             // Its time goes on: what a restart empties is its states.
             if soak.restart {
                 simulation.restart();
             }
         }
-        step_and_render(runtime, simulation, &cycled_inputs, frame, None)
+        step_and_render(runtime, simulation, &sized_inputs, frame, None)
             .with_context(|| format!("Failed on soak frame {frame}"))?;
         *current_frame += 1;
     }
-    Ok((samples, cycled_inputs))
+    Ok(samples)
+}
+
+/// The cycle of `soak` frame `frame` is in.
+fn cycle_of(soak: &Soak, frame: u32) -> usize {
+    (frame / soak.every) as usize
 }
 
 fn cycled<T>(items: &[T], cycle: usize) -> Option<&T> {

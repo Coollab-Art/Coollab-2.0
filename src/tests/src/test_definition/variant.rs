@@ -135,8 +135,11 @@ impl From<ComparedVariantConfig> for ComparedVariant {
 pub struct Soak {
     /// A cycle's length, in frames.
     pub every: u32,
-    /// The inputs each cycle gives, in turn, over the variant's own: no
-    /// render size, which `sizes` cycles.
+    /// The root's own inputs each cycle sets, in turn, on the frame it
+    /// begins, the first cycle at the variant's own: each holds until a later
+    /// cycle, or a later frame of the variant's `inputs_at`, sets it again
+    /// (`inputs_at` winning on a frame both set). No render size, which
+    /// `sizes` cycles.
     #[serde(default)]
     pub inputs: Vec<BTreeMap<String, serde_json::Value>>,
     /// The render sizes of an image test's cycles, in turn.
@@ -239,6 +242,77 @@ impl NamedVariant for ComparedVariant {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::de::{DeserializeOwned, Error as _, Visitor};
+    use std::collections::BTreeSet;
+    use strum::EnumCount;
+
+    /// What a deserializer is asked for by `T`'s `Deserialize`: the field
+    /// names of a struct, which it records instead of deserializing anything.
+    struct FieldsOf<'a>(&'a mut &'static [&'static str]);
+
+    impl<'de> serde::Deserializer<'de> for FieldsOf<'_> {
+        type Error = serde::de::value::Error;
+
+        fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Self::Error> {
+            Err(Self::Error::custom("only a struct's fields are recorded"))
+        }
+
+        fn deserialize_struct<V: Visitor<'de>>(
+            self,
+            _: &'static str,
+            fields: &'static [&'static str],
+            _: V,
+        ) -> Result<V::Value, Self::Error> {
+            *self.0 = fields;
+            Err(Self::Error::custom("the fields are recorded"))
+        }
+
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+            option unit unit_struct newtype_struct seq tuple tuple_struct map enum identifier
+            ignored_any
+        }
+    }
+
+    /// The field names `T` is read by, as serde spells them.
+    fn serde_fields<T: DeserializeOwned>() -> BTreeSet<String> {
+        let mut fields: &'static [&'static str] = &[];
+        let _ = T::deserialize(FieldsOf(&mut fields));
+        fields.iter().map(|field| (*field).to_owned()).collect()
+    }
+
+    /// `schema.json5` is written by hand: what VS Code checks a
+    /// `config.json5` against must name what the runner reads, no more.
+    #[test]
+    fn the_schema_names_the_fields_and_counters_a_config_is_read_by() {
+        let schema: serde_json::Value =
+            json5::from_str(include_str!("../../schema.json5")).unwrap();
+        let properties = |pointer: &str| -> BTreeSet<String> {
+            let object = schema.pointer(pointer).unwrap().as_object().unwrap();
+            object.keys().cloned().collect()
+        };
+        assert_eq!(
+            properties("/items/properties"),
+            serde_fields::<ComparedVariantConfig>()
+        );
+        assert_eq!(
+            properties("/items/properties/clock/properties"),
+            serde_fields::<ComparedClockConfig>()
+        );
+        assert_eq!(
+            properties("/items/properties/soak/properties"),
+            serde_fields::<Soak>()
+        );
+        let counters = schema
+            .pointer("/items/properties/counters/additionalProperties/propertyNames/enum")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        assert_eq!(counters.len(), Counter::COUNT);
+        for counter in counters {
+            serde_json::from_value::<Counter>(counter.clone()).unwrap();
+        }
+    }
 
     #[test]
     fn a_compared_variant_reads_its_frames_from_its_clock() {
