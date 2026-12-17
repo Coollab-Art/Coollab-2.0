@@ -17,7 +17,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
-- ✨ The Switcher scene: rows of layers, columns of clips, each cell showing its scene's thumbnail. Click a clip, or map a controller's pad to it, and its layer crossfades to it through the layer's transition; Clear fades the layer out. Each layer has its own transition, blend and opacity, and clips can be dragged between cells, layers and columns added, moved, renamed and removed.
+- ✨ The Switcher scene: rows of layers, columns of clips, each cell showing its scene's thumbnail. Click a clip, or map a controller's pad to it, and its layer crossfades to it through the layer's transition; Clear fades the layer out. Each layer has its own transition, blend and opacity, and clips can be dragged between cells - onto another clip, the two swap - layers and columns added, moved, renamed and removed.
 - ✨ Each clip of a Switcher keeps its own time, and what it does while hidden is yours to pick: resume where it left, start over as if just placed (its trails and particles emptied), keep its time going, or keep running unseen. The preview's pause, speed and Reset time reach every clip, and a crossfade pauses with them.
 - ✨ A controller mapped onto a value of a Switcher's clip drives it only while that clip is shown, and picks the value up again when the clip comes back; a mapping onto a scene the preview shows nowhere drives nothing.
 

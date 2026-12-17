@@ -6,9 +6,10 @@ use crate::command::{
 use crate::document::{Edit, GridCell, NodeId};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{Result, user_error};
+use utils::{OptionExt, Result};
 
-/// Move a clip to an empty cell of its Switcher, of any layer.
+/// Move a clip to another cell of its Switcher, of any layer: a clip the cell holds takes its
+/// place, the two swapped.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MoveClip {
@@ -18,16 +19,15 @@ pub struct MoveClip {
 
 impl Command for MoveClip {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        verify_move(ctx, self.clip, self.to)?;
-        ctx.apply(Edit::MoveClip {
-            id: self.clip,
-            to: self.to,
-        })?;
+        let edits = moves(ctx, self.clip, self.to)?;
+        for edit in edits {
+            ctx.apply(edit)?;
+        }
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        Availability::from(&verify_move(ctx, self.clip, self.to))
+        Availability::from(&moves(ctx, self.clip, self.to))
     }
 
     fn display_name(&self) -> String {
@@ -43,12 +43,17 @@ impl StaticRisk for MoveClip {
     const RISK: Risk = Risk::Undoable;
 }
 
-fn verify_move(ctx: &CommandContext, clip: NodeId, to: GridCell) -> Result<()> {
+/// The edits moving `clip` to `to`, and what `to` holds to the clip's cell.
+fn moves(ctx: &CommandContext, clip: NodeId, to: GridCell) -> Result<Vec<Edit>> {
     let (_, switcher) = switcher_of_clip(ctx, clip)?;
     verify_cell(switcher, to)?;
-    if switcher.clips_in(to).any(|(held, _)| held != clip) {
-        return Err(user_error!("the cell holds another clip")
-            .fix("move it to an empty cell, or remove the other clip first"));
-    }
-    Ok(())
+    let from = (switcher.clips().get(&clip))
+        .internal_context("the clip of a Switcher has no cell")?
+        .cell;
+    let swapped = (switcher.clips_in(to))
+        .filter(|(held, _)| *held != clip)
+        .map(|(held, _)| Edit::MoveClip { id: held, to: from });
+    Ok(std::iter::once(Edit::MoveClip { id: clip, to })
+        .chain(swapped)
+        .collect())
 }

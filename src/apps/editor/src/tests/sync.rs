@@ -1111,6 +1111,56 @@ fn a_cell_both_filled_is_offered_and_moved_by_default() {
     assert!(conflicts(&editor).is_empty());
 }
 
+/// Two sessions each swapping the same clip with another at once: the clips it swapped with both
+/// land in its old cell, which is offered to settle beside the clip's own cell.
+#[test]
+fn two_swaps_at_once_leave_two_clips_in_one_cell() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = super::switcher::add_switcher(&mut editor);
+    let columns = super::switcher::columns(&editor, scene);
+    let cell = |column| GridCell { layer, column };
+    let [first, second, third] = [0, 1, 2].map(|index| {
+        super::switcher::fill(&mut editor, scene, cell(columns[index]), "generator.fs")
+    });
+    editor.settle();
+    let mut teammate = Teammate::join(&folder(&editor));
+    teammate.introduce("Bob (laptop)");
+
+    let swap = switcher::MoveClip {
+        clip: first,
+        to: cell(columns[1]),
+    };
+    editor.run_command(swap).unwrap();
+    editor.settle();
+    teammate.apply(Edit::MoveClip {
+        id: first,
+        to: cell(columns[2]),
+    });
+    teammate.apply(Edit::MoveClip {
+        id: third,
+        to: cell(columns[0]),
+    });
+    editor.step_until("the conflict is found", |editor| {
+        !conflicts(editor).is_empty()
+    });
+
+    // The clip both moved is a conflict on its cell, the two it was swapped with one on the cell
+    // they share.
+    let [(_, Conflict::Field(moved)), (_, Conflict::Cell(shared))] = &conflicts(&editor)[..] else {
+        panic!(
+            "a conflict on a field and one on a cell expected: {:?}",
+            conflicts(&editor)
+        );
+    };
+    assert_eq!(moved.field, Field::ClipCell(first));
+    assert_eq!(shared.cell, cell(columns[0]));
+    let switcher = editor.document().switcher(scene).unwrap();
+    assert_eq!(
+        (switcher.clips_in(cell(columns[0])).map(|(clip, _)| clip)).collect::<BTreeSet<_>>(),
+        BTreeSet::from([second, third])
+    );
+}
+
 /// The one conflict not settled yet, on a clip left in no cell, once it is found.
 fn orphan_conflict(editor: &mut TestEditor) -> (u64, OrphanConflict) {
     editor.step_until("the conflict is found", |editor| {

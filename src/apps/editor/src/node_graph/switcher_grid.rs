@@ -7,13 +7,13 @@
 //! `commands::switcher`, or `graph.set_slot_value` on a layer's values.
 
 use super::GridSelection;
-use crate::command::{Command, CommandQueue};
 use crate::command::commands::controllers::Learn;
 use crate::command::commands::switcher::{
     AddColumn, AddLayer, FillCell, MoveClip, MoveColumn, MoveLayer, RemoveClip, RemoveColumn,
     RemoveLayer, RenameColumn, RenameLayer, SetWhileHidden, WhileHiddenOf,
 };
 use crate::command::commands::{Placing, graph, nodes_menu};
+use crate::command::{Command, CommandQueue};
 use crate::command_button::command_button_with;
 use crate::document::{
     Document, GridCell, HolderId, NodeId, SceneId, SwitcherSource, ValueAddress,

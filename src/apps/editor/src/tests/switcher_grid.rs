@@ -18,6 +18,7 @@ use coollab_formats::{
     GraphTemplate, GridColumnId, LayerId, SELECTION_INPUT, selection_input_id, selection_value,
 };
 use egui::Pos2;
+use egui_kittest::kittest::Queryable;
 use slots::prelude::Value;
 use slots::{SlotId, SlotPath};
 use std::time::Duration;
@@ -144,6 +145,52 @@ fn a_click_on_an_empty_cell_fills_it_from_the_nodes_menu() {
     click_label(&mut editor, "generator");
     let switcher = editor.document().switcher(scene).unwrap();
     assert_eq!(switcher.clips_in(cell).count(), 1);
+}
+
+/// A clip dragged onto an empty cell moves there; dragged back onto its own cell, it stays; onto
+/// another clip's cell, the two swap. Each drop is one undo entry.
+#[test]
+fn a_clip_dragged_moves_to_an_empty_cell_and_swaps_with_another_clip() {
+    let mut editor = TestEditor::new();
+    let (scene, layer) = add_switcher(&mut editor);
+    let columns = columns(&editor, scene);
+    let cell = |column| GridCell { layer, column };
+    let clip = fill(&mut editor, scene, cell(columns[0]), "generator.fs");
+    let other = fill(&mut editor, scene, cell(columns[2]), "generator.fs");
+    let cell_of =
+        |editor: &TestEditor, clip| editor.document().switcher(scene).unwrap().clips()[&clip].cell;
+
+    drag_cell(&mut editor, scene, &[cell(columns[0]), cell(columns[1])]);
+    assert_eq!(cell_of(&editor, clip), cell(columns[1]));
+    undo(&mut editor);
+    assert_eq!(cell_of(&editor, clip), cell(columns[0]));
+
+    drag_cell(
+        &mut editor,
+        scene,
+        &[cell(columns[0]), cell(columns[1]), cell(columns[0])],
+    );
+    assert_eq!(cell_of(&editor, clip), cell(columns[0]));
+    assert!(editor.take_error().is_none());
+
+    drag_cell(&mut editor, scene, &[cell(columns[0]), cell(columns[2])]);
+    assert_eq!(cell_of(&editor, clip), cell(columns[2]));
+    assert_eq!(cell_of(&editor, other), cell(columns[0]));
+    undo(&mut editor);
+    assert_eq!(cell_of(&editor, clip), cell(columns[0]));
+    assert_eq!(cell_of(&editor, other), cell(columns[2]));
+}
+
+/// Presses on the first of `cells` of the Switcher `scene`'s grid, drags through the others, and
+/// releases on the last.
+fn drag_cell(editor: &mut TestEditor, scene: SceneId, cells: &[GridCell]) {
+    let centers: Vec<Pos2> = (cells.iter())
+        .map(|&cell| {
+            let label = label_of(editor, scene, cell);
+            editor.ui().get_by_label(&label).rect().center()
+        })
+        .collect();
+    editor.drag_through(centers[0], &centers[1..]);
 }
 
 /// A pad mapped from a cell's menu has its layer show the cell's column.
