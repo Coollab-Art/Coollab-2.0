@@ -5,7 +5,7 @@
 mod freeze;
 mod summary;
 
-pub use freeze::{FROZEN_AFTER, Freeze, FreezeCause, SampledLoad, UiFroze, describe_calls};
+pub use freeze::{FROZEN_AFTER, Freeze, FreezeCause, SampledLoad, UiFroze};
 pub use summary::FrameTimesSummary;
 
 use serde::Serialize;

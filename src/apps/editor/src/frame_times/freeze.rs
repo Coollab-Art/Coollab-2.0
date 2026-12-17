@@ -2,7 +2,6 @@
 
 use super::{EditorFrameTimes, FrameWork, WindowPresence};
 use crate::preview_profile::PreviewFrames;
-use profiler::FlightSlice;
 use machine_info::{Bottleneck, MachineLoad};
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -199,40 +198,6 @@ impl Freeze {
             None => thread,
         }
     }
-}
-/// The scopes the UI thread ran in a frozen frame, as an indented tree, a scope's nested ones
-/// under it: those past a hundredth of the frame, so the few that took its time stand out. What
-/// the frame's phases cannot say: which call in a phase waited.
-pub fn describe_calls(mut slices: Vec<FlightSlice>, frame_took: Duration) -> String {
-    const MOST_LINES: usize = 40;
-    const DEEPEST: usize = 8;
-    let shortest = frame_took / 100;
-    slices.sort_by_key(|slice| (slice.entered_at, std::cmp::Reverse(slice.took)));
-    let mut lines = Vec::new();
-    // The ends of the scopes enclosing the one at hand, outermost first.
-    let mut enclosing: Vec<Instant> = Vec::new();
-    for slice in slices {
-        let ended_at = slice.entered_at + slice.took;
-        while enclosing.last().is_some_and(|end| *end < ended_at) {
-            enclosing.pop();
-        }
-        let depth = enclosing.len();
-        enclosing.push(ended_at);
-        if slice.took < shortest || depth >= DEEPEST {
-            continue;
-        }
-        if lines.len() == MOST_LINES {
-            lines.push(format!("{}...", "  ".repeat(depth)));
-            break;
-        }
-        lines.push(format!(
-            "{}{} {:.0} ms",
-            "  ".repeat(depth),
-            slice.scope,
-            in_milliseconds(slice.took)
-        ));
-    }
-    lines.join("\n")
 }
 
 impl FrameWork {
@@ -586,35 +551,6 @@ mod tests {
         let judged = judge(&mut ours, known_load, not_yet, ended);
         assert_eq!(judged.len(), 1);
         assert_eq!(judged[0].cause, FreezeCause::Work);
-    }
-
-    /// A frozen frame's calls nest by time, the short ones left out, so the one that waited
-    /// shows under its phase.
-    #[test]
-    fn a_frozen_frame_s_calls_show_the_one_that_waited_under_its_phase() {
-        let start = Instant::now();
-        let slice = |scope: &str, from: u64, took: u64| FlightSlice {
-            scope: scope.into(),
-            entered_at: start + milliseconds(from),
-            took: milliseconds(took),
-        };
-        let described = describe_calls(
-            vec![
-                slice("submit", 12, 480),
-                slice("render_preview", 10, 490),
-                slice("execute: Blit", 2, 0),
-                slice("frame", 0, 500),
-            ],
-            milliseconds(500),
-        );
-        let lines: Vec<&str> = described.lines().collect();
-        assert_eq!(lines.len(), 3, "{described}");
-        for (line, scope) in lines.iter().zip(["frame", "render_preview", "submit"]) {
-            assert!(line.contains(scope), "{described}");
-        }
-        let depth = |line: &str| line.len() - line.trim_start().len();
-        let depths: Vec<usize> = described.lines().map(depth).collect();
-        assert!(depths[0] < depths[1] && depths[1] < depths[2], "{described}");
     }
 
     /// Nine reports of one machine's freezes came from one session's few causes, each sent in

@@ -22,7 +22,7 @@ use crate::document::NodeId;
 use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
 use crate::frame_times::{
-    Freeze, FreezeCause, Phase, PhaseTimer, UiFroze, WindowPresence, describe_calls,
+    Freeze, FreezeCause, Phase, PhaseTimer, UiFroze, WindowPresence,
     thread_cpu_time,
 };
 use crate::import_prompt::show_large_import_prompt;
@@ -149,12 +149,9 @@ impl EditorState {
             target: "coollab::freeze",
             "the editor's frames before the freeze: {frames}"
         );
-        let slices = (self.scope_recordings.flight).slices(frame.started, freeze.ended);
-        tracing::info!(
-            target: "coollab::freeze",
-            "what the UI thread ran in the frozen frame:\n{}",
-            describe_calls(slices, frame.total())
-        );
+        // TODO(Profiling) log what the UI thread ran in the frozen frame, which call in a phase
+        // waited: an always-on flight recording of its scopes did it in b40b498cb, dropped for its
+        // allocations (~2 a span) until a span's scope is recorded without any.
         if self.frame_times.claim_first_report(freeze) {
             self.errors.report(error, None);
         } else {

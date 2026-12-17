@@ -4,18 +4,12 @@
 //! a recording of its own, so none ends another's.
 
 use crate::performance_report::PerformanceRecording;
-use profiler::{FlightRecording, Recording, ScopeRecorder, ScopeReport, Trace};
+use profiler::{Recording, ScopeRecorder, ScopeReport, Trace};
 use std::time::Duration;
 use web_time::Instant;
 
-/// How far back the UI thread's flight recording keeps its scopes: past a freeze's longest
-/// frame and the seconds its judgment may wait.
-const FLIGHT_KEEPS_FOR: Duration = Duration::from_secs(10);
-
 pub struct ScopeRecordings {
     pub recorder: ScopeRecorder,
-    /// The UI thread's last scopes, always: what a frozen frame ran, which its report logs.
-    pub flight: FlightRecording,
     /// The `profiler.*` commands', between `profiler.start_recording` and
     /// its stop.
     pub command_recording: Option<Recording>,
@@ -32,10 +26,8 @@ struct WindowRecording {
 }
 
 impl ScopeRecordings {
-    /// Called on the UI thread, which its flight recording records.
     pub fn new(recorder: ScopeRecorder) -> Self {
         Self {
-            flight: recorder.start_flight(FLIGHT_KEEPS_FOR),
             recorder,
             command_recording: None,
             performance_recording: None,
