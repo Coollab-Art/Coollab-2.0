@@ -58,6 +58,7 @@ pub(crate) use controller_mappings::mappable_value_type;
 pub use controller_mappings::{
     ControllerMapping, MappingId, PreviewEvent, PreviewValue, ValueAddress, is_mappable,
 };
+pub use coollab_formats::ui_graph::{HeldBy, WireInto};
 pub use copy::AssetPlan;
 pub use dependencies::Dependencies;
 pub use derived::{Derived, InputValues, PlacementView, ProjectedNode};
@@ -986,7 +987,7 @@ impl Document {
                 placement: &held.placement,
                 at: PlacementAt::Held {
                     scene: self.scene_of(id)?,
-                    at: held.at,
+                    held_by: held.held_by,
                 },
             });
         }

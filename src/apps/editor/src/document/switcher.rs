@@ -5,14 +5,14 @@
 
 use super::derived::refresh_placement;
 use super::projection::{
-    NodeChange, bind_placement, carry_nested_derived, carry_placement_derived, nested_of,
-    nested_tree, resolve_outputs, stored_placement, take_nested,
+    NodeChange, bind_placement, carry_nested_derived, carry_or_refresh, changed_tables, nested_of,
+    nested_tree, placement_with_nested, resolve_outputs,
 };
 use super::store::{StoredClipFields, StoredLayer, StoredSwitcher};
 use super::translation::{compiled_nested, compiled_placement};
 use super::{
     AuthoredSceneSpec, Changes, Derived, DerivedEntries, Document, HolderId, InputValues, NestedAt,
-    NestedPath, NestedPlacement, NodeId, Placement, PlacementAt, PlacementView, SceneId, store,
+    NestedPath, NestedPlacement, NodeId, Placement, PlacementAt, PlacementView, SceneId,
 };
 pub use coollab_formats::GridCell;
 use coollab_formats::{
@@ -542,18 +542,12 @@ impl Document {
                     Some(TakenHolder::Layer(_)) | None => None,
                 };
                 let held_compiled = held.as_ref().map(|held| held.compiled());
-                let kept = match held {
-                    Some(held) => carry_placement_derived(
-                        &mut held.placement,
-                        &mut built.placement,
-                        entries,
-                        placed_in,
-                    ),
-                    None => {
-                        refresh_placement(&mut built.placement, entries, placed_in);
-                        false
-                    }
-                };
+                let kept = carry_or_refresh(
+                    held.map(|held| &mut held.placement),
+                    &mut built.placement,
+                    entries,
+                    placed_in,
+                );
                 source.clips.insert(clip, built);
                 source.nested.extend(at);
                 source.bind_holder(holder);
@@ -565,11 +559,7 @@ impl Document {
         for placement in source.placements_held_by(holder) {
             let node = NodeId::placing(placement.id);
             let now = &placement.values.values.tables;
-            let held = held_tables.get(&node).unwrap_or(&none);
-            let changed: BTreeSet<SlotPath> = (held.keys().chain(now.keys()))
-                .filter(|slot| held.get(*slot) != now.get(*slot))
-                .cloned()
-                .collect();
+            let changed = changed_tables(held_tables.get(&node).unwrap_or(&none), now);
             if !changed.is_empty() {
                 self.note_node_tables(node, changed);
             }
@@ -748,18 +738,9 @@ fn build_clip(
 ) -> Result<ProjectedClip> {
     let StoredClipFields { cell, while_hidden } = serde_json::from_value(raw.clone())
         .internal_context("a clip in the document is malformed")?;
-    let mut node = store::parse_node(raw.clone())?;
-    let nested = take_nested(&mut node)?;
-    let mut placement = stored_placement(node, clip)?;
-    let holder = HolderId::Node(clip);
-    let path = NestedPath {
-        root: holder,
-        inputs: Vec::new(),
-    };
-    placement.nested = nested_tree(nested, holder, &path, at)?;
     Ok(ProjectedClip {
         cell,
-        placement,
+        placement: placement_with_nested(raw.clone(), clip, at)?,
         while_hidden,
     })
 }

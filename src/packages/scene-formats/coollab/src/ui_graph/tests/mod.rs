@@ -226,10 +226,10 @@ struct Previewed {
 }
 
 /// `previewed` built as the preview shows it, each input left unwired fed the UiNodes its
-/// defaults place, as the editor's document holds them ([`place_owned_defaults`]).
+/// defaults place, as the editor's document holds them ([`place_planned`]).
 fn build_preview(previewed: &Previewed, scenes: &Scenes) -> Result<(HirGraph, Vec<Error>)> {
     let mut graph = previewed.graph.clone();
-    place_owned_defaults(&mut graph, scenes, None)?;
+    place_planned(&mut graph, scenes, None)?;
     build_preview_graph(&graph, previewed.shown, scenes)
 }
 

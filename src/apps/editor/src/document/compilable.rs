@@ -431,7 +431,7 @@ impl Document {
         holding.insert(entry);
         self.refresh_spots(Some(&holding));
         // Its UiNodes' function and Table inputs are known from now on.
-        self.converge_owned_nodes_and_tables_unrecorded(None)?;
+        self.converge_placements_and_tables_unrecorded(None)?;
         Ok(Landed::Current)
     }
 

@@ -9,13 +9,13 @@ use super::store::{StoredGraph, StoredHeld, StoredNode, StoredOwned};
 use super::switcher::{SwitcherRead, SwitcherSource};
 use super::{
     AuthoredSceneSpec, AuthoredUiNode, Changes, Derived, DerivedEntries, Document, EntryInProject,
-    EntrySource, GraphSource, HeldAt, HeldPlacement, HolderId, NestedAt, NestedPath,
+    EntrySource, GraphSource, HeldBy, HeldPlacement, HolderId, NestedAt, NestedPath,
     NestedPlacement, NodeId, Placement, PlacementValues, ProjectedNode, SceneId, TableAt, UiNode,
     UiNodeKind, output_id, own_value_input, store,
 };
 use coollab_formats::Placing;
 use egui::Pos2;
-use egui_noodle::{OutputId, UnknownNode, Wire};
+use egui_noodle::{InPin, OutputId, UnknownNode, Wire};
 #[cfg(test)]
 use scene_format::EntryMetadata;
 use scene_format::ScenePlacementId;
@@ -142,20 +142,17 @@ impl Document {
             (touched.held.iter().chain(touched.wires.keys()).copied()).collect();
         for scene in held_scenes {
             let mut stored = store::held_read(&self.loro, scene)?;
-            // What a document of format 14 or older holds on its canvas is read where it is: one
-            // gone is a UiNode touched, which projects the whole document.
-            let older: Vec<(NodeId, HeldAt)> = (self.graph_source_mut(scene)?.held.iter())
-                .filter(|(_, held)| held.of_an_older_format)
-                .map(|(id, held)| (*id, held.at))
-                .collect();
-            for (id, at) in older {
+            // A document of format 14 or older keeps its held placements among the UiNodes of
+            // its canvas, so they are read from there; removing one touches a UiNode, which
+            // projects the whole document, so none is left behind here.
+            let older: Vec<(NodeId, HeldBy<InPin<NodeId>>)> =
+                (self.graph_source_mut(scene)?.held.iter())
+                    .filter(|(_, held)| held.of_an_older_format)
+                    .map(|(id, held)| (*id, held.held_by))
+                    .collect();
+            for (id, held_by) in older {
                 if let Some(raw) = store::node_read(&self.loro, scene, id)? {
-                    let of_an_older_format = true;
-                    let held = StoredHeld {
-                        at,
-                        raw,
-                        of_an_older_format,
-                    };
+                    let held = StoredHeld::of_an_older_format(held_by, raw);
                     stored.entry(id).or_insert(held);
                 }
             }
@@ -795,7 +792,7 @@ impl Document {
                             )
                         })
                         .collect();
-                    format!("{id} {:?} {placements:?}", held.at)
+                    format!("{id} {:?} {placements:?}", held.held_by)
                 })
                 .collect()
         };
@@ -1007,6 +1004,53 @@ pub(super) fn carry_nested_derived(
     carry_derived(new, &mut held, entries, placed_in)
 }
 
+/// The placement `id` the document stores as `raw`, a UiNode's map, with those nested in it, where
+/// each is noted onto `at`.
+pub(super) fn placement_with_nested(
+    raw: serde_json::Value,
+    id: NodeId,
+    at: &mut Vec<(NodeId, NestedAt)>,
+) -> Result<Placement> {
+    let mut node = store::parse_node(raw)?;
+    let nested = take_nested(&mut node)?;
+    let mut placement = stored_placement(node, id)?;
+    let path = NestedPath {
+        root: id.into(),
+        inputs: Vec::new(),
+    };
+    placement.nested = nested_tree(nested, id.into(), &path, at)?;
+    Ok(placement)
+}
+
+/// What is derived of `placement`, and of those nested in it, carried over from `previous`
+/// ([`carry_placement_derived`]), else read from `entries`, as placed in a scene such as
+/// `placed_in`. Returns whether all of it was carried over.
+pub(super) fn carry_or_refresh(
+    previous: Option<&mut Placement>,
+    placement: &mut Placement,
+    entries: &DerivedEntries,
+    placed_in: AuthoredSceneSpec,
+) -> bool {
+    match previous {
+        Some(previous) => carry_placement_derived(previous, placement, entries, placed_in),
+        None => {
+            refresh_placement(placement, entries, placed_in);
+            false
+        }
+    }
+}
+
+/// The slots whose table differs between `old` and `new`.
+pub(super) fn changed_tables(
+    old: &BTreeMap<SlotPath, AuthoredTable>,
+    new: &BTreeMap<SlotPath, AuthoredTable>,
+) -> BTreeSet<SlotPath> {
+    (old.keys().chain(new.keys()))
+        .filter(|slot| old.get(*slot) != new.get(*slot))
+        .cloned()
+        .collect()
+}
+
 /// [`carry_nested_derived`] for `old` and `new` themselves too, each a placement held by none.
 pub(super) fn carry_placement_derived(
     old: &mut Placement,
@@ -1128,95 +1172,73 @@ impl GraphSource {
         changed_scenes: &BTreeSet<SceneId>,
     ) -> Result<HeldOutcome> {
         let (old_compiled, old_values) = held_summary(&self.held);
-        let mut old = std::mem::take(&mut self.held);
-        let is_held_by = |held: &BTreeMap<NodeId, HeldPlacement>, at: &NestedAt| {
-            at.path
-                .root
-                .node()
-                .is_some_and(|root| held.contains_key(&root))
-        };
-        let old_at: BTreeMap<NodeId, NestedAt> = (self.nested.iter())
-            .filter(|(_, at)| is_held_by(&old, at))
-            .map(|(id, at)| (*id, at.clone()))
+        let old_held_by: BTreeMap<NodeId, HeldBy<InPin<NodeId>>> = (self.held.iter())
+            .map(|(id, held)| (*id, held.held_by))
             .collect();
-        self.nested.retain(|_, at| !is_held_by(&old, at));
+        let mut old = std::mem::take(&mut self.held);
+        let old_at = self.take_nested_in(old.keys().copied().collect());
+        let places_a_changed_scene = |placement: &Placement| {
+            (placement.placements().iter()).any(|placement| {
+                (placement.placed.scene()).is_some_and(|scene| changed_scenes.contains(&scene))
+            })
+        };
         let mut at = Vec::new();
         let mut read_anew = Vec::new();
         for (id, stored) in stored {
-            let StoredHeld {
-                at: held_at,
-                raw,
-                of_an_older_format,
-            } = stored;
-            let mut node = store::parse_node(raw)?;
-            let nested = take_nested(&mut node)?;
-            let mut placement = stored_placement(node, id)?;
-            let path = NestedPath {
-                root: id.into(),
-                inputs: Vec::new(),
-            };
-            placement.nested = nested_tree(nested, id.into(), &path, &mut at)?;
-            let places_a_changed_scene = (placement.placements().iter()).any(|placement| {
-                (placement.placed.scene()).is_some_and(|scene| changed_scenes.contains(&scene))
-            });
-            let kept = match old.get_mut(&id) {
-                Some(previous) if !places_a_changed_scene => carry_placement_derived(
-                    &mut previous.placement,
-                    &mut placement,
-                    entries,
-                    placed_in,
-                ),
-                Some(_) | None => {
-                    refresh_placement(&mut placement, entries, placed_in);
-                    false
-                }
-            };
-            if !kept {
+            let mut previous = old.remove(&id);
+            // Stored as it was, and placing no scene that changed: nothing to read again.
+            if let Some(unchanged) = previous.take_if(|previous| {
+                previous.is_stored_as(&stored) && !places_a_changed_scene(&previous.placement)
+            }) {
+                let nested = old_at.iter().filter(|(_, at)| at.path.root == id.into());
+                at.extend(nested.map(|(nested, at)| (*nested, at.clone())));
+                self.held.insert(id, unchanged);
+                continue;
+            }
+            let mut placement = placement_with_nested(stored.raw.clone(), id, &mut at)?;
+            let previous = (previous.as_mut())
+                .filter(|_| !places_a_changed_scene(&placement))
+                .map(|previous| &mut previous.placement);
+            if !carry_or_refresh(previous, &mut placement, entries, placed_in) {
                 read_anew.extend(
-                    placement
-                        .placements()
-                        .iter()
-                        .map(|it| NodeId::placing(it.id)),
+                    (placement.placements().iter()).map(|nested| NodeId::placing(nested.id)),
                 );
             }
-            self.held.insert(
-                id,
-                HeldPlacement {
-                    placement,
-                    at: held_at,
-                    of_an_older_format,
-                },
-            );
+            self.held.insert(id, HeldPlacement::new(placement, stored));
         }
         self.nested.extend(at);
         let GraphSource { held, nested, .. } = self;
         for held in held.values_mut() {
             resolve_outputs(&mut held.placement.nested, nested);
         }
+        self.index_held();
         let new_at: BTreeMap<NodeId, NestedAt> = (self.nested.iter())
-            .filter(|(_, at)| is_held_by(&self.held, at))
+            .filter(|(_, at)| {
+                at.path
+                    .root
+                    .node()
+                    .is_some_and(|root| self.held.contains_key(&root))
+            })
             .map(|(id, at)| (*id, at.clone()))
             .collect();
+        let new_held_by: BTreeMap<NodeId, HeldBy<InPin<NodeId>>> = (self.held.iter())
+            .map(|(id, held)| (*id, held.held_by))
+            .collect();
         let (new_compiled, new_values) = held_summary(&self.held);
-        let shape_changed = old.keys().ne(self.held.keys())
-            || (old.iter()).any(|(id, old)| self.held.get(id).is_some_and(|new| new.at != old.at))
-            || old_at != new_at;
         let none = PlacementValues::default();
         let tables: Vec<(NodeId, BTreeSet<SlotPath>)> =
             (old_values.keys().chain(new_values.keys()))
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .filter_map(|id| {
-                    let old = &old_values.get(id).unwrap_or(&none).tables;
-                    let new = &new_values.get(id).unwrap_or(&none).tables;
-                    let changed: BTreeSet<SlotPath> = (old.keys().chain(new.keys()))
-                        .filter(|slot| old.get(*slot) != new.get(*slot))
-                        .cloned()
-                        .collect();
+                    let changed = changed_tables(
+                        &old_values.get(id).unwrap_or(&none).tables,
+                        &new_values.get(id).unwrap_or(&none).tables,
+                    );
                     (!changed.is_empty()).then_some((*id, changed))
                 })
                 .collect();
-        let change = if shape_changed || !read_anew.is_empty() {
+        let change = if old_held_by != new_held_by || old_at != new_at || !read_anew.is_empty() {
             NodeChange::Pins
         } else if old_compiled != new_compiled {
             NodeChange::Graph
@@ -1225,19 +1247,35 @@ impl GraphSource {
         } else {
             NodeChange::Layout
         };
-        let now: Vec<NodeId> = (self.held.keys().copied())
+        let now: BTreeSet<NodeId> = (self.held.keys().copied())
             .chain(new_at.keys().copied())
             .collect();
-        let gone = (old.keys().copied().chain(old_at.into_keys()))
+        let gone = (old_held_by.into_keys().chain(old_at.into_keys()))
             .filter(|gone| !now.contains(gone))
             .collect();
         Ok(HeldOutcome {
             change,
             tables,
-            held: now,
+            held: now.into_iter().collect(),
             gone,
             read_anew,
         })
+    }
+
+    /// Takes out of [`Self::nested`] where each placement nested in one of `roots` is.
+    fn take_nested_in(&mut self, roots: BTreeSet<NodeId>) -> BTreeMap<NodeId, NestedAt> {
+        let is_under = |at: &NestedAt| {
+            at.path
+                .root
+                .node()
+                .is_some_and(|root| roots.contains(&root))
+        };
+        let taken = (self.nested.iter())
+            .filter(|(_, at)| is_under(at))
+            .map(|(id, at)| (*id, at.clone()))
+            .collect();
+        self.nested.retain(|_, at| !is_under(at));
+        taken
     }
 
     /// The canvas UiNode `id` read again from what `entries` now derives
@@ -1274,7 +1312,7 @@ fn held_summary(
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let mut values = BTreeMap::new();
     for (id, held) in held {
-        (id, held.at).hash(&mut hasher);
+        (id, held.held_by).hash(&mut hasher);
         held.placement.hash_compiled(&mut hasher);
         for placement in held.placement.placements() {
             values.insert(
@@ -1390,12 +1428,10 @@ impl GraphSource {
         for holder in held_placements.keys().chain(new_placements.keys()) {
             let (held, new) = (held_placements.get(holder), new_placements.get(holder));
             let none = BTreeMap::new();
-            let held_tables = held.map_or(&none, |placement| &placement.values.values.tables);
-            let new_tables = new.map_or(&none, |placement| &placement.values.values.tables);
-            let changed: BTreeSet<SlotPath> = (held_tables.keys().chain(new_tables.keys()))
-                .filter(|slot| held_tables.get(*slot) != new_tables.get(*slot))
-                .cloned()
-                .collect();
+            let changed = changed_tables(
+                held.map_or(&none, |placement| &placement.values.values.tables),
+                new.map_or(&none, |placement| &placement.values.values.tables),
+            );
             if !changed.is_empty() && !tables.iter().any(|(it, _)| it == holder) {
                 tables.push((*holder, changed));
             }

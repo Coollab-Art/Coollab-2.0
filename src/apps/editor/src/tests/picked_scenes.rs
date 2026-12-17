@@ -352,10 +352,10 @@ fn pick_entry(editor: &mut TestEditor, node: NodeId, slot: &str, entry: &str) {
     editor.settle();
 }
 
-/// The UiNode `owner` owns for its input `slot`.
-fn owned(editor: &TestEditor, owner: NodeId, slot: &str) -> NodeId {
+/// The placement nested in the input `slot` of `holder`.
+fn owned(editor: &TestEditor, holder: NodeId, slot: &str) -> NodeId {
     let slot = SlotId::new(slot).unwrap();
-    editor.document().owned_at(owner, &slot).unwrap()
+    editor.document().owned_at(holder, &slot).unwrap()
 }
 
 /// The value set on the input `slot` of `node`.
@@ -398,9 +398,9 @@ fn assert_copied_with_its_square(editor: &TestEditor, copy: NodeId, square: Node
 }
 
 /// What fails in a placement nested in an input - an Along Path picked, nothing wired into its path, a type no
-/// function stands in for - is shown on its owner, the UiNode the canvas shows it inside.
+/// function stands in for - is shown on its holder, the UiNode the canvas shows it inside.
 #[test]
-fn what_fails_in_a_pick_is_shown_on_its_owner() {
+fn what_fails_in_a_pick_is_shown_on_its_holder() {
     let mut editor = TestEditor::new();
     reload_entries(
         &mut editor,
@@ -476,10 +476,10 @@ fn a_copy_carries_its_pick_and_the_values_set_on_it() {
     assert!(editor.take_error().is_none());
 }
 
-/// A pick is shown inside its owner, never on its own: selecting it, as "Show me where" on its
-/// error does, selects its owner.
+/// A pick is shown inside its holder, never on its own: selecting it, as "Show me where" on its
+/// error does, selects its holder.
 #[test]
-fn selecting_a_pick_selects_its_owner() {
+fn selecting_a_pick_selects_its_holder() {
     let mut editor = TestEditor::new();
     let (outline, square) = outline_of_an_edited_square(&mut editor);
     select(&mut editor, square);
@@ -544,7 +544,7 @@ fn a_pick_expanded_then_unwired_leaves_its_input_free_for_the_same_scene() {
 /// Expanded, the Soft Shape a Sprites places for its sprite sets on its inputs the values the
 /// Sprites' default set on it, which then show, and keeps the Particle Shape it owns.
 #[test]
-fn an_expanded_default_carries_the_values_its_owner_set_as_its_own() {
+fn an_expanded_default_carries_the_values_its_holder_set_as_its_own() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
@@ -579,7 +579,7 @@ fn an_expanded_default_carries_the_values_its_owner_set_as_its_own() {
 /// folded; expanding the Square makes it a node of its own, still wired into the shape, its size
 /// kept. Undo hides it inside the Outline again.
 #[test]
-fn a_pick_is_edited_in_its_owner_s_inspector_and_expanded_into_a_node() {
+fn a_pick_is_edited_in_its_holder_s_inspector_and_expanded_into_a_node() {
     let mut editor = TestEditor::new();
     let (outline, square) = outline_of_an_edited_square(&mut editor);
     select(&mut editor, outline);
@@ -601,10 +601,10 @@ fn a_pick_is_edited_in_its_owner_s_inspector_and_expanded_into_a_node() {
     assert_eq!(owned(&editor, outline, "shape"), square);
 }
 
-/// A pick is nested in its owner: removing the Outline removes its Square, with no wire left
+/// A pick is nested in its holder: removing the Outline removes its Square, with no wire left
 /// behind, and one undo brings both back, the Square's size as edited.
 #[test]
-fn a_pick_goes_with_its_owner_and_comes_back_with_it() {
+fn a_pick_goes_with_its_holder_and_comes_back_with_it() {
     let mut editor = TestEditor::new();
     let (outline, square) = outline_of_an_edited_square(&mut editor);
     editor
@@ -715,7 +715,7 @@ fn a_rule_places_its_default_and_picks_another_in_its_place() {
 /// The keys of a scene of keys a function input places are edited under its pick, as those of
 /// one placed on its own.
 #[test]
-fn the_keys_of_a_pick_are_edited_in_its_owner_s_inspector() {
+fn the_keys_of_a_pick_are_edited_in_its_holder_s_inspector() {
     let mut editor = TestEditor::new();
     reload_entries(
         &mut editor,
@@ -730,9 +730,9 @@ fn the_keys_of_a_pick_are_edited_in_its_owner_s_inspector() {
 }
 
 /// The ramp of a Color Ramp a function input places is drawn under its pick as that of one placed
-/// on its own: its owner, left out of the render, does not have to place it.
+/// on its own: its holder, left out of the render, does not have to place it.
 #[test]
-fn the_ramp_of_a_pick_is_drawn_in_its_owner_s_inspector() {
+fn the_ramp_of_a_pick_is_drawn_in_its_holder_s_inspector() {
     let mut editor = TestEditor::new();
     reload_entries(
         &mut editor,

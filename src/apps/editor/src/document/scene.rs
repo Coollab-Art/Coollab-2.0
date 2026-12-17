@@ -6,16 +6,17 @@
 //! at assets of the project, so nothing it reads stays where it came from. See
 //! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
+use super::store::StoredHeld;
 use super::{
-    AssetId, AuthoredIdMinter, Dependencies, Edit, HeldAt, HolderId, NestedPath, NestedPlacement,
-    NodeId, Placement, ProjectedNode, ProjectedPlug, SceneId, SwitcherSource,
+    AssetId, AuthoredIdMinter, Dependencies, Edit, HeldBy, HolderId, NestedPath, NestedPlacement,
+    NodeId, Placement, ProjectedNode, ProjectedPlug, SceneId, SwitcherSource, WireInto,
 };
 use compiler::ModulePath;
 use coollab_formats::{AuthoredSceneKind, GraphTemplate, ParticleSceneSettings, UiNodeKind};
 use coollab_scenes::{CopySource, LibraryEntry, SceneLibrary, VersionsBefore};
 use egui::Pos2;
 use egui_noodle::OutputId;
-use egui_noodle::{Graph, IdInUse, InPin, Node, Wire};
+use egui_noodle::{Graph, IdInUse, InPin, InputId, Node, Wire};
 use scene_format::{EntryMetadata, FileOnDisk, read_sidecar_of};
 use serde::{Deserialize, Serialize};
 use slots::SlotId;
@@ -146,6 +147,11 @@ pub struct GraphSource {
     pub(super) plugs: BTreeMap<InPin<NodeId>, ProjectedPlug>,
     /// What it holds off its canvas, by id: its renderer, and the steps of its wires' bridges.
     pub(super) held: BTreeMap<NodeId, HeldPlacement>,
+    /// Its renderer among [`Self::held`], derived with it.
+    renderer: Option<NodeId>,
+    /// The steps of each bridge among [`Self::held`], by the input of its wire then by hop,
+    /// derived with it.
+    bridges: BTreeMap<InPin<NodeId>, BTreeMap<u8, NodeId>>,
     /// Where each placement nested in an input of a UiNode of the canvas, or of a placement it
     /// holds off it, is, at any depth, by its id: what reaches one by its id
     /// (`Document::placement`). Projected with what holds it.
@@ -174,10 +180,41 @@ pub struct NestedAt {
 #[derive(Clone, Debug)]
 pub struct HeldPlacement {
     pub placement: Placement,
-    pub at: HeldAt,
+    pub held_by: HeldBy<InPin<NodeId>>,
     /// Whether the document stores it as a document of format 14 or older did: a UiNode of its
     /// own on the canvas, its owner the scene or the wire.
     pub(super) of_an_older_format: bool,
+    /// What the document stores of it, a UiNode's map: the same read again changes nothing.
+    raw: serde_json::Value,
+}
+
+impl HeldPlacement {
+    /// `placement`, read from `stored`.
+    pub(super) fn new(placement: Placement, stored: StoredHeld) -> Self {
+        let StoredHeld {
+            held_by,
+            raw,
+            of_an_older_format,
+        } = stored;
+        Self {
+            placement,
+            held_by,
+            of_an_older_format,
+            raw,
+        }
+    }
+
+    /// Whether it was read from what `stored` holds.
+    pub(super) fn is_stored_as(&self, stored: &StoredHeld) -> bool {
+        let StoredHeld {
+            held_by,
+            raw,
+            of_an_older_format,
+        } = stored;
+        self.held_by == *held_by
+            && self.of_an_older_format == *of_an_older_format
+            && self.raw == *raw
+    }
 }
 
 /// A copy, as it travels: what an edit adds, what the clipboard
@@ -416,8 +453,24 @@ impl GraphSource {
             conversions: BTreeMap::new(),
             plugs: BTreeMap::new(),
             held: BTreeMap::new(),
+            renderer: None,
+            bridges: BTreeMap::new(),
             nested: BTreeMap::new(),
             wired_into: BTreeMap::new(),
+        }
+    }
+
+    /// Its indexes of [`Self::held`], [`Self::renderer`] and [`Self::bridges`], derived again.
+    pub(super) fn index_held(&mut self) {
+        self.renderer = None;
+        self.bridges.clear();
+        for (id, held) in &self.held {
+            match held.held_by {
+                HeldBy::Renderer => self.renderer = Some(*id),
+                HeldBy::BridgeStep { wire, hop } => {
+                    self.bridges.entry(wire).or_default().insert(hop, *id);
+                }
+            }
         }
     }
 
@@ -456,27 +509,77 @@ impl GraphSource {
         self.held.get(&id)
     }
 
-    /// The steps of the bridge of the wire into `to`, in order.
-    pub fn bridge_steps(&self, to: InPin<NodeId>) -> Vec<(NodeId, &HeldPlacement)> {
-        let mut steps: Vec<(u8, NodeId, &HeldPlacement)> = (self.held.iter())
-            .filter_map(|(id, held)| match held.at {
-                HeldAt::BridgeStep { wire, hop } if wire == to => Some((hop, *id, held)),
-                HeldAt::BridgeStep { .. } | HeldAt::Renderer => None,
-            })
-            .collect();
-        steps.sort_by_key(|(hop, id, _)| (*hop, *id));
-        steps.into_iter().map(|(_, id, held)| (id, held)).collect()
+    /// The wire into `pin`, named by the slot it goes into: `None` while its UiNode's pins are not
+    /// known yet, and for a wire into an input its UiNode no longer declares, or into a member of
+    /// one, which no bridge routes ([`super::wire_pin`] names it back).
+    pub fn wire_into(&self, pin: InPin<NodeId>) -> Option<WireInto> {
+        let path = &self
+            .node(pin.node)?
+            .payload
+            .derived()
+            .input_pin(pin.input)?
+            .path;
+        (path.member.is_root()).then(|| WireInto {
+            node: pin.node,
+            input: path.slot.clone(),
+        })
+    }
+
+    /// `held_by`, its wire named by the slot it goes into ([`Self::wire_into`]).
+    pub fn held_by_slot(&self, held_by: HeldBy<InPin<NodeId>>) -> Option<HeldBy> {
+        Some(match held_by {
+            HeldBy::Renderer => HeldBy::Renderer,
+            HeldBy::BridgeStep { wire, hop } => HeldBy::BridgeStep {
+                wire: self.wire_into(wire)?,
+                hop,
+            },
+        })
+    }
+
+    /// The steps of the bridge of the wire into `to`, in order, each with its hop.
+    pub fn bridge_steps(
+        &self,
+        to: InPin<NodeId>,
+    ) -> impl Iterator<Item = (u8, NodeId, &HeldPlacement)> {
+        (self.bridges.get(&to).into_iter().flatten())
+            .filter_map(|(hop, id)| Some((*hop, *id, self.held.get(id)?)))
+    }
+
+    /// The steps of the bridges of the wires into `node`, each with the input of its wire.
+    pub fn bridge_steps_into(
+        &self,
+        node: NodeId,
+    ) -> impl Iterator<Item = (InPin<NodeId>, NodeId)> + '_ {
+        let first = InPin {
+            node,
+            input: InputId(0),
+        };
+        (self.bridges.range(first..))
+            .take_while(move |(wire, _)| wire.node == node)
+            .flat_map(|(wire, steps)| steps.values().map(|step| (*wire, *step)))
+    }
+
+    /// The renderer it holds off its canvas: a particle scene's, while it places none of its own.
+    pub fn renderer(&self) -> Option<(NodeId, &HeldPlacement)> {
+        let id = self.renderer?;
+        Some((id, self.held.get(&id)?))
+    }
+
+    /// What `root` - a UiNode of its canvas, or a placement it holds off it - nests in its inputs.
+    fn nested_in_root(&self, root: NodeId) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
+        match self.node(root) {
+            Some(node) => Some(node.payload.node.nested()),
+            None => Some(&self.held.get(&root)?.placement.nested),
+        }
     }
 
     /// The placement nested at `path`.
     pub fn nested_placement(&self, path: &NestedPath) -> Option<&Placement> {
         let (first, deeper) = path.inputs.split_first()?;
-        let root = path.root.node()?;
-        let root_nested = match self.node(root) {
-            Some(node) => node.payload.node.nested(),
-            None => &self.held.get(&root)?.placement.nested,
-        };
-        let mut placement = &root_nested.get(first)?.placement;
+        let mut placement = &self
+            .nested_in_root(path.root.node()?)?
+            .get(first)?
+            .placement;
         for input in deeper {
             placement = &placement.nested.get(input)?.placement;
         }
@@ -494,11 +597,7 @@ impl GraphSource {
         &self,
         holder: NodeId,
     ) -> Option<&BTreeMap<SlotId, NestedPlacement>> {
-        match (self.node(holder), self.held.get(&holder)) {
-            (Some(node), _) => Some(node.payload.node.nested()),
-            (None, Some(held)) => Some(&held.placement.nested),
-            (None, None) => Some(&self.nested_placement_of(holder)?.nested),
-        }
+        (self.nested_in_root(holder)).or_else(|| Some(&self.nested_placement_of(holder)?.nested))
     }
 
     /// Every UiNode, with what the projection derives of it.

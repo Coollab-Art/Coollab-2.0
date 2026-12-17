@@ -185,11 +185,11 @@ impl Document {
 
     /// The entries the UiNode or the placement `node` runs: those it places, the modules their
     /// code imports, and the default functions its unwired inputs place, with everything those
-    /// depend on - and those of what it holds ([`Self::held_by`]), which run inside it. Each of
+    /// depend on - and those of what it holds ([`Self::placements_inside`]), which run inside it. Each of
     /// them changing changes what it renders: a newer version of one is offered on it.
     pub fn entries_used_by(&self, node: NodeId) -> BTreeSet<SceneId> {
         let mut used = self.entries_used_by_itself(node);
-        for held in self.held_by(node) {
+        for held in self.placements_inside(node) {
             used.extend(self.entries_used_by_itself(held));
         }
         used
@@ -197,9 +197,10 @@ impl Document {
 
     /// The placements nested in `node`, the steps of the bridges of the wires into it, and the
     /// placements nested in them, at any depth, outermost first: what runs inside it.
-    pub fn held_by(&self, node: NodeId) -> Vec<NodeId> {
+    pub fn placements_inside(&self, node: NodeId) -> Vec<NodeId> {
         let mut held = Vec::new();
-        for holder in std::iter::once(node).chain(self.bridge_steps_into(node)) {
+        let steps = (self.bridge_steps_into(node).into_iter()).map(|(_, step)| step);
+        for holder in std::iter::once(node).chain(steps) {
             if holder != node {
                 held.push(holder);
             }

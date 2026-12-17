@@ -549,7 +549,7 @@ fn place_implicit_renderer<'a>(
     let interface = Arc::clone(renderer.scene(scene.scenes)?.interface().ready_or_error()?);
     let implicit = drawing(&interface, particles)?;
     let (outputs, warnings) =
-        scene.place_apart(graph, renderer, Some(implicit), BTreeMap::new())?;
+        scene.place_off_canvas(graph, renderer, Some(implicit), BTreeMap::new())?;
     Ok((image_of(&interface, &outputs)?, warnings))
 }
 

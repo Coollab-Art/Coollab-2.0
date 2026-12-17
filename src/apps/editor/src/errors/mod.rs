@@ -86,7 +86,7 @@ pub enum StatusKey {
     /// its particle scene's dimension, a pack's Inputs collide (`InterfaceState::Failed`).
     Interface(NodeId),
     /// The defaults of the UiNode's inputs cannot be placed: one places the UiNode's own scene,
-    /// or sets an input its function has not (`ui_graph::plan_owned_nodes`).
+    /// or sets an input its function has not (`ui_graph::plan_placements`).
     DefaultFunctions(NodeId),
     /// The UiNode's scene loaded or compiled degraded: an ISF of an unsupported
     /// version read as V2, a pass reading a buffer no pass wrote yet.

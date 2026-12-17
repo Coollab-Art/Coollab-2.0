@@ -50,9 +50,9 @@ mod wiring;
 pub use bridges::{BridgedWire, bridge_step_id, bridge_step_pins};
 pub use compiler::particles::ColumnOverride;
 pub use owned::{
-    DefaultToPlace, HeldToPlace, ImplicitRenderer, NestedToPlace, OwnedNodesView, OwnedPlan,
-    UiNodeView, defaults_to_place, implicit_renderer_id, output_feeding, owned_id,
-    place_owned_defaults, placed_table, places_a_renderer, plan_owned_nodes,
+    DefaultToPlace, HeldToPlace, ImplicitRenderer, NestedToPlace, PlacementPlan, PlacementsView,
+    ViewedAt, ViewedHolder, ViewedKind, defaults_to_place, implicit_renderer_id, output_feeding,
+    owned_id, place_planned, placed_table, places_a_renderer, plan_placements,
 };
 pub use particles::{
     INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff,
@@ -181,21 +181,37 @@ struct Intrinsic {
     nested: BTreeMap<SlotId, NestedUiPlacement>,
 }
 
-/// What holds a placement apart from the canvas and from any input: the particle scene drawing
-/// with it, or the wire its bridge routes through it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum HeldBy {
-    /// The particle scene: the renderer drawing its particles while it places none of its own
+/// What holds a placement off the canvas and off any input: its graph, as the renderer of its
+/// particle scene, or a wire, as a step of its bridge. `W` names the wire: by its target's slot
+/// ([`WireInto`]), or as a UI keys it, by its target's pin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum HeldBy<W = WireInto> {
+    /// The renderer drawing its particle scene's particles while it places none of its own
     /// ([`UiGraph::renderer`]).
-    Scene,
-    /// The wire into the input `input` of the UiNode `node`, its bridge routing it through the
-    /// placement, its `hop`-th scene ([`UiConnection::bridge`]): a wire is keyed by its target, one
-    /// per input.
-    Wire {
-        node: NodeId,
-        input: SlotId,
-        hop: u8,
-    },
+    Renderer,
+    /// The `hop`-th scene the bridge of `wire` routes it through ([`UiConnection::bridge`]).
+    BridgeStep { wire: W, hop: u8 },
+}
+
+impl<W> HeldBy<W> {
+    /// It, its wire named as `name` names it.
+    pub fn map_wire<V>(self, name: impl FnOnce(W) -> V) -> HeldBy<V> {
+        match self {
+            HeldBy::Renderer => HeldBy::Renderer,
+            HeldBy::BridgeStep { wire, hop } => HeldBy::BridgeStep {
+                wire: name(wire),
+                hop,
+            },
+        }
+    }
+}
+
+/// A wire, by its target: the input `input` of the UiNode `node`. A wire is keyed by its target,
+/// one per input.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WireInto {
+    pub node: NodeId,
+    pub input: SlotId,
 }
 
 impl UiNode {
@@ -310,8 +326,16 @@ impl UiNode {
         self.kind.placement_mut()
     }
 
-    /// The placements it holds outermost, to edit: its own, or those nested in an intrinsic
-    /// UiNode's inputs.
+    /// The placements it holds outermost: its own, or those nested in an intrinsic UiNode's
+    /// inputs.
+    fn outermost_placements(&self) -> impl Iterator<Item = &Placement> {
+        let nested = (self.intrinsic.iter())
+            .flat_map(|intrinsic| intrinsic.nested.values())
+            .map(|nested| &nested.placement);
+        self.kind.placement().into_iter().chain(nested)
+    }
+
+    /// As [`Self::outermost_placements`], to edit.
     fn outermost_placements_mut(&mut self) -> impl Iterator<Item = &mut Placement> {
         let nested = (self.intrinsic.iter_mut())
             .flat_map(|intrinsic| intrinsic.nested.values_mut())
@@ -334,8 +358,7 @@ impl UiNode {
         (enabled, filter).hash(compiled);
         for (input, function) in (intrinsic.iter()).flat_map(|intrinsic| &intrinsic.nested) {
             (input, &function.output).hash(compiled);
-            function.placement.hash_compiled(compiled);
-            function.placement.hash_values(compiled);
+            function.placement.hash_whole(compiled);
         }
         if let Some(placement) = self.placement() {
             placement.hash_values(compiled);
@@ -379,8 +402,7 @@ impl Hash for UiConnection {
         (from, from_output, to, to_input, conversion).hash(compiled);
         for (hop, step) in bridge {
             hop.hash(compiled);
-            step.hash_compiled(compiled);
-            step.hash_values(compiled);
+            step.hash_whole(compiled);
         }
     }
 }
@@ -415,7 +437,7 @@ pub struct UiGraph {
     pub resolution_scale: ResolutionScale,
     /// The scene each library entry its own default functions name resolves to - those its image
     /// Inputs place while nothing is wired into them -, as its project resolves them: what its
-    /// Input UiNodes give shown on their own (`plan_owned_nodes`), and its scene resolves them
+    /// Input UiNodes give shown on their own (`plan_placements`), and its scene resolves them
     /// to (`scene_format::Scene::with_owned_entry_copies`). Also the copies of the scenes
     /// its wires' bridges route them through (`slots::BridgeStep::entry`).
     pub owned_entry_copies: BTreeMap<LibraryEntryId, SceneId>,
@@ -437,9 +459,24 @@ impl UiGraph {
         }
     }
 
-    /// The placements it holds off its canvas: its renderer, then each step of its wires' bridges.
-    pub fn held(&self) -> impl Iterator<Item = &Placement> {
-        (self.renderer.iter()).chain(self.connections.iter().flat_map(|wire| wire.bridge.values()))
+    /// The placements no other holds, each holding those nested in it: those of its UiNodes, or
+    /// nested in an intrinsic one's inputs, then those it holds off its canvas - its renderer and
+    /// the steps of its wires' bridges.
+    pub fn outermost_placements(&self) -> impl Iterator<Item = &Placement> {
+        let steps = (self.connections.iter()).flat_map(|wire| wire.bridge.values());
+        (self.nodes.iter())
+            .flat_map(UiNode::outermost_placements)
+            .chain(self.renderer.iter())
+            .chain(steps)
+    }
+
+    /// As [`Self::outermost_placements`], to edit.
+    pub fn outermost_placements_mut(&mut self) -> impl Iterator<Item = &mut Placement> {
+        let steps = (self.connections.iter_mut()).flat_map(|wire| wire.bridge.values_mut());
+        (self.nodes.iter_mut())
+            .flat_map(UiNode::outermost_placements_mut)
+            .chain(self.renderer.iter_mut())
+            .chain(steps)
     }
 }
 
@@ -488,8 +525,7 @@ impl UiGraph {
         split_hashes(|compiled, interface_only| {
             (scene, connections, resolution_scale).hash(compiled);
             if let Some(renderer) = renderer {
-                renderer.hash_compiled(compiled);
-                renderer.hash_values(compiled);
+                renderer.hash_whole(compiled);
             }
             // What its scene resolves them to: the UiNodes placing it place them.
             owned_entry_copies.hash(interface_only);
@@ -715,8 +751,12 @@ pub fn build_scene_preview_graph(
     };
     let mut graph = HirGraph::new();
     let mut lowering = SceneLowering::held_in(host, scenes);
-    let (shown, warnings) =
-        lowering.place_held(&mut graph, &placement, (&output, &output), BTreeMap::new())?;
+    let (shown, warnings) = lowering.place_off_canvas_reading(
+        &mut graph,
+        &placement,
+        (&output, &output),
+        BTreeMap::new(),
+    )?;
     graph.set_output(shown);
     Ok((graph, warnings))
 }

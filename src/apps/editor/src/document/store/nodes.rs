@@ -8,7 +8,8 @@ use super::{
     from_loro, insert_child, scene as scene_map, scene_child, to_loro,
 };
 use crate::document::{
-    HeldAt, HolderId, NodeId, Owner, PinAddress, QualityTrade, SceneId, StoredKind, input_id,
+    HeldBy, HolderId, NodeId, Owner, PinAddress, QualityTrade, SceneId, StoredKind, input_id,
+    wire_pin,
 };
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
@@ -148,37 +149,22 @@ pub(in crate::document) fn nest_flat_owned(
 
 /// `nodes`, the UiNodes of a graph as the document stores them by id, less each a document of
 /// format 14 or older stores there for its graph to hold off its canvas - a particle scene's
-/// renderer, its owner `Owner::Scene`, or a step of a wire's bridge, its owner `Owner::Wire`: they
-/// are returned as a newer document stores them ([`RENDERER`], [`BRIDGE`]), marked
-/// [`StoredHeld::of_an_older_format`], stored where they are.
-pub(in crate::document) fn nest_flat_held(
+/// renderer, or a step of a wire's bridge, its owner `Owner::Held`: they are returned as a newer
+/// document stores them ([`RENDERER`], [`BRIDGE`]), marked [`StoredHeld::of_an_older_format`],
+/// stored where they are.
+pub(in crate::document) fn take_flat_held(
     nodes: &mut BTreeMap<NodeId, serde_json::Value>,
 ) -> BTreeMap<NodeId, StoredHeld> {
-    let flat: Vec<(NodeId, HeldAt)> = (nodes.iter())
-        .filter_map(|(id, raw)| {
-            let at = match owner_of(raw)? {
-                Owner::Scene => HeldAt::Renderer,
-                Owner::Wire { node, input, hop } => HeldAt::BridgeStep {
-                    wire: InPin {
-                        node,
-                        input: input_id(input.as_str()),
-                    },
-                    hop,
-                },
-                Owner::Input { .. } => return None,
-            };
-            Some((*id, at))
+    let flat: Vec<(NodeId, HeldBy<InPin<NodeId>>)> = (nodes.iter())
+        .filter_map(|(id, raw)| match owner_of(raw)? {
+            Owner::Held(held_by) => Some((*id, held_by.map_wire(|wire| wire_pin(&wire)))),
+            Owner::Input { .. } => None,
         })
         .collect();
     (flat.into_iter())
-        .filter_map(|(id, at)| {
+        .filter_map(|(id, held_by)| {
             let raw = nodes.remove(&id)?;
-            let held = StoredHeld {
-                at,
-                raw,
-                of_an_older_format: true,
-            };
-            Some((id, held))
+            Some((id, StoredHeld::of_an_older_format(held_by, raw)))
         })
         .collect()
 }
@@ -228,22 +214,22 @@ pub(in crate::document) fn insert_node(
     write_values_set_by_owner(&node, &BTreeMap::new())
 }
 
-/// Adds the placement `id`, of `kind`, which the graph `scene` holds off its canvas `at`: under
-/// [`RENDERER`] in its scene's map, or under [`BRIDGE`] in the map of the wire whose step it is,
-/// which it goes with. Returns where it is stored.
+/// Adds the placement `id`, of `kind`, which the graph `scene` holds off its canvas, held by
+/// `held_by`: under [`RENDERER`] in its scene's map, or under [`BRIDGE`] in the map of the wire
+/// whose step it is, which it goes with. Returns where it is stored.
 pub(in crate::document) fn insert_held(
     doc: &LoroDoc,
     scene: SceneId,
     id: NodeId,
-    at: HeldAt,
+    held_by: HeldBy<InPin<NodeId>>,
     kind: &StoredKind,
 ) -> Result<StoredAt> {
-    let (holders, kind_of_holder) = match at {
-        HeldAt::Renderer => (
+    let (holders, kind_of_holder) = match held_by {
+        HeldBy::Renderer => (
             child_map_or_inserted(&scene_map(doc, scene)?, RENDERER)?,
             HolderKind::Renderer,
         ),
-        HeldAt::BridgeStep { wire, .. } => (
+        HeldBy::BridgeStep { wire, .. } => (
             child_map_or_inserted(&wire_map(doc, scene, wire)?, BRIDGE)?,
             HolderKind::BridgeStep { wire },
         ),
@@ -253,7 +239,7 @@ pub(in crate::document) fn insert_held(
         .internal_context("could not add a held node to the document")?;
     write_fresh_node_fields(&node, kind)?;
     write_values_set_by_owner(&node, &BTreeMap::new())?;
-    if let HeldAt::BridgeStep { hop, .. } = at {
+    if let HeldBy::BridgeStep { hop, .. } = held_by {
         node.insert(HOP, i64::from(hop))
             .internal_context("could not write the step of a bridge")?;
     }
@@ -552,7 +538,10 @@ fn holders_map(doc: &LoroDoc, scene: SceneId, kind: HolderKind) -> Result<LoroMa
     match kind {
         HolderKind::BridgeStep { wire } => child_map(&wire_map(doc, scene, wire)?, BRIDGE)
             .with_internal_context(|| {
-                format!("the wire into {wire:?} in scene {scene} holds no bridge")
+                format!(
+                    "a wire into UiNode {} in scene {scene} holds no bridge",
+                    wire.node
+                )
             }),
         HolderKind::Node | HolderKind::Clip | HolderKind::Layer | HolderKind::Renderer => {
             scene_child(doc, scene, kind.key())

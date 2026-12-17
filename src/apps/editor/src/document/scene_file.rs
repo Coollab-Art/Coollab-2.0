@@ -6,8 +6,8 @@
 //! UiNode fresh ids, so the same ones can be added twice.
 
 use super::{
-    Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, HeldAt, HolderId, NodeId, Origin,
-    PinAddress, PlacementAt, PortableScene, QualityTrade, SceneId, StoredKind, input_id,
+    Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, HolderId, NodeId, Origin, PinAddress,
+    PortableScene, QualityTrade, SceneId, StoredKind, input_id,
 };
 use crate::document::Owner;
 use compiler::particles::ParticleFilter;
@@ -125,9 +125,7 @@ impl SceneFile {
             ));
         };
         // Its renderer goes with it; the steps of its wires' bridges go with their wires.
-        let renderer = (graph.held.iter())
-            .filter(|(_, held)| held.at == HeldAt::Renderer)
-            .map(|(id, _)| *id);
+        let renderer = graph.renderer().map(|(id, _)| id);
         let nodes: BTreeSet<NodeId> = (graph.graph.nodes().map(|(id, _)| id))
             .chain(renderer)
             .collect();
@@ -152,12 +150,12 @@ impl PortableNodes {
     pub fn of(document: &Document, nodes: &BTreeSet<NodeId>, folder: Option<&Path>) -> Self {
         let mut nodes = nodes.clone();
         for node in nodes.clone() {
-            let steps = (document.bridge_steps_into(node).into_iter()).filter(|step| {
-                (document.placement(*step).map(|view| view.at)).is_some_and(|at| {
-                    matches!(at, PlacementAt::Held { at: HeldAt::BridgeStep { wire, .. }, .. }
-                        if (document.wire_into(wire)).is_some_and(|wire| nodes.contains(&wire.from.node)))
-                })
-            });
+            let steps =
+                (document.bridge_steps_into(node).into_iter()).filter_map(|(wire, step)| {
+                    (document.wire_into(wire))
+                        .is_some_and(|wire| nodes.contains(&wire.from.node))
+                        .then_some(step)
+                });
             nodes.extend(steps.collect::<Vec<_>>());
         }
         let nodes = &nodes;
@@ -197,7 +195,7 @@ impl PortableNodes {
             let Some(holder) = at.holder.node() else {
                 continue;
             };
-            let pos = (document.outermost_holder(nested_id).node())
+            let pos = (document.shown_as(nested_id))
                 .and_then(|holder| document.node(holder))
                 .map_or(Pos2::ZERO, |it| it.pos);
             {
@@ -330,11 +328,9 @@ impl PortableNodes {
 /// The placement `id` its graph holds off its canvas, as a UiNode of its own owned by what holds
 /// it, where the UiNode a wire's bridge goes into is; `None` for any other.
 fn held_portable(document: &Document, id: NodeId) -> Option<PortableNode> {
-    let held = document.graph_source_of(id)?.held(id)?;
-    let owner = held.at.owner(|wire| {
-        let pin = document.derived(wire.node)?.input_pin(wire.input)?;
-        Some(pin.path.slot.clone())
-    })?;
+    let graph = document.graph_source_of(id)?;
+    let held = graph.held(id)?;
+    let owner = Owner::Held(graph.held_by_slot(held.held_by)?);
     let pos = (owner.node())
         .and_then(|node| document.node(node))
         .map_or(Pos2::ZERO, |node| node.pos);

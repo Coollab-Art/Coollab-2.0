@@ -26,7 +26,8 @@ impl AuthoredId {
     }
 
     /// The id of what this UiNode makes for `key`, derived from both rather than minted, so two
-    /// peers making it each make the same one (a UiNode it owns, `coollab_formats::ui_graph::Owner`).
+    /// peers making it each make the same one (a placement nested in one of its inputs, or held
+    /// in a wire into it).
     /// It keeps its site; its counter is a stable hash of both, so a minted id is unlikely to
     /// collide with it.
     pub fn derived(self, key: &str) -> Self {

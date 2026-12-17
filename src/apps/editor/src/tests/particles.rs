@@ -22,7 +22,7 @@ use crate::document::test_support::{
     SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, location, rule_entry,
 };
 use crate::document::{
-    HeldAt, NodeId, PinKind, PlacementAt, PortableNode, PortableNodes, SceneId, StoredKind,
+    HeldBy, NodeId, PinKind, PlacementAt, PortableNode, PortableNodes, SceneId, StoredKind,
     TableAt, input_id, output_id,
 };
 use crate::errors::StatusKey;
@@ -1164,7 +1164,7 @@ fn held_renderer(editor: &TestEditor, scene: SceneId) -> Option<NodeId> {
         matches!(
             document.placement(*id).map(|view| view.at),
             Some(PlacementAt::Held {
-                at: HeldAt::Renderer,
+                held_by: HeldBy::Renderer,
                 ..
             })
         )

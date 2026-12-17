@@ -19,7 +19,7 @@ use compiler::SharedModuleResolver;
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{
     Producer, UiConnection, UiGraph, UiNode, UiNodeIndex, build_preview_graph, owned_id,
-    place_owned_defaults,
+    place_planned,
 };
 use coollab_formats::{
     BrickText, BuiltInSource, CompileTimeValues, GRAPH_UI_NODE_PIN, InputDeclaration,
@@ -100,7 +100,7 @@ pub(super) fn as_the_document_holds(
     tables: &mut AuthoredTables,
 ) -> Result<()> {
     let set: Vec<TableId> = tables.ids().collect();
-    for (node, slot, table) in place_owned_defaults(graph, scenes, None)? {
+    for (node, slot, table) in place_planned(graph, scenes, None)? {
         let id = TableId::of_unwired_input(graph.scene, node.as_authored(), &slot);
         if !set.contains(&id) {
             tables.set(id, table.cells()?);

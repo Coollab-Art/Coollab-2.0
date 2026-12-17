@@ -76,7 +76,7 @@ pub(super) use wires::{
 };
 
 use super::{
-    AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, HeldAt, HolderId,
+    AssetId, AuthoredSceneSpec, Dependencies, EntryInProject, EntrySource, Field, HeldBy, HolderId,
     NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
 };
 use compiler::particles::Dimension;
@@ -209,12 +209,33 @@ pub(super) struct StoredGraph {
 /// A placement a graph holds off its canvas, as the document stores it.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct StoredHeld {
-    pub at: HeldAt,
+    pub held_by: HeldBy<InPin<NodeId>>,
     /// Its map, a UiNode's.
     pub raw: serde_json::Value,
     /// Whether the document stores it as a document of format 14 or older did: a UiNode of its
-    /// own, on the canvas, with its owner ([`nodes::nest_flat_held`]).
+    /// own, on the canvas, with its owner ([`nodes::take_flat_held`]).
     pub of_an_older_format: bool,
+}
+
+impl StoredHeld {
+    /// `raw`, held by `held_by` as a document of format 15 or newer stores it.
+    fn new(held_by: HeldBy<InPin<NodeId>>, raw: serde_json::Value) -> Self {
+        Self {
+            held_by,
+            raw,
+            of_an_older_format: false,
+        }
+    }
+
+    /// `raw`, held by `held_by`, as a document of format 14 or older stores it: a UiNode of its
+    /// own, on the canvas, with its owner.
+    pub fn of_an_older_format(held_by: HeldBy<InPin<NodeId>>, raw: serde_json::Value) -> Self {
+        Self {
+            held_by,
+            raw,
+            of_an_older_format: true,
+        }
+    }
 }
 
 /// A scene's fields, as the Loro map holds them: what its creation writes,
@@ -245,7 +266,7 @@ enum SourceFields {
         resolution_scale: ResolutionScale,
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
-        /// Not written before format 15, nor while the scene draws with none.
+        /// Not written before format 15, nor while the scene holds no renderer.
         #[serde(default)]
         renderer: BTreeMap<String, serde_json::Value>,
     },
@@ -256,7 +277,7 @@ enum SourceFields {
         resolution_scale: ResolutionScale,
         nodes: BTreeMap<String, serde_json::Value>,
         wires: BTreeMap<String, WireFields>,
-        /// Not written before format 15, nor while the scene draws with none.
+        /// Not written before format 15, nor while the scene holds no renderer.
         #[serde(default)]
         renderer: BTreeMap<String, serde_json::Value>,
         dimension: Dimension,
@@ -695,7 +716,7 @@ fn stored_graph(
     wires: BTreeMap<String, WireFields>,
     renderer: BTreeMap<String, serde_json::Value>,
 ) -> Result<StoredGraph> {
-    let mut held = held_of(renderer, &wires)?;
+    let mut held = parse_held(renderer, &wires)?;
     let mut stored_wires = BTreeSet::new();
     let mut conversions = BTreeMap::new();
     for (key, fields) in wires {
@@ -706,7 +727,7 @@ fn stored_graph(
     let mut nodes = parse_keys(nodes)?;
     nodes::nest_flat_owned(&mut nodes, &stored_wires);
     // Held anew since, by a newer build: the newer is kept.
-    for (id, flat) in nodes::nest_flat_held(&mut nodes) {
+    for (id, flat) in nodes::take_flat_held(&mut nodes) {
         held.entry(id).or_insert(flat);
     }
     Ok(StoredGraph {
@@ -721,6 +742,8 @@ fn stored_graph(
 
 /// What the graph `scene` holds off its canvas, as a document of format 15 or newer stores it:
 /// what a document of format 14 or older stores on its canvas is read with the whole graph.
+// TODO(Serialization) read only the bridges of the wires touched: a touched wire reads the map of
+// every wire of its scene here, though `GraphSource::set_held` keeps whatever is unchanged.
 pub(super) fn held_read(doc: &LoroDoc, scene: SceneId) -> Result<BTreeMap<NodeId, StoredHeld>> {
     let renderer = match self::scene(doc, scene)?.get(RENDERER) {
         Some(ValueOrContainer::Container(Container::Map(map))) => from_loro(map.get_deep_value())?,
@@ -733,27 +756,18 @@ pub(super) fn held_read(doc: &LoroDoc, scene: SceneId) -> Result<BTreeMap<NodeId
     };
     let wires: BTreeMap<String, WireFields> =
         from_loro(scene_child(doc, scene, WIRES)?.get_deep_value())?;
-    held_of(renderer, &wires)
+    parse_held(renderer, &wires)
 }
 
 /// What a graph holds off its canvas: its renderer, held in `renderer`, and the steps of the
 /// bridge of each of `wires`.
-fn held_of(
+fn parse_held(
     renderer: BTreeMap<String, serde_json::Value>,
     wires: &BTreeMap<String, WireFields>,
 ) -> Result<BTreeMap<NodeId, StoredHeld>> {
     let mut held = BTreeMap::new();
     for (id, raw) in renderer {
-        let at = HeldAt::Renderer;
-        let of_an_older_format = false;
-        held.insert(
-            id.parse()?,
-            StoredHeld {
-                at,
-                raw,
-                of_an_older_format,
-            },
-        );
+        held.insert(id.parse()?, StoredHeld::new(HeldBy::Renderer, raw));
     }
     for (key, fields) in wires {
         let wire = wire_key_input(key)?;
@@ -761,16 +775,8 @@ fn held_of(
             let hop = (raw.get(HOP).and_then(serde_json::Value::as_u64))
                 .and_then(|hop| u8::try_from(hop).ok())
                 .with_internal_context(|| format!("step {id} of a bridge holds no hop"))?;
-            let at = HeldAt::BridgeStep { wire, hop };
-            let (raw, of_an_older_format) = (raw.clone(), false);
-            held.insert(
-                id.parse()?,
-                StoredHeld {
-                    at,
-                    raw,
-                    of_an_older_format,
-                },
-            );
+            let held_by = HeldBy::BridgeStep { wire, hop };
+            held.insert(id.parse()?, StoredHeld::new(held_by, raw.clone()));
         }
     }
     Ok(held)
@@ -857,7 +863,7 @@ pub(super) fn from_loro<T: DeserializeOwned>(value: LoroValue) -> Result<T> {
 mod tests {
     use super::nodes::node;
     use super::*;
-    use crate::document::{Owner, QualityTrade, StoredKind, input_id};
+    use crate::document::{Owner, QualityTrade, StoredKind, WireInto, input_id};
     use egui::Pos2;
     use egui_noodle::{OutPin, OutputId};
     use slots::SlotId;
@@ -955,14 +961,16 @@ mod tests {
         };
         add_wire(&doc, id, wire).unwrap();
         let owners = [
-            (renderer, Owner::Scene),
+            (renderer, Owner::Held(HeldBy::Renderer)),
             (
                 step,
-                Owner::Wire {
-                    node: target,
-                    input: SlotId::new("shape").unwrap(),
+                Owner::Held(HeldBy::BridgeStep {
+                    wire: WireInto {
+                        node: target,
+                        input: SlotId::new("shape").unwrap(),
+                    },
                     hop: 0,
-                },
+                }),
             ),
         ];
         let set = Value::Bool(BoolValue(true));
@@ -983,10 +991,10 @@ mod tests {
             graph.nodes.keys().copied().collect::<Vec<_>>(),
             [source, target]
         );
-        assert_eq!(graph.held[&renderer].at, HeldAt::Renderer);
+        assert_eq!(graph.held[&renderer].held_by, HeldBy::Renderer);
         assert_eq!(
-            graph.held[&step].at,
-            HeldAt::BridgeStep {
+            graph.held[&step].held_by,
+            HeldBy::BridgeStep {
                 wire: wire.to,
                 hop: 0
             }

@@ -35,7 +35,7 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_err
 /// a pack's own included, so every call it places is sited under its packs.
 pub(crate) struct SceneLowering<'a> {
     /// Its UiNodes and their wires; `None` for placements held on no canvas (a Switcher's, a scene
-    /// shown whole), each placed by its holder ([`Self::place_held`]).
+    /// shown whole), each placed by its holder ([`Self::place_off_canvas_reading`]).
     canvas: Option<&'a UiGraph>,
     /// The scene it places them in.
     pub(super) host: HostScene,
@@ -206,7 +206,7 @@ impl<'a> SceneLowering<'a> {
     }
 
     /// Placements of `host`, of the scenes of `scenes`, held on no canvas: each placed by its
-    /// holder ([`Self::place_held`]).
+    /// holder ([`Self::place_off_canvas_reading`]).
     pub(crate) fn held_in(host: HostScene, scenes: &'a Scenes) -> Self {
         Self::of(None, host, scenes, Vec::new(), InputsFrom::Defaults)
     }
@@ -719,14 +719,14 @@ impl<'a> SceneLowering<'a> {
     /// The placement `placement`, held on no canvas (a Switcher's clip, what one of its layers
     /// nests, a scene shown whole), into the graph, fed `passed` by its holder: what its output
     /// `output` gives, read as what feeds `into`, and its warnings, each naming it.
-    pub(crate) fn place_held(
+    pub(crate) fn place_off_canvas_reading(
         &mut self,
         graph: &mut HirGraph,
         placement: &'a Placement,
         (output, into): (&SlotPath, &SlotPath),
         passed: BTreeMap<SlotPath, Wire>,
     ) -> Result<(OutputPin<TypedAtConstruction>, Vec<Error>)> {
-        let (_, warnings) = self.place_apart(graph, placement, None, passed)?;
+        let (_, warnings) = self.place_off_canvas(graph, placement, None, passed)?;
         let id = placement.id;
         let producer = (self.read_feed(graph, Producer::Placement(id), output, None, into))
             .map_err(|error| located_on(placement, error))?;
@@ -737,7 +737,7 @@ impl<'a> SceneLowering<'a> {
     /// bridge step, a particle scene's renderer -, into the graph, fed `implicit` and `passed` by
     /// its holder, what it gives recorded as its own: its outputs, and its warnings, each naming
     /// it.
-    pub(super) fn place_apart(
+    pub(super) fn place_off_canvas(
         &mut self,
         graph: &mut HirGraph,
         placement: &'a Placement,

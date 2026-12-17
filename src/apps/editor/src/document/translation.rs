@@ -2,8 +2,8 @@
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
 use super::{
-    Document, HeldAt, HolderId, InputValues, NestedPlacement, NodeId, Placement, ProjectedNode,
-    SceneId, UiNodeKind,
+    Document, HolderId, InputValues, NestedPlacement, NodeId, Placement, ProjectedNode, SceneId,
+    UiNodeKind,
 };
 use coollab_formats::NestedUiPlacement;
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
@@ -107,19 +107,12 @@ impl Document {
                 to: index_of(wire.to.node)?,
                 to_input: input.path.clone(),
                 conversion: source.conversion(wire.to).cloned(),
-                bridge: (source.bridge_steps(wire.to).into_iter())
-                    .filter_map(|(_, step)| match step.at {
-                        HeldAt::BridgeStep { hop, .. } => {
-                            Some((hop, compiled_placement(&step.placement)))
-                        }
-                        HeldAt::Renderer => None,
-                    })
+                bridge: (source.bridge_steps(wire.to))
+                    .map(|(hop, _, step)| (hop, compiled_placement(&step.placement)))
                     .collect(),
             });
         }
-        let renderer = (source.held.values())
-            .find(|held| held.at == HeldAt::Renderer)
-            .map(|held| compiled_placement(&held.placement));
+        let renderer = (source.renderer()).map(|(_, held)| compiled_placement(&held.placement));
 
         Ok(UiGraph {
             scene,

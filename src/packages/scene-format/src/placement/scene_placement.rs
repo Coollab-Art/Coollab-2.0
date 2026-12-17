@@ -265,6 +265,17 @@ impl<Inline, Values> ScenePlacement<Inline, Values> {
         }
     }
 
+    /// Feeds `compiled` all of it: [`Self::hash_compiled`] then [`Self::hash_values`], for a holder
+    /// whose compiled code depends on every value set on it.
+    pub fn hash_whole<'v>(&'v self, compiled: &mut impl Hasher)
+    where
+        Inline: Hash,
+        &'v Values: IntoIterator<Item = (&'v SlotId, &'v Value)>,
+    {
+        self.hash_compiled(compiled);
+        self.hash_values(compiled);
+    }
+
     /// Feeds `compiled` the id and the values of it and of every placement nested in it: what its
     /// holder adds to [`Self::hash_compiled`] where those values compile.
     pub fn hash_values<'v>(&'v self, compiled: &mut impl Hasher)

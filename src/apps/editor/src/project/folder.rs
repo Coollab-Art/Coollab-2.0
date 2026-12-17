@@ -55,7 +55,8 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 ///   nothing uses, which its cleanup offers to remove, ticked by default.
 /// - 12: a wire's conversion in two halves (`read_out`, `read_in`), which an older build reads
 ///   past, losing the choice. An older project's `wire_reading` is read into them.
-/// - 13: `Owner::Wire`, a UiNode a wire's bridge places: a variant an older build refuses.
+/// - 13: the owner `wire` (`Owner::Held`), a UiNode a wire's bridge places: a variant an older
+///   build refuses.
 /// - 14: a UiNode feeding an input of its owner (a pick, a default function) nested in its
 ///   owner's map, under `owned`, with no wire: an older build would read it as missing. An older
 ///   project's owned UiNode, beside its owner with a wire into its input, is nested in its
@@ -66,7 +67,7 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 ///   and the steps of a wire's bridge under `bridge` in the wire's map, no UiNode of the canvas:
 ///   a format 14 build, reading past both, would place its own beside them and leave what the user
 ///   set on them unread. An older project's, UiNodes of the canvas owned by the scene or the wire,
-///   are held off the canvas as read (`store::nest_flat_held`).
+///   are held off the canvas as read (`store::take_flat_held`).
 pub const DOCUMENT_FORMAT: u32 = 15;
 
 #[derive(Serialize, Deserialize)]

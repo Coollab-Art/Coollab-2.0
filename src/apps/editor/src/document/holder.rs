@@ -4,7 +4,7 @@
 use super::store::{HolderKind, StoredAt};
 use super::switcher::ProjectedLayer;
 use super::{
-    Derived, DerivedEntries, Document, HeldAt, InputValues, NestedPlacement, NodeId, PlacementAt,
+    Derived, DerivedEntries, Document, HeldBy, InputValues, NestedPlacement, NodeId, PlacementAt,
     PlacementView, ProjectedNode, SceneId,
 };
 use coollab_formats::LayerId;
@@ -181,13 +181,13 @@ impl Document {
             let Some(nested) = self.nested_at(at) else {
                 break match self.placement(at).map(|view| view.at) {
                     Some(PlacementAt::InCell { .. }) => StoredAt::root(HolderKind::Clip, at.into()),
-                    Some(PlacementAt::Held { at: held_at, .. }) => {
+                    Some(PlacementAt::Held { held_by, .. }) => {
                         let older = (self.graph_source_of(at).and_then(|graph| graph.held(at)))
                             .is_some_and(|held| held.of_an_older_format);
-                        let kind = match (older, held_at) {
+                        let kind = match (older, held_by) {
                             (true, _) => HolderKind::Node,
-                            (false, HeldAt::Renderer) => HolderKind::Renderer,
-                            (false, HeldAt::BridgeStep { wire, .. }) => {
+                            (false, HeldBy::Renderer) => HolderKind::Renderer,
+                            (false, HeldBy::BridgeStep { wire, .. }) => {
                                 HolderKind::BridgeStep { wire }
                             }
                         };

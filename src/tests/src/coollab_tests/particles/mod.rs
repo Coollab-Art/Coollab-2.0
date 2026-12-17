@@ -9,7 +9,7 @@ use crate::test_definition::Authored;
 use compiler::particles::{Dimension, ParticleShape};
 use coollab_formats::ui_graph::NodeId;
 use coollab_formats::ui_graph::{
-    ImplicitRenderer, UiConnection, UiGraph, UiNode, UiNodeIndex, place_owned_defaults,
+    ImplicitRenderer, UiConnection, UiGraph, UiNode, UiNodeIndex, place_planned,
 };
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRules, ParticleScene, ParticleSceneSettings,
@@ -175,7 +175,7 @@ pub(super) fn particle_scene(
         particle_scene: graph.scene,
         renderer: SPRITES,
     };
-    place_owned_defaults(&mut graph, scenes, Some(implicit))?;
+    place_planned(&mut graph, scenes, Some(implicit))?;
     Ok(ParticleScene::new(
         graph,
         settings,

@@ -44,9 +44,10 @@ pub mod window;
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::Owner;
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, AuthoredIdMinter, Document, Edit, EntryInProject, HeldAt,
+    AssetFile, AssetId, AssetPlan, AuthoredIdMinter, Document, Edit, EntryInProject, HeldBy,
     HolderId, NewVersion, NodeId, PortableAsset, PortableNode, PortableNodes, PortableScene,
-    PortableWire, QualityTrade, SceneId, StoredKind, ValueAddress, input_id, new_scene_id,
+    PortableWire, QualityTrade, SceneId, StoredKind, ValueAddress, WireInto, input_id,
+    new_scene_id, wire_pin,
 };
 use compiler::particles::ParticleFilter;
 use coollab_formats::intrinsic_ui_node_entry;
@@ -596,21 +597,8 @@ fn add_portable_nodes(
     let owner_here = |node: NodeId| {
         (added.get(&node).copied()).or_else(|| kept_owners.contains(&node).then_some(node))
     };
-    // What the graph holds off its canvas, and what is nested in it, once the wires holding a
-    // bridge are there.
-    let (mut held, mut ordered): (Vec<PortableNode>, Vec<PortableNode>) = owners_first(nodes.nodes)
-        .into_iter()
-        .partition(|node| matches!(node.owner, Some(Owner::Scene | Owner::Wire { .. })));
-    let mut held_ids: BTreeSet<NodeId> = held.iter().map(|node| node.id).collect();
-    for node in std::mem::take(&mut ordered) {
-        match node.owner.as_ref().and_then(Owner::fed) {
-            Some((owner, _)) if held_ids.contains(&owner) => {
-                held_ids.insert(node.id);
-                held.push(node);
-            }
-            Some(_) | None => ordered.push(node),
-        }
-    }
+    let (ordered, held) = split_held(owners_first(nodes.nodes));
+    let held_ids: BTreeSet<NodeId> = held.iter().map(|node| node.id).collect();
     let (mut held_wires, mut wires): (Vec<PortableWire>, Vec<PortableWire>) =
         (nodes.wires.into_iter()).partition(|PortableWire { wire, .. }| {
             held_ids.contains(&wire.from.node) || held_ids.contains(&wire.to.node)
@@ -646,6 +634,7 @@ fn add_portable_nodes(
             conversion,
         })?;
     }
+    // Once the wires whose bridges hold some of them are there.
     for node in held {
         paste.add(ctx, node, &mut held_wires)?;
     }
@@ -664,6 +653,28 @@ fn add_portable_nodes(
     Ok(added)
 }
 
+/// `nodes`, holders first, split into those the canvas holds - its UiNodes, and the placements
+/// nested in them - and those its graph holds off it, with the placements nested in them, each
+/// part keeping their order.
+fn split_held(nodes: Vec<PortableNode>) -> (Vec<PortableNode>, Vec<PortableNode>) {
+    let mut held_ids = BTreeSet::new();
+    let (mut on_canvas, mut held) = (Vec::new(), Vec::new());
+    for node in nodes {
+        let is_held = match &node.owner {
+            Some(Owner::Held(_)) => true,
+            Some(Owner::Input { node: holder, .. }) => held_ids.contains(holder),
+            None => false,
+        };
+        if is_held {
+            held_ids.insert(node.id);
+            held.push(node);
+        } else {
+            on_canvas.push(node);
+        }
+    }
+    (on_canvas, held)
+}
+
 /// What [`add_portable_nodes`] adds each UiNode with.
 struct Paste<'a, R: Fn(SceneId) -> SceneId, O: Fn(NodeId) -> Option<NodeId>> {
     scene: SceneId,
@@ -677,8 +688,9 @@ struct Paste<'a, R: Fn(SceneId) -> SceneId, O: Fn(NodeId) -> Option<NodeId>> {
     owner_here: &'a O,
     /// The filters to set once every copy has its id.
     filters: Vec<(NodeId, ParticleFilter<NodeId>)>,
-    /// The new ids of those left out, what holds them staying behind, or nothing holding them
-    /// here: what is nested in them is left out with them.
+    /// The new ids of the placements left out, nothing here to hold them - the wire whose bridge
+    /// they route was not pasted, the scene draws with a renderer already or is no particle
+    /// scene -: what is nested in them is left out with them.
     dropped: BTreeSet<NodeId>,
 }
 
@@ -707,19 +719,23 @@ impl<R: Fn(SceneId) -> SceneId, O: Fn(NodeId) -> Option<NodeId>> Paste<'_, R, O>
             kind = StoredKind::placing_scene(packed);
         }
         let kind = ctx.document.with_slot_id_free_in(scene, kind);
-        // Owned by its owner's copy; one whose owner stays behind is a UiNode of its own.
+        // Held by its holder's copy; one whose holder stays behind is a UiNode of its own.
         let owner_here = self.owner_here;
         let owner = (node.owner).and_then(|owner| match owner {
             Owner::Input { node, input } => Some(Owner::Input {
                 node: owner_here(node)?,
                 input,
             }),
-            Owner::Wire { node, input, hop } => Some(Owner::Wire {
-                node: owner_here(node)?,
-                input,
-                hop,
-            }),
-            Owner::Scene => Some(Owner::Scene),
+            Owner::Held(HeldBy::BridgeStep { wire, hop }) => {
+                Some(Owner::Held(HeldBy::BridgeStep {
+                    wire: WireInto {
+                        node: owner_here(wire.node)?,
+                        input: wire.input,
+                    },
+                    hop,
+                }))
+            }
+            Owner::Held(HeldBy::Renderer) => Some(Owner::Held(HeldBy::Renderer)),
         });
         if (owner.as_ref().and_then(Owner::fed))
             .is_some_and(|(owner, _)| self.dropped.contains(&owner))
@@ -736,7 +752,7 @@ impl<R: Fn(SceneId) -> SceneId, O: Fn(NodeId) -> Option<NodeId>> Paste<'_, R, O>
                         && owner_here(wire.to.node) == owner.as_ref().and_then(Owner::node)
                 })
             }
-            Some(Owner::Scene | Owner::Wire { .. }) | None => None,
+            Some(Owner::Held(_)) | None => None,
         };
         match (nesting, owner) {
             (Some(nesting), Some(Owner::Input { node: owner, input })) => {
@@ -750,44 +766,23 @@ impl<R: Fn(SceneId) -> SceneId, O: Fn(NodeId) -> Option<NodeId>> Paste<'_, R, O>
                     values_set_by_owner: node.values_set_by_owner,
                 })?;
             }
-            (
-                _,
-                Some(Owner::Wire {
-                    node: to,
-                    input,
-                    hop,
-                }),
-            ) => {
-                let wire = InPin {
-                    node: to,
-                    input: input_id(input.as_str()),
+            (_, Some(Owner::Held(held_by))) => {
+                let held_by = held_by.map_wire(|wire| wire_pin(&wire));
+                // Its id derives from its holder's: one there already is this scene's own.
+                let holder_is_here = match held_by {
+                    HeldBy::BridgeStep { wire, .. } => ctx.document.wire_into(wire).is_some(),
+                    HeldBy::Renderer => {
+                        (ctx.document.scene(scene)).is_some_and(EntryInProject::is_particle_scene)
+                    }
                 };
-                // Its wire stays behind.
-                if ctx.document.wire_into(wire).is_none() || ctx.document.contains(id) {
+                if !holder_is_here || ctx.document.contains(id) {
                     self.dropped.insert(id);
                     return Ok(());
                 }
-                let at = HeldAt::BridgeStep { wire, hop };
                 ctx.apply(Edit::AddHeld {
                     id,
                     scene,
-                    at,
-                    kind,
-                })?;
-            }
-            (_, Some(Owner::Scene)) => {
-                // Into a particle scene drawing with a renderer already, or no particle scene.
-                let is_particle_scene =
-                    (ctx.document.scene(scene)).is_some_and(EntryInProject::is_particle_scene);
-                if !is_particle_scene || ctx.document.contains(id) {
-                    self.dropped.insert(id);
-                    return Ok(());
-                }
-                let at = HeldAt::Renderer;
-                ctx.apply(Edit::AddHeld {
-                    id,
-                    scene,
-                    at,
+                    held_by,
                     kind,
                 })?;
             }
@@ -890,7 +885,7 @@ fn pasted_ids(
     let mut owned = Vec::new();
     for node in nodes {
         match (&node.owner, node.kind.scene()) {
-            (Some(Owner::Scene), _) => {
+            (Some(Owner::Held(HeldBy::Renderer)), _) => {
                 let id = NodeId::placing(ui_graph::implicit_renderer_id(into));
                 added.insert(node.id, id);
             }

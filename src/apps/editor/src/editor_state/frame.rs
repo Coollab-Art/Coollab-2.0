@@ -968,7 +968,8 @@ impl EditorState {
             )
             .fix(fix),
             // TODO(Profiling) a placement nested in a UiNode, or held in a wire into it, is timed
-            // apart from it, whose badge shows its own cost alone: its badge to add them up.
+            // apart from the UiNode, whose badge shows the UiNode's own cost alone: that badge to
+            // add them up.
             Some(Location::CostliestNodes(
                 (costliest.into_iter()).map(|(node, _, _)| node).collect(),
             )),

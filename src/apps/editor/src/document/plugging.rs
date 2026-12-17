@@ -22,8 +22,9 @@ pub enum WirePlug {
     /// unless the wire chooses another; nothing when the two types are the
     /// same.
     Allowed(Offer),
-    /// It plugs through the scenes of `bridge`, placed as UiNodes the wire owns, then what `offer`
-    /// offers (`slots::Plug::Bridged`).
+    /// It plugs through the scenes of `bridge`, placed as the steps the wire holds
+    /// (`coollab_formats::ui_graph::UiConnection::bridge`), then what `offer` offers
+    /// (`slots::Plug::Bridged`).
     Bridged { bridge: Bridge, offer: Offer },
     /// It does not plug: why, and the UiNodes that could be inserted between its ends.
     Refused { error: Error, fixes: Vec<QuickFix> },

@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{HeldAt, NodeId, PlacementAt, PortableNode, input_id};
+use crate::document::{HeldBy, NodeId, PlacementAt, PortableNode, input_id};
 use coollab_formats::places_a_function;
 use egui::Vec2;
 use schemars::JsonSchema;
@@ -51,7 +51,7 @@ impl Command for ExpandIntoNode {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if let Some(PlacementAt::Held {
-            at: HeldAt::BridgeStep { wire, .. },
+            held_by: HeldBy::BridgeStep { wire, .. },
             ..
         }) = ctx.document.placement(self.node).map(|view| view.at)
         {

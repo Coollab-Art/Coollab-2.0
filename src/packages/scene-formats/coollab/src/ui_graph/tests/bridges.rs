@@ -120,8 +120,8 @@ fn into_a_stroke(source: SceneId) -> Previewed {
     previewed
 }
 
-/// The ids of the placements nested in the one wire of `graph`, its bridge's steps.
-fn wire_owned_ids(graph: &UiGraph) -> Vec<ScenePlacementId> {
+/// The ids of the steps of the bridge of the one wire of `graph`.
+fn bridge_step_ids(graph: &UiGraph) -> Vec<ScenePlacementId> {
     let [wire] = &graph.connections[..] else {
         return Vec::new();
     };
@@ -129,7 +129,7 @@ fn wire_owned_ids(graph: &UiGraph) -> Vec<ScenePlacementId> {
 }
 
 /// The scenes of the steps of the bridge of the one wire of `graph`, by their hop in it.
-fn wire_owned(graph: &UiGraph) -> BTreeMap<u8, SceneId> {
+fn bridge_step_scenes(graph: &UiGraph) -> BTreeMap<u8, SceneId> {
     let [wire] = &graph.connections[..] else {
         return BTreeMap::new();
     };
@@ -173,9 +173,9 @@ fn a_function_of_a_number_into_a_shape_compiles_through_both_scenes() {
     let scenes = bridge_scenes();
     let previewed = into_a_stroke(WAVE_ID);
     let mut placed = previewed.graph.clone();
-    place_owned_defaults(&mut placed, &scenes, None).unwrap();
+    place_planned(&mut placed, &scenes, None).unwrap();
     assert_eq!(
-        wire_owned(&placed),
+        bridge_step_scenes(&placed),
         BTreeMap::from([(0, FUNCTION_TO_CURVE_ID), (1, CURVE_TO_SHAPE_ID)])
     );
     compile_against(&previewed, &scenes).unwrap();
@@ -186,14 +186,14 @@ fn a_function_of_a_number_into_a_shape_compiles_through_both_scenes() {
 fn a_wire_s_bridge_steps_are_compiled_with_its_graph() {
     let scenes = bridge_scenes();
     let mut graph = into_a_stroke(LISSAJOUS_ID).graph;
-    place_owned_defaults(&mut graph, &scenes, None).unwrap();
+    place_planned(&mut graph, &scenes, None).unwrap();
     let before = graph.compile_hash();
     let step = graph.connections[0].bridge.get_mut(&0).unwrap();
     step.placed = Placed::Scene(FUNCTION_TO_CURVE_ID, PlacedAs::Scene);
     assert_ne!(graph.compile_hash(), before);
 }
 
-/// Without the UiNodes of its bridge, a bridged wire is refused.
+/// Without the steps of its bridge placed, a bridged wire is refused.
 #[test]
 fn a_bridged_wire_without_its_scenes_placed_is_refused() {
     let scenes = bridge_scenes();
@@ -201,31 +201,34 @@ fn a_bridged_wire_without_its_scenes_placed_is_refused() {
     assert!(build_preview_graph(&previewed.graph, previewed.shown, &scenes).is_err());
 }
 
-/// The UiNodes a wire owns follow what it plugs through: kept while another source still plugs
+/// The steps a wire holds follow what it plugs through: kept while another source still plugs
 /// through the same bridge, replaced when another bridge applies, removed with the wire.
 #[test]
-fn the_nodes_a_wire_owns_follow_its_bridge() {
+fn the_steps_a_wire_holds_follow_its_bridge() {
     let scenes = bridge_scenes();
     let mut graph = into_a_stroke(WAVE_ID).graph;
-    place_owned_defaults(&mut graph, &scenes, None).unwrap();
-    let placed_ids = wire_owned_ids(&graph);
+    place_planned(&mut graph, &scenes, None).unwrap();
+    let placed_ids = bridge_step_ids(&graph);
     assert_eq!(placed_ids.len(), 2);
 
     // Another function of a number: the same UiNodes.
     graph.nodes.push(ui_node(WAVE_ID, "another wave"));
     graph.connections[0].from = UiNodeIndex(graph.nodes.len() - 1);
-    place_owned_defaults(&mut graph, &scenes, None).unwrap();
-    assert_eq!(wire_owned_ids(&graph), placed_ids);
+    place_planned(&mut graph, &scenes, None).unwrap();
+    assert_eq!(bridge_step_ids(&graph), placed_ids);
 
     // A curve: Curve to Shape alone.
     graph.nodes.push(ui_node(LISSAJOUS_ID, "lissajous"));
     graph.connections[0].from = UiNodeIndex(graph.nodes.len() - 1);
-    place_owned_defaults(&mut graph, &scenes, None).unwrap();
-    assert_eq!(wire_owned(&graph), BTreeMap::from([(0, CURVE_TO_SHAPE_ID)]));
+    place_planned(&mut graph, &scenes, None).unwrap();
+    assert_eq!(
+        bridge_step_scenes(&graph),
+        BTreeMap::from([(0, CURVE_TO_SHAPE_ID)])
+    );
 
     graph.connections.clear();
-    place_owned_defaults(&mut graph, &scenes, None).unwrap();
-    assert!(wire_owned(&graph).is_empty());
+    place_planned(&mut graph, &scenes, None).unwrap();
+    assert!(bridge_step_scenes(&graph).is_empty());
 }
 
 /// The steps of a bridge are held at their hop whatever order they arrive in: three arriving last
@@ -242,9 +245,11 @@ fn a_bridge_s_steps_arriving_out_of_order_are_held_in_order() {
             id: bridge_step_id(node, &input, hop, scene),
             name: format!("step {hop}"),
             scene,
-            held_by: HeldBy::Wire {
-                node,
-                input: input.clone(),
+            held_by: HeldBy::BridgeStep {
+                wire: WireInto {
+                    node,
+                    input: input.clone(),
+                },
                 hop,
             },
         };

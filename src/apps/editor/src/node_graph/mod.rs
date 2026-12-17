@@ -163,14 +163,12 @@ struct NodeMenu {
 }
 
 /// `nodes` of `document` as the canvas shows them: a placement nested in an input - a function
-/// picked for it -, or held off the canvas, as what shows it (`Document::outermost_holder`), each
-/// once; none for what a Switcher's layer holds, nor for a particle scene's renderer.
+/// picked for it -, or held off the canvas, as what shows it (`Document::shown_as`), each once;
+/// none for what a Switcher's layer holds, nor for a particle scene's renderer.
 pub fn shown_nodes(document: &Document, nodes: &[NodeId]) -> Vec<NodeId> {
     let mut shown: Vec<NodeId> = Vec::new();
     for node in nodes {
-        let Some(node) =
-            (document.outermost_holder(*node).node()).filter(|node| document.node(*node).is_some())
-        else {
+        let Some(node) = document.shown_as(*node) else {
             continue;
         };
         if !shown.contains(&node) {
@@ -322,14 +320,17 @@ impl NodeGraphState {
     /// the canvas is never selected, what shows it is in its place, and a wire touching it is
     /// dropped.
     pub fn set_selection(&mut self, document: &Document, selection: Selection<NodeId>) {
-        let is_off_canvas = |node: NodeId| document.outermost_holder(node) != HolderId::Node(node);
+        let is_shown_inside_another =
+            |node: NodeId| document.outermost_holder(node) != HolderId::Node(node);
         let selection = Selection {
             nodes: (selection.nodes.into_iter())
-                .filter_map(|node| document.outermost_holder(node).node())
-                .filter(|node| document.node(*node).is_some())
+                .filter_map(|node| document.shown_as(node))
                 .collect(),
             wires: (selection.wires.into_iter())
-                .filter(|wire| !is_off_canvas(wire.from.node) && !is_off_canvas(wire.to.node))
+                .filter(|wire| {
+                    !is_shown_inside_another(wire.from.node)
+                        && !is_shown_inside_another(wire.to.node)
+                })
                 .collect(),
         };
         if let Some(&only) = single(&selection.nodes) {

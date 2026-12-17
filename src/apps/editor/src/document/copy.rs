@@ -454,7 +454,7 @@ impl Document {
     /// `outdated` it runs ([`Self::entries_used_by`]), every other UiNode running it left as it
     /// is: a new copy of `version`, and a copy of each entry between the UiNode and `outdated` -
     /// a Brick whose default it is - depending on it instead, which the UiNode then runs, and
-    /// what it holds too ([`Self::held_by`]). The project entry splits, as two ISFs share an
+    /// what it holds too ([`Self::placements_inside`]). The project entry splits, as two ISFs share an
     /// image until one updates it.
     pub fn update_only_edits(
         &self,
@@ -463,7 +463,7 @@ impl Document {
         version: NewVersion,
         library: &SceneLibrary,
     ) -> Result<Vec<Edit>> {
-        let kinds = (std::iter::once(node).chain(self.held_by(node)))
+        let kinds = (std::iter::once(node).chain(self.placements_inside(node)))
             .map(|id| {
                 let kind = (self.stored_kind(id))
                     .with_internal_context(|| format!("updating node {id}, which is not there"))?;

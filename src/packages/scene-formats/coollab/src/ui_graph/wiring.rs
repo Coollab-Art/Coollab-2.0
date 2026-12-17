@@ -57,37 +57,38 @@ impl<'a> SceneLowering<'a> {
             let source = Producer::UiNode(self.ui_node(connection.from)?.id());
             let from_interface = interface_of(&self.ui_node(connection.from)?.kind, self.scenes)?;
             let source_contract = from_interface.output_contract_at(&connection.from_output);
-            let (from, output, contract) = self.routed_through_bridge(
-                graph,
-                connection,
-                (
-                    source,
-                    connection.from_output.clone(),
-                    source_contract.cloned(),
-                ),
-                &mut warnings,
-            )?;
-            let producer = self.read_feed(graph, from, &output, reads, &connection.to_input)?;
+            let source = Feed {
+                from: source,
+                output: connection.from_output.clone(),
+                contract: source_contract.cloned(),
+            };
+            let feed = self.routed_through_bridge(graph, connection, source, &mut warnings)?;
+            let producer =
+                self.read_feed(graph, feed.from, &feed.output, reads, &connection.to_input)?;
             wired.insert(
                 connection.to_input.clone(),
-                Wire::new(producer, contract, connection.conversion.clone()),
+                Wire::new(producer, feed.contract, connection.conversion.clone()),
             );
         }
         Ok((wired, warnings))
     }
 
-    /// The scenes of the bridge of `connection` into the graph, in order: its source `from`, the
-    /// output `output` of what is placed before, of `contract`, wired into the first's input,
-    /// each one's output into the next's, their warnings onto `warnings`. Returns what then feeds
-    /// its target: the last's output, or `from` itself for a wire through no bridge.
+    /// The scenes of the bridge of `connection` into the graph, in order: its source, `feed`,
+    /// wired into the first's input, each one's output into the next's, their warnings onto
+    /// `warnings`. Returns what then feeds its target: the last's output, or `feed` itself for a
+    /// wire through no bridge.
     fn routed_through_bridge(
         &mut self,
         graph: &mut HirGraph,
         connection: &'a UiConnection,
-        from: (Producer, SlotPath, Option<OutputSlotContract>),
+        feed: Feed,
         warnings: &mut Vec<Error>,
-    ) -> Result<(Producer, SlotPath, Option<OutputSlotContract>)> {
-        let (mut from, mut output, mut contract) = from;
+    ) -> Result<Feed> {
+        let Feed {
+            mut from,
+            mut output,
+            mut contract,
+        } = feed;
         for step in connection.bridge.values() {
             let scene = step.scene(self.scenes)?;
             let interface = scene.interface().ready_or_error()?;
@@ -99,11 +100,15 @@ impl<'a> SceneLowering<'a> {
             let passed = BTreeMap::from([(into, Wire::new(producer, contract, None))]);
             output = SlotPath::of_slot(step_output);
             contract = interface.output_contract_at(&output).cloned();
-            let (_, warned) = self.place_apart(graph, step, None, passed)?;
+            let (_, warned) = self.place_off_canvas(graph, step, None, passed)?;
             warnings.extend(warned);
             from = Producer::Placement(step.id);
         }
-        Ok((from, output, contract))
+        Ok(Feed {
+            from,
+            output,
+            contract,
+        })
     }
 
     /// What the output `output` of the UiNode, or the placement nested in one, `from`, placed
@@ -123,8 +128,20 @@ impl<'a> SceneLowering<'a> {
         let at = placing_in(self.host, &self.enclosing, self.scene_render_size);
         let placed = (self.producers.get_mut(&from))
             .internal_context("it is fed by a node that has not been built yet")?;
-        let value = output_at(graph, &placed.outputs, output)
-            .with_context(|| format!("reading the wire into '{into}'"))?;
+        let value = match from {
+            Producer::UiNode(_) => output_at(graph, &placed.outputs, output, || {
+                user_error!("the node it comes from has no output '{output}'").fix(
+                    "its file no longer declares that output: move the wire to another output, or remove it",
+                )
+            })
+            .with_context(|| format!("reading the wire into '{into}'"))?,
+            // Picked for the input, or held off the canvas: no wire the user could move. Its
+            // output is not named, as it may be one only known while its scene declared it.
+            Producer::Placement(_) => output_at(graph, &placed.outputs, output, || {
+                user_error!("the scene picked for '{into}' no longer has the output it fed it from")
+                    .fix("pick its scene again for this input, or pick another one")
+            })?,
+        };
         let (Some(reads), Some(passable)) = (reads, &placed.passable) else {
             return Ok(value);
         };
@@ -161,16 +178,13 @@ fn output_at(
     graph: &mut HirGraph,
     outputs: &OutputPins,
     path: &SlotPath,
+    missing: impl Fn() -> Error,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let missing = || {
-        user_error!("the node it comes from has no output '{path}'")
-            .fix("its file no longer declares that output: move the wire to another output, or remove it")
-    };
     let mut producer = outputs
         .iter()
         .find(|(name, _)| *name == path.slot.as_str())
         .map(|(_, producer)| producer.clone())
-        .ok_or_else(missing)?;
+        .ok_or_else(&missing)?;
     let has_member = producer
         .pin_type()
         .as_data_slot()
@@ -188,4 +202,11 @@ fn output_at(
         producer = read_member(graph, producer, bundle, id)?;
     }
     Ok(producer)
+}
+
+/// An output feeding a wire: the output `output`, of `contract`, of `from`, placed before.
+struct Feed {
+    from: Producer,
+    output: SlotPath,
+    contract: Option<OutputSlotContract>,
 }

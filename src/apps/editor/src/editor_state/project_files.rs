@@ -242,8 +242,7 @@ impl EditorState {
             })
             // A Table input it gained.
             .and_then(|()| {
-                (self.document)
-                    .converge_owned_nodes_and_tables_unrecorded(Some(&self.scene_library))
+                (self.document).converge_placements_and_tables_unrecorded(Some(&self.scene_library))
             });
         if let Err(error) = applied {
             self.failed_automatic_updates.extend(tried);

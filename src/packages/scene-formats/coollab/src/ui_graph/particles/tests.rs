@@ -3,7 +3,7 @@ use crate::particle_scene::{ParticleRules, ParticleScene, ParticleSceneSettings,
 use crate::ui_graph::NodeId;
 use crate::ui_graph::UiConnection;
 use crate::ui_graph::tests::{PACK, particle_rule, with_pack, with_pack_of};
-use crate::ui_graph::{ImplicitRenderer, UiGraph, UiNodeIndex, place_owned_defaults};
+use crate::ui_graph::{ImplicitRenderer, UiGraph, UiNodeIndex, place_planned};
 use crate::ui_node_kind::graph_ui_node_pin_id;
 use crate::{BrickText, BuiltInScene, StoredKind, TableUse};
 use crate::{built_in_scenes, shipped_modules};
@@ -138,7 +138,7 @@ fn build_particle_preview_graph(
         particle_scene: ui_graph.scene,
         renderer: SPRITES,
     });
-    place_owned_defaults(&mut ui_graph, parts.scenes, implicit)?;
+    place_planned(&mut ui_graph, parts.scenes, implicit)?;
     super::build_particle_preview_graph(ParticleSceneParts {
         ui_graph: &ui_graph,
         ..parts

@@ -6,7 +6,7 @@
 use super::{all_nodes, load_shipped_entries, nodes, place, render_output, undo, wires};
 use crate::command::commands::graph::{Connect, Delete, Duplicate, ExpandBridge, SetSlotValue};
 use crate::document::test_support::{input, location};
-use crate::document::{HeldAt, NodeId, PlacementAt, WirePlug, input_id, output_id};
+use crate::document::{HeldBy, NodeId, PlacementAt, WirePlug, input_id, output_id};
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -94,7 +94,7 @@ fn a_curve_wired_into_a_shape_goes_through_curve_to_shape() {
         matches!(
             at,
             Some(PlacementAt::Held {
-                at: HeldAt::BridgeStep { wire: into, hop: 0 },
+                held_by: HeldBy::BridgeStep { wire: into, hop: 0 },
                 ..
             }) if into == wire.to
         ),

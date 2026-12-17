@@ -383,7 +383,7 @@ impl Document {
 
     /// The project's copy of the renderer drawing the particles of a particle scene placing none
     /// ([`default_particle_renderer`]), which the convergence copies once a particle scene needs
-    /// it ([`Self::converge_owned_nodes_and_tables`]); `None` while the project holds none.
+    /// it ([`Self::converge_placements_and_tables`]); `None` while the project holds none.
     pub(crate) fn implicit_renderer_copy(&self) -> Option<SceneId> {
         let renderer = default_particle_renderer().entry_id().ok()?;
         (self.copies_and_tables())

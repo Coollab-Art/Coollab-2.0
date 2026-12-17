@@ -653,15 +653,15 @@ impl<'a> CommandContext<'a> {
     }
 
     /// Makes the document hold the UiNodes each graph owns and the tables of its UiNodes' inputs
-    /// (`Document::converge_owned_nodes_and_tables`), in the command's undo entry, whichever
+    /// (`Document::converge_placements_and_tables`), in the command's undo entry, whichever
     /// command changed what they depend on.
-    fn converge_owned_nodes_and_tables(&mut self) -> Result<()> {
+    fn converge_placements_and_tables(&mut self) -> Result<()> {
         let changes = &mut self.particle_changes;
         let mut apply = |document: &mut Document, edit: Edit| {
             document.note_particle_change(&edit, changes);
             edit.apply(document)
         };
-        (self.document).converge_owned_nodes_and_tables(Some(self.library), &mut apply)
+        (self.document).converge_placements_and_tables(Some(self.library), &mut apply)
     }
 
     /// Settles what the command's edits leave the particle scenes, once
@@ -798,12 +798,12 @@ impl<'a> CommandContext<'a> {
     }
 
     /// An undo or redo step brings a UiNode back as its entry left it: without what was made
-    /// off the history since - a table, a UiNode it owns -, its interface ready only later
-    /// (`Document::converge_owned_nodes_and_tables_unrecorded`).
+    /// off the history since - a table, a placement nested in an input or held off the canvas -,
+    /// its interface ready only later (`Document::converge_placements_and_tables_unrecorded`).
     fn converge_after_a_step(&mut self) -> Result<()> {
         (self.document)
-            .converge_owned_nodes_and_tables_unrecorded(Some(self.library))
-            .context("placing what the nodes the step brought back own")
+            .converge_placements_and_tables_unrecorded(Some(self.library))
+            .context("placing what the nodes the step brought back hold")
     }
 
     /// The edit-done signal: the next command with this key starts a new
@@ -846,7 +846,7 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
         .execute_in_current_history_entry(command)
         .and_then(|outcome| {
             // First, so the renderers it holds in particle scenes are settled with it.
-            ctx.converge_owned_nodes_and_tables()?;
+            ctx.converge_placements_and_tables()?;
             ctx.settle_particle_changes()?;
             Ok(outcome)
         });

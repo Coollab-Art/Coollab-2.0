@@ -69,8 +69,8 @@ impl EditorState {
                 ),
             }
             // A scene given a Table input by another session, which this one places.
-            if let Err(error) = (self.document)
-                .converge_owned_nodes_and_tables_unrecorded(Some(&self.scene_library))
+            if let Err(error) =
+                (self.document).converge_placements_and_tables_unrecorded(Some(&self.scene_library))
             {
                 self.errors.report(
                     error.context("could not create the tables of the nodes merged in"),

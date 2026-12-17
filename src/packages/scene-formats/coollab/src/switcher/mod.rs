@@ -291,8 +291,7 @@ impl Switcher {
             (id, name).hash(&mut hasher);
             for (input, nested) in nested {
                 (input, &nested.output).hash(&mut hasher);
-                nested.placement.hash_compiled(&mut hasher);
-                nested.placement.hash_values(&mut hasher);
+                nested.placement.hash_whole(&mut hasher);
             }
         }
         for clip in self.clips_winning_their_cell().into_values() {
@@ -302,8 +301,7 @@ impl Switcher {
                 while_hidden,
             } = clip;
             (cell, while_hidden).hash(&mut hasher);
-            placement.hash_compiled(&mut hasher);
-            placement.hash_values(&mut hasher);
+            placement.hash_whole(&mut hasher);
         }
         hasher.finish()
     }
@@ -456,7 +454,7 @@ impl SwitcherScene {
                 Wire::new(below, None, None),
             ),
         ]);
-        let (composite, blend_warnings) = lowering.place_held(
+        let (composite, blend_warnings) = lowering.place_off_canvas_reading(
             graph,
             &blend.placement,
             (
@@ -550,7 +548,7 @@ impl SwitcherScene {
             })?;
         let mut body = HirGraph::new();
         let mut lowering = SceneLowering::held_in(self.host(), &self.scenes);
-        let (shown, warnings) = lowering.place_held(
+        let (shown, warnings) = lowering.place_off_canvas_reading(
             &mut body,
             placement,
             (
@@ -590,7 +588,7 @@ impl SwitcherScene {
             ),
         ]);
         let mut lowering = SceneLowering::held_in(self.host(), &self.scenes);
-        let (shown, warnings) = lowering.place_held(
+        let (shown, warnings) = lowering.place_off_canvas_reading(
             &mut body,
             placement,
             (

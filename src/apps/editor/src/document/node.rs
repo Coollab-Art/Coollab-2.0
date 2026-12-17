@@ -9,7 +9,7 @@
 use super::{Derived, DerivedEntries, GridCell, HolderId, NodeId, ProjectedNode, SceneId};
 use compiler::particles::ParticleFilter;
 pub use coollab_formats::StoredKind;
-use coollab_formats::ui_graph;
+use coollab_formats::ui_graph::{self, HeldBy, WireInto};
 use coollab_formats::{GRAPH_UI_NODE_PIN, HoldsPlaced, UiNodeKindOf, sort_in_interface_order};
 use coollab_scenes::{group_of, grouped_name};
 use egui_noodle::{Graph, InPin, InputId, OutputId};
@@ -73,11 +73,11 @@ pub type NestedPlacement = coollab_formats::NestedUiPlacement<ProjectedValues>;
 /// What holds a placement off its scene's canvas, as the clipboard carries it, beside its
 /// holder, and as a document of format 14 or older stored it, a UiNode of its own. In memory, a
 /// placement nested in an input is held by its holder ([`NestedPlacement`]), a renderer or a step
-/// of a bridge by its graph ([`HeldAt`]).
+/// of a bridge by its graph (`GraphSource::held`).
 #[derive(
     Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
-#[serde(rename_all = "snake_case")]
+#[serde(from = "StoredOwner", into = "StoredOwner")]
 pub enum Owner {
     /// The placement `node`, whose input `input` it feeds: the input's default function, or one
     /// the user picked or collapsed into it, alike, nested in it
@@ -85,16 +85,51 @@ pub enum Owner {
     /// holder as a function takes the input as an argument, ignoring it. A document of format 13
     /// or older stores it as a UiNode of its own, beside its holder, with a wire into its input.
     Input { node: NodeId, input: SlotId },
-    /// The particle scene, which draws its particles with it while it places no renderer of its
-    /// own ([`HeldAt::Renderer`]).
+    /// Its graph, as its renderer, or a wire, as a step of its bridge.
+    Held(HeldBy),
+}
+
+/// An [`Owner`] as it is written, in the shape 2.0.0-alpha.5 wrote: the renderer's holder as
+/// `scene`, a bridge step's as `wire`.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StoredOwner {
+    Input {
+        node: NodeId,
+        input: SlotId,
+    },
     Scene,
-    /// The wire into the input `input` of `node`, whose bridge it is the step `hop` of
-    /// ([`HeldAt::BridgeStep`]).
     Wire {
         node: NodeId,
         input: SlotId,
         hop: u8,
     },
+}
+
+impl From<StoredOwner> for Owner {
+    fn from(stored: StoredOwner) -> Self {
+        match stored {
+            StoredOwner::Input { node, input } => Owner::Input { node, input },
+            StoredOwner::Scene => Owner::Held(HeldBy::Renderer),
+            StoredOwner::Wire { node, input, hop } => Owner::Held(HeldBy::BridgeStep {
+                wire: WireInto { node, input },
+                hop,
+            }),
+        }
+    }
+}
+
+impl From<Owner> for StoredOwner {
+    fn from(owner: Owner) -> Self {
+        match owner {
+            Owner::Input { node, input } => StoredOwner::Input { node, input },
+            Owner::Held(HeldBy::Renderer) => StoredOwner::Scene,
+            Owner::Held(HeldBy::BridgeStep {
+                wire: WireInto { node, input },
+                hop,
+            }) => StoredOwner::Wire { node, input, hop },
+        }
+    }
 }
 
 impl Owner {
@@ -103,7 +138,7 @@ impl Owner {
     pub fn fed(&self) -> Option<(NodeId, &SlotId)> {
         match self {
             Owner::Input { node, input } => Some((*node, input)),
-            Owner::Scene | Owner::Wire { .. } => None,
+            Owner::Held(_) => None,
         }
     }
 
@@ -111,8 +146,12 @@ impl Owner {
     /// is a step of; `None` for the scene's renderer.
     pub fn node(&self) -> Option<NodeId> {
         match self {
-            Owner::Input { node, .. } | Owner::Wire { node, .. } => Some(*node),
-            Owner::Scene => None,
+            Owner::Input { node, .. }
+            | Owner::Held(HeldBy::BridgeStep {
+                wire: WireInto { node, .. },
+                ..
+            }) => Some(*node),
+            Owner::Held(HeldBy::Renderer) => None,
         }
     }
 
@@ -121,36 +160,23 @@ impl Owner {
     pub fn derived_id(&self, node: NodeId, scene: SceneId) -> Option<NodeId> {
         match self {
             Owner::Input { input, .. } => Some(super::owned_node_id(node, input, scene)),
-            Owner::Wire { input, hop, .. } => Some(NodeId::placing(ui_graph::bridge_step_id(
+            Owner::Held(HeldBy::BridgeStep {
+                wire: WireInto { input, .. },
+                hop,
+            }) => Some(NodeId::placing(ui_graph::bridge_step_id(
                 node, input, *hop, scene,
             ))),
-            Owner::Scene => None,
+            Owner::Held(HeldBy::Renderer) => None,
         }
     }
 }
 
-/// Where a placement its graph holds off its canvas is (`GraphSource::held`): nothing the user
-/// placed, the graph places it, and it goes with what holds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum HeldAt {
-    /// The renderer drawing its particle scene's particles while it places none of its own
-    /// (`ui_graph::UiGraph::renderer`).
-    Renderer,
-    /// The step `hop` of the bridge of the wire into `wire` (`ui_graph::UiConnection::bridge`).
-    BridgeStep { wire: InPin<NodeId>, hop: u8 },
-}
-
-impl HeldAt {
-    /// What [`Owner`] it is, the wire into `wire` going into the input `input` of its UiNode.
-    pub fn owner(self, input: impl FnOnce(InPin<NodeId>) -> Option<SlotId>) -> Option<Owner> {
-        match self {
-            HeldAt::Renderer => Some(Owner::Scene),
-            HeldAt::BridgeStep { wire, hop } => Some(Owner::Wire {
-                node: wire.node,
-                input: input(wire)?,
-                hop,
-            }),
-        }
+/// The pin the wire `wire` goes into, as the canvas keys it: a bridged wire's target is a whole
+/// slot ([`super::GraphSource::wire_into`] names it back).
+pub fn wire_pin(wire: &WireInto) -> InPin<NodeId> {
+    InPin {
+        node: wire.node,
+        input: input_id(wire.input.as_str()),
     }
 }
 
@@ -165,8 +191,11 @@ pub enum PlacementAt {
     Nested { owner: HolderId, input: SlotId },
     /// A clip, in the cell `cell` of the Switcher scene `scene`.
     InCell { scene: SceneId, cell: GridCell },
-    /// Held off the canvas of the authored scene `scene`, `at`.
-    Held { scene: SceneId, at: HeldAt },
+    /// Held off the canvas of the authored scene `scene`, by `held_by`.
+    Held {
+        scene: SceneId,
+        held_by: HeldBy<InPin<NodeId>>,
+    },
 }
 
 /// The way to a placement nested in an input: what holds it off any other - a canvas UiNode, a
@@ -558,12 +587,11 @@ mod tests {
                 node,
                 input: input.clone(),
             },
-            Owner::Scene,
-            Owner::Wire {
-                node,
-                input,
+            Owner::Held(HeldBy::Renderer),
+            Owner::Held(HeldBy::BridgeStep {
+                wire: WireInto { node, input },
                 hop: 1,
-            },
+            }),
         ];
         let stored = owners
             .each_ref()

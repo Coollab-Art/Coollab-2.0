@@ -1057,7 +1057,7 @@ fn a_default_function_reads_the_rows_its_holder_sets() {
     );
     let keys = SlotId::new("keys").unwrap();
     let mut owning = previewed.graph.clone();
-    place_owned_defaults(&mut owning, &scenes, None).unwrap();
+    place_planned(&mut owning, &scenes, None).unwrap();
     let keyed = &owning.nodes[0].placement().unwrap().nested[&SlotId::new("shape").unwrap()];
     let keyed = &keyed.placement;
     let declared = (keyed.values_set_by_owner)
@@ -1756,7 +1756,7 @@ fn a_graph_transition_placed_unwired_places_a_checkerboard_and_a_radial_gradient
 fn a_graph_transition_s_image_inputs_shown_alone_read_their_stand_ins() {
     let (scenes, resolved) = transition_defaults();
     let mut graph = transition_graph(&resolved);
-    place_owned_defaults(&mut graph, &scenes, None).unwrap();
+    place_planned(&mut graph, &scenes, None).unwrap();
     let owned: BTreeMap<String, SceneId> = (graph.nodes.iter())
         .filter_map(|node| {
             let function = node.nested().get(&default_function_input())?;
@@ -1802,7 +1802,7 @@ fn an_input_of_a_bundle_fails_alone_its_neighbours_planned() {
     let pair = ui_node_of(StoredKind::Input(pair), "pair");
     let pair_id = pair.id();
     graph.nodes.push(pair);
-    let plan = plan_owned_nodes(&graph, &resolved, &scenes, None).unwrap();
+    let plan = plan_placements(&graph, &resolved, &scenes, None).unwrap();
     let failed: Vec<Producer> = plan.errors.iter().map(|(node, _)| *node).collect();
     assert_eq!(failed, vec![Producer::UiNode(pair_id)]);
     let placed: Vec<SceneId> = (plan.nested.iter())
@@ -1879,7 +1879,7 @@ fn a_function_computing_a_colour_in_a_runtime_space_is_converted_on_its_wire() {
 #[test]
 fn a_default_places_nothing_into_the_arguments_its_reader_passes() {
     let graph = shown_last(vec![ui_node(GLOWING_ID, "glowing")], vec![]).graph;
-    let plan = plan_owned_nodes(&graph, &BTreeMap::new(), &glowing_scenes(), None).unwrap();
+    let plan = plan_placements(&graph, &BTreeMap::new(), &glowing_scenes(), None).unwrap();
     let placed: Vec<SceneId> = (plan.nested.iter())
         .map(|(_, _, nested)| nested.scene)
         .collect();

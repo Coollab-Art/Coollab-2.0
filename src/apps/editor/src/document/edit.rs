@@ -9,7 +9,7 @@ use super::{
     GridCell, HolderId, MappingId, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
     StoredKind, TableAt, store,
 };
-use crate::document::HeldAt;
+use crate::document::HeldBy;
 use compiler::BakeSetting;
 use compiler::particles::ParticleFilter;
 use compiler::particles::ParticleShape;
@@ -196,13 +196,13 @@ pub enum Edit {
         kind: StoredKind,
         values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     },
-    /// A placement the graph `scene` holds off its canvas, `at`: the renderer of its particle
-    /// scene, or a step of a wire's bridge, which goes with the wire. Its scene's defaults copied
-    /// as `AddNode` copies them. Recompiles.
+    /// A placement the graph `scene` holds off its canvas, by `held_by`: the renderer of its
+    /// particle scene, or a step of a wire's bridge, which goes with the wire. Its scene's
+    /// defaults copied as `AddNode` copies them. Recompiles.
     AddHeld {
         id: NodeId,
         scene: SceneId,
-        at: HeldAt,
+        held_by: HeldBy<InPin<NodeId>>,
         kind: StoredKind,
     },
     /// With what is nested in it, and every wire touching it, those the graph hides included -
@@ -744,11 +744,11 @@ impl Edit {
             Edit::AddHeld {
                 id,
                 scene,
-                at,
+                held_by,
                 kind,
             } => {
                 let graph = verify_graph(scene, "holding a node in")?;
-                if let HeldAt::BridgeStep { wire, .. } = at
+                if let HeldBy::BridgeStep { wire, .. } = held_by
                     && !graph.stored_wires.iter().any(|stored| stored.to == wire)
                 {
                     return Err(internal_error!(
@@ -757,7 +757,7 @@ impl Edit {
                     ));
                 }
                 add_placing(document, (scene, id), &kind, || {
-                    store::insert_held(loro, scene, id, at, &kind)
+                    store::insert_held(loro, scene, id, held_by, &kind)
                 })?;
             }
             Edit::RemoveNode(id) if document.switcher_source_of(id).is_some() => {
@@ -1121,7 +1121,7 @@ mod tests {
     use crate::command::History;
     use crate::document::new_scene_id;
     use crate::document::test_support::*;
-    use crate::document::{AssetFile, AuthoredIdMinter, ValueAddress, input_id};
+    use crate::document::{AssetFile, AuthoredIdMinter, ValueAddress, input_id, output_id};
     use crate::mappable_value::ValueSources;
     use crate::project::PreviewView;
     use coollab_formats::{AudioBands, BandId, InlineScene, NewBand};
@@ -1129,11 +1129,12 @@ mod tests {
     use slots::{SlotId, SlotPath};
     use std::collections::{BTreeMap, BTreeSet};
 
-    /// What the round-trip tests compare: the wires, and where every UiNode is,
-    /// what it is and the values set on its inputs.
+    /// What the round-trip tests compare: the wires, where every UiNode is, what it is and the
+    /// values set on its inputs, and the output each placement nested in an input feeds it from.
     type Shape = (
         BTreeSet<Wire<NodeId>>,
         Vec<(NodeId, Pos2, String, BTreeMap<InputId, Value>)>,
+        BTreeMap<NodeId, SlotId>,
     );
 
     fn shape(document: &Document) -> Shape {
@@ -1144,6 +1145,14 @@ mod tests {
                 .map(|(id, node)| {
                     let what = node.payload.name(document.entries());
                     (id, node.pos, what, node.payload.node.slot_values().clone())
+                })
+                .collect(),
+            (document.authored_scenes())
+                .flat_map(|(_, _, source)| {
+                    (source.nested.iter()).filter_map(|(id, at)| {
+                        let holder = source.nested_in_inputs_of(at.holder.node()?)?;
+                        Some((*id, holder.get(&at.input)?.output.clone()))
+                    })
                 })
                 .collect(),
         )
@@ -1157,6 +1166,18 @@ mod tests {
         let mut document = Document::new();
         let a = place(&mut document, &mut minter, "generator.fs");
         let b = place(&mut document, &mut minter, "post.fs");
+        let holder = place(&mut document, &mut minter, "post.fs");
+        let nested = minter.mint();
+        Edit::AddOwned {
+            id: nested,
+            owner: holder.into(),
+            input: SlotId::new("input_image").unwrap(),
+            output: output_id("main"),
+            kind: scene_kind(&mut document, "generator.fs"),
+            values_set_by_owner: BTreeMap::new(),
+        }
+        .apply(&mut document)
+        .unwrap();
         let mut history = History::new(&document);
         let c = minter.mint();
         let scene = scene(&mut document);
@@ -1198,6 +1219,10 @@ mod tests {
             },
             Edit::RemoveWire(wire(a, b, "input_image")),
             Edit::RemoveNode(c),
+            Edit::SetOwnedOutput {
+                id: nested,
+                output: output_id("another"),
+            },
         ];
         for edit in edits {
             let before = shape(&document);
@@ -1718,7 +1743,7 @@ mod tests {
         Edit::AddHeld {
             id: step,
             scene,
-            at: HeldAt::BridgeStep { wire: to, hop: 0 },
+            held_by: HeldBy::BridgeStep { wire: to, hop: 0 },
             kind: scene_kind(&mut first, "post.fs"),
         }
         .apply(&mut first)
