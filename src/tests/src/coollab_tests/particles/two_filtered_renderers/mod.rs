@@ -25,6 +25,7 @@ use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{NumberValue, Value, Vector2Value};
 use slots::{SlotId, SlotPath, SlotType};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -102,7 +103,7 @@ fn root() -> Result<UiGraph> {
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new(GRAPH_UI_NODE_PIN)?),
             conversion: None,
-            bridge: Vec::new(),
+            bridge: BTreeMap::new(),
         }],
     ))
 }

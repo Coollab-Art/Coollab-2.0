@@ -14,6 +14,7 @@ use runtime::ValueKey;
 use scene_format::{Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{DurationValue, Value};
 use slots::{SlotId, SlotPath};
+use std::collections::BTreeMap;
 
 const ROOT: SceneId = SceneId::from_raw(0);
 const EVERY: SceneId = SceneId::from_raw(1);
@@ -40,7 +41,7 @@ pub fn test() -> Result<Project> {
                 to: UiNodeIndex(1),
                 to_input: SlotPath::parse("event")?,
                 conversion: None,
-                bridge: Vec::new(),
+                bridge: BTreeMap::new(),
             }],
         ),
         shown: UiNodeIndex(1),

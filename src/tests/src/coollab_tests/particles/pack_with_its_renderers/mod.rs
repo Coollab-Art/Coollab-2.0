@@ -27,6 +27,7 @@ use runtime::ValueKey;
 use scene_format::{FileFormat, Scene, SceneHashes, SceneId, Scenes};
 use slots::prelude::{BoolValue, NumberValue, Value, Vector2Value};
 use slots::{EditingSpec, SlotId, SlotPath, SlotType, ValueType};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use utils::OptionExt;
@@ -124,7 +125,7 @@ fn fountain_graph() -> Result<UiGraph> {
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new("origin")?),
             conversion: None,
-            bridge: Vec::new(),
+            bridge: BTreeMap::new(),
         }]
         .into_iter()
         .chain(SoftDisk::wires(5, 3)?)
@@ -155,7 +156,7 @@ fn root() -> Result<UiGraph> {
             to: UiNodeIndex(1),
             to_input: SlotPath::of_slot(SlotId::new(GRAPH_UI_NODE_PIN)?),
             conversion: None,
-            bridge: Vec::new(),
+            bridge: BTreeMap::new(),
         }],
     ))
 }
