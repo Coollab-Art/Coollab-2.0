@@ -2,11 +2,12 @@
 //! column per column of clips. A click on a clip has its layer select it and the Inspector show
 //! it; a click on a layer's name shows the layer; Delete removes the clip or the layer selected.
 //! An empty cell's "+" opens the nodes menu to fill it, and a scene dragged from the Project tab
-//! fills the cell it is dropped on; a clip dragged moves. Every change is a command of
+//! fills the empty cell it is dropped on; a clip dragged moves, swapped with the clip of the cell
+//! it is dropped on. Every change is a command of
 //! `commands::switcher`, or `graph.set_slot_value` on a layer's values.
 
 use super::GridSelection;
-use crate::command::CommandQueue;
+use crate::command::{Command, CommandQueue};
 use crate::command::commands::controllers::Learn;
 use crate::command::commands::switcher::{
     AddColumn, AddLayer, FillCell, MoveClip, MoveColumn, MoveLayer, RemoveClip, RemoveColumn,
@@ -18,7 +19,7 @@ use crate::document::{
     Document, GridCell, HolderId, NodeId, SceneId, SwitcherSource, ValueAddress,
 };
 use crate::editor_state::{THUMBNAIL_SIZE, ThumbnailImage, Thumbnails};
-use crate::inspector::{slot_value_widget, while_hidden_choices};
+use crate::inspector::{slot_value_widget, while_hidden_choices, while_hidden_option};
 use crate::nodes_menu::paint_thumbnail;
 use crate::switchers_shown::{ShownClips, SwitchersShown};
 use crate::widgets::{self, Renaming, rename_in_place};
@@ -118,12 +119,12 @@ pub(super) fn show(
                     }
                 });
             }
-            if ui.button("Add a layer").clicked() {
-                context.commands.push(AddLayer {
-                    scene: context.scene,
-                    name: None,
-                });
-            }
+            let add_layer = AddLayer {
+                scene: context.scene,
+                name: None,
+            };
+            let button = egui::Button::new("Add a layer");
+            command_button_with(ui, context.commands, button, add_layer);
         });
     clicked
 }
@@ -339,7 +340,7 @@ fn show_cell(
             None
         }
     };
-    drop_targets(ui, (&painter, rect), context, (cell, clip), &response);
+    drop_targets(ui, (&painter, rect), context, cell, &response);
     clicked
 }
 
@@ -447,35 +448,26 @@ fn empty_cell_interactions(
     widgets::context_menu(response, |ui| map_to_a_controller(ui, context, cell));
 }
 
-/// What a drop onto `cell`, at `rect`, does: a clip dragged there moves into it, and an entry of
-/// the nodes menu or the Project tab fills it, when it holds none (`clip`). Either outlines it
-/// while hovering.
+/// A drop onto `cell`, at `rect`, issuing what [`cell_drop`] says it does; the cell outlined
+/// while a payload that may drop there hovers it.
 fn drop_targets(
     ui: &Ui,
     (painter, rect): (&Painter, Rect),
     context: &mut GridContext,
-    (cell, clip): (GridCell, Option<NodeId>),
+    cell: GridCell,
     response: &Response,
 ) {
-    if clip.is_none() {
-        // Refused, with why, for an entry a cell does not hold.
-        if let Some(placing) = response.dnd_release_payload::<Placing>() {
-            context.commands.push(FillCell {
-                scene: context.scene,
-                cell,
-                place: (*placing).clone(),
-            });
-        }
-        if let Some(dragged) = response.dnd_release_payload::<DraggedClip>() {
-            context.commands.push(MoveClip {
-                clip: dragged.0,
-                to: cell,
-            });
-        }
+    // Not `hovered`, always false while another widget is dragged.
+    if !response.contains_pointer() {
+        return;
     }
-    if response.dnd_hover_payload::<DraggedClip>().is_some()
-        || response.dnd_hover_payload::<Placing>().is_some()
-    {
+    let Some(drop) = cell_drop(ui.ctx(), context, cell) else {
+        return;
+    };
+    if ui.input(|input| input.pointer.any_released()) {
+        egui::DragAndDrop::clear_payload(ui.ctx());
+        context.commands.push_boxed(drop);
+    } else {
         painter.rect_stroke(
             rect,
             CORNER,
@@ -483,6 +475,32 @@ fn drop_targets(
             StrokeKind::Inside,
         );
     }
+}
+
+/// What the payload dragged does dropped onto `cell`, `None` where it may not drop: a clip moves
+/// there, swapped with the clip the cell holds, and stays on its own cell; a scene of the Project
+/// tab fills the cell when it is empty (refused, with why, for a scene a cell does not hold).
+/// Peeks at the payload: `DragAndDrop::take_payload` takes one of any type.
+fn cell_drop(
+    ctx: &egui::Context,
+    context: &GridContext,
+    cell: GridCell,
+) -> Option<Box<dyn Command>> {
+    if let Some(dragged) = egui::DragAndDrop::payload::<DraggedClip>(ctx) {
+        let from = context.switcher.clips().get(&dragged.0)?.cell;
+        let move_clip = MoveClip {
+            clip: dragged.0,
+            to: cell,
+        };
+        return (from != cell).then(|| Box::new(move_clip) as Box<dyn Command>);
+    }
+    let placing = egui::DragAndDrop::payload::<Placing>(ctx)?;
+    let fill = FillCell {
+        scene: context.scene,
+        cell,
+        place: (*placing).clone(),
+    };
+    (context.switcher.clips_in(cell).next().is_none()).then(|| Box::new(fill) as Box<dyn Command>)
 }
 
 /// The menu of the clip `clip`, in `cell`: removing it, what it does while hidden, and mapping a
@@ -496,7 +514,8 @@ fn clip_menu(response: &Response, context: &mut GridContext, (clip, cell): (Node
         ui.menu_button("While hidden", |ui| {
             let default = context.switcher.settings().while_hidden;
             for (choice, label) in while_hidden_choices(default) {
-                if ui.selectable_label(choice == while_hidden, label).clicked() {
+                let does = choice.unwrap_or(default);
+                if while_hidden_option(ui, choice == while_hidden, label, does).clicked() {
                     context.commands.push(SetWhileHidden {
                         of: WhileHiddenOf::Clip {
                             clip,

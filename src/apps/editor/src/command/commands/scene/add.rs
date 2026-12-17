@@ -1,4 +1,5 @@
 use crate::command::commands::switcher::AddLayer;
+use crate::command::commands::switcher::add_layer::verify_defaults_loaded;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -16,14 +17,14 @@ use utils::Result;
 /// Add a scene after the others - a node graph made from a template, a
 /// particle scene, or a Switcher of four columns and one layer - and show it.
 /// Answers with its id.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Clone, Hash, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Add {
     pub scene: NewScene,
 }
 
 /// What a new scene is made from.
-#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, Hash, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NewScene {
     /// A node graph, holding the Inputs and Outputs playing `template`'s
@@ -110,8 +111,12 @@ impl Command for Add {
         Ok(CommandOutput::Json(serde_json::json!({ "scene": id })).into())
     }
 
-    fn availability(&self, _ctx: &CommandContext) -> Availability {
-        Availability::Available
+    /// A Switcher waits for the library to hold what its first layer nests.
+    fn availability(&self, ctx: &CommandContext) -> Availability {
+        match self.scene {
+            NewScene::Switcher => Availability::from(&verify_defaults_loaded(ctx)),
+            NewScene::Graph { .. } | NewScene::Particles { .. } => Availability::Available,
+        }
     }
 
     fn display_name(&self) -> String {

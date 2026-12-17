@@ -170,7 +170,8 @@ mod tests {
     };
     use coollab_formats::{Audience, RuleReflection, StoredKind, has_no_function_unwired};
     use coollab_scenes::{
-        Category, CopySource, EntryLocation, GroupBox, LibraryEntry, SceneCopySource, SpotPlace,
+        Category, CopySource, EntryLocation, Group, GroupBox, LibraryEntry, SceneCopySource,
+        SpotPlace, group_of,
     };
     use runtime::{AuthoredId, UiNodePath, ValueStore};
     use slots::LibraryEntryId;
@@ -420,6 +421,17 @@ void main() { gl_FragColor = vec4(1.0); }
             failures.len(),
             failures.join("\n")
         );
+    }
+
+    /// Every group's default implementation ships and implements the group: the entry a Blend
+    /// node and a Switcher's layer place before another is picked.
+    #[test]
+    fn every_group_s_default_implementation_ships_in_the_group() {
+        let scene_library = load_scene_library();
+        for group in [Group::Blend, Group::Transition] {
+            let entry = scene_library.find(&group.default_implementation()).unwrap();
+            assert_eq!(group_of(entry.interface()), Some(group));
+        }
     }
 
     /// Every category a shipped entry declares is one of the menu's, which orders their boxes - a

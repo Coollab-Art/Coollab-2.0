@@ -1,7 +1,7 @@
 //! Editing a Switcher scene through its commands: its clips, its layers and their values, each
 //! undone, and what a project keeps of it.
 
-use super::{redo, undo};
+use super::{forget_library_files, load_entries_after_opening, redo, undo};
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{PickScene, SetSlotValue};
 use crate::command::commands::scene::{Add, NewScene};
@@ -16,6 +16,7 @@ use crate::test_harness::TestEditor;
 use coollab_formats::{
     GridColumnId, LayerId, blend_input, selection_input_id, selection_options, transition_input,
 };
+use coollab_scenes::{Group, LibraryEntry};
 use slots::prelude::{EnumValue, Value};
 use slots::{SlotId, SlotPath};
 
@@ -80,6 +81,36 @@ fn a_new_switcher_has_a_layer_with_a_transition_and_a_blend() {
             .placement(NodeId::placing(held.placement.id));
         assert!(at.unwrap().derived().interface().is_some());
     }
+}
+
+/// The editor starts with an empty library, its files loaded on a task: until the defaults of a
+/// layer's transition and blend land, neither a Switcher nor a layer can be added, and each says
+/// why; once they land, both can.
+#[test]
+fn a_switcher_and_its_layers_wait_for_the_library_to_hold_their_defaults() {
+    let mut editor = TestEditor::new();
+    let (scene, _) = add_switcher(&mut editor);
+    let defaults: Vec<LibraryEntry> = [Group::Transition, Group::Blend]
+        .map(|group| {
+            (editor.scene_library().find(&group.default_implementation()))
+                .unwrap()
+                .clone()
+        })
+        .into();
+    forget_library_files(
+        &mut editor,
+        defaults.iter().map(|entry| entry.location().clone()),
+    );
+    assert!(is_unavailable(
+        &mut editor,
+        Add {
+            scene: NewScene::Switcher
+        }
+    ));
+    assert!(is_unavailable(&mut editor, AddLayer { scene, name: None }));
+    load_entries_after_opening(&mut editor, defaults);
+    add_switcher(&mut editor);
+    editor.run_command(AddLayer { scene, name: None }).unwrap();
 }
 
 /// A cell holds only a scene: a node of a graph's own dropped on it is refused, saying why - what

@@ -11,11 +11,11 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{ArchetypePart, SlotId};
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, first_unused, order_after_last};
+use utils::{OptionExt, Result, first_unused, order_after_last, user_error};
 
 /// Add a layer on top of a Switcher's others, empty, its transition a Mix of Colors and its blend
 /// Normal: each picked as a Blend node's (`graph.pick_implementation`). Answers with its id.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Clone, Hash, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AddLayer {
     pub scene: SceneId,
@@ -44,21 +44,15 @@ impl Command for AddLayer {
             name,
             order,
         })?;
-        for (group, input, output) in [
-            (
-                Group::Transition,
-                transition_input(),
-                ArchetypePart::TransitionOutput,
-            ),
-            (Group::Blend, blend_input(), ArchetypePart::BlendOutput),
-        ] {
+        for (group, input, output) in nested_defaults() {
             nest_default(ctx, (self.scene, id), group, input, output)?;
         }
         Ok(CommandOutput::Json(serde_json::json!({ "layer": id })).into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        Availability::from(&switcher(ctx, self.scene))
+        let available = switcher(ctx, self.scene).and_then(|_| verify_defaults_loaded(ctx));
+        Availability::from(&available)
     }
 
     fn display_name(&self) -> String {
@@ -72,6 +66,37 @@ impl Command for AddLayer {
 
 impl StaticRisk for AddLayer {
     const RISK: Risk = Risk::Undoable;
+}
+
+/// What a new layer nests: each group's default implementation, in the input it goes into, from
+/// its output playing that input's part.
+fn nested_defaults() -> [(Group, SlotId, ArchetypePart); 2] {
+    [
+        (
+            Group::Transition,
+            transition_input(),
+            ArchetypePart::TransitionOutput,
+        ),
+        (Group::Blend, blend_input(), ArchetypePart::BlendOutput),
+    ]
+}
+
+/// Errs while the library lacks an entry a new layer nests ([`nested_defaults`]): the editor
+/// starts with an empty library, its files loaded on a task.
+pub(in crate::command) fn verify_defaults_loaded(ctx: &CommandContext) -> Result<()> {
+    for (group, ..) in nested_defaults() {
+        let entry = group.default_implementation();
+        if ctx.library.find(&entry).is_none() {
+            return Err(user_error!(
+                "the library has not loaded `{entry}`, the default {} of a layer, yet",
+                group.label()
+            )
+            .fix(format!(
+                "wait for the library to finish loading - if it never does, check `{entry}` is in a library folder"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Nests in `input` of the layer `layer` of the Switcher `scene` the default implementation of

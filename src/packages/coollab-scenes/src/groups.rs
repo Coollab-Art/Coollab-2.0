@@ -138,11 +138,4 @@ mod tests {
             None
         );
     }
-
-    #[test]
-    fn every_group_has_a_default_implementation() {
-        for group in [Group::Blend, Group::Transition] {
-            assert!(!group.default_implementation().path().is_empty());
-        }
-    }
 }

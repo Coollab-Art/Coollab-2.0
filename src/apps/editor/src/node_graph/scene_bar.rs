@@ -59,8 +59,8 @@ pub(super) fn show(
         }
         ui.menu_button("+", |ui| {
             for scene in commands::scene::NewScene::offered() {
-                if ui.button(scene.label()).clicked() {
-                    commands.push(commands::scene::Add { scene });
+                let add = commands::scene::Add { scene };
+                if command_button_with(ui, commands, Button::new(scene.label()), add).clicked() {
                     ui.close();
                 }
             }
