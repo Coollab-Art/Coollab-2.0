@@ -38,7 +38,7 @@ impl AuthoredId {
     }
 }
 
-/// An [`AuthoredId`] typed by what it identifies ([`authored_id_type!`]): what mints one of any
+/// An [`AuthoredId`] typed by what it identifies ([`authored_id_type!`](crate::authored_id_type!)): what mints one of any
 /// kind.
 pub trait TypedAuthoredId: Copy {
     /// Builds one from an [`AuthoredId`] the caller knows is of this kind: one the compiler

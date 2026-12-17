@@ -41,7 +41,7 @@ pub(crate) struct SceneLowering<'a> {
     pub(super) host: HostScene,
     pub(super) scenes: &'a Scenes,
     /// The pack UiNodes inlining it into the scene compiled, the outermost first, which enclose
-    /// each of its UiNodes ([`UiNodePath::enclosing`]); none for the scene compiled itself.
+    /// each of its UiNodes ([`UiNodePath::enclosing`](runtime::UiNodePath::enclosing)); none for the scene compiled itself.
     pub(super) enclosing: Vec<AuthoredId>,
     inputs: InputsFrom,
     /// What each UiNode, and each placement nested in one, placed so far gives, by its id.

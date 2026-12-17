@@ -5,7 +5,7 @@
 //! same default and editing spec until they switch to slots. An interface may be generic, an
 //! input (a Bundle, or any colour) bound to the type wired into it when placed, an output the
 //! same as it or two Tables merged ([`BoundTypes`]: what a placement makes of it is one
-//! [`Placement`], which the compile and the editor share), and may call a scene on each row of a
+//! [`Binding`], which the compile and the editor share), and may call a scene on each row of a
 //! Table, fed to an input taking a function of its columns ([`row_function_type`]). Whether
 //! a slot plugs into another, and through which [`Conversion`], is [`plug()`]'s to answer. See
 //! `247-Slot Types.md` and `248-Scenes Declare Slots.md`.

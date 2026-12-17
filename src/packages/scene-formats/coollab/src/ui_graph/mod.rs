@@ -432,7 +432,7 @@ pub struct UiGraph {
     pub connections: Vec<UiConnection>,
     /// The user's trade of quality for speed over the whole scene: what each UiNode places
     /// renders at the render size times this (times the UiNode's own
-    /// [`QualityTrade::resolution_scale`]), and its image Outputs, and the preview of any of its
+    /// [`QualityTrade::resolution_scale`](scene_format::QualityTrade::resolution_scale)), and its image Outputs, and the preview of any of its
     /// UiNodes, are stored at the render size times this, read at full size.
     pub resolution_scale: ResolutionScale,
     /// The scene each library entry its own default functions name resolves to - those its image

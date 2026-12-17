@@ -321,7 +321,7 @@ pub enum PinKind {
     Inherited,
 }
 
-/// What the user authored on a UiNode, as the document stores it: what [`UiNode::new`] takes.
+/// What the user authored on a UiNode, as the document stores it: what [`Self::into_ui_node`] makes a UiNode of.
 pub struct AuthoredUiNode {
     pub kind: StoredKind,
     pub slot_values: BTreeMap<InputId, Value>,
