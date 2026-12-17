@@ -14,6 +14,7 @@ mod color_ramp;
 mod commands;
 mod compatibility;
 mod controllers;
+mod cursor;
 mod debug_options;
 mod errors;
 mod export_dialog;
