@@ -279,7 +279,7 @@ fn connection(from: usize, output: &str, to: usize, input: &str) -> UiConnection
         to: UiNodeIndex(to),
         to_input: path(input),
         conversion: None,
-        bridge: Vec::new(),
+        bridge: BTreeMap::new(),
     }
 }
 

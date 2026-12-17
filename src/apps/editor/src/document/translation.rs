@@ -108,7 +108,12 @@ impl Document {
                 to_input: input.path.clone(),
                 conversion: source.conversion(wire.to).cloned(),
                 bridge: (source.bridge_steps(wire.to).into_iter())
-                    .map(|(_, step)| compiled_placement(&step.placement))
+                    .filter_map(|(_, step)| match step.at {
+                        HeldAt::BridgeStep { hop, .. } => {
+                            Some((hop, compiled_placement(&step.placement)))
+                        }
+                        HeldAt::Renderer => None,
+                    })
                     .collect(),
             });
         }

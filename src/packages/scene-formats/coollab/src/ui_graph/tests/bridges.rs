@@ -125,7 +125,7 @@ fn wire_owned_ids(graph: &UiGraph) -> Vec<ScenePlacementId> {
     let [wire] = &graph.connections[..] else {
         return Vec::new();
     };
-    wire.bridge.iter().map(|step| step.id).collect()
+    wire.bridge.values().map(|step| step.id).collect()
 }
 
 /// The scenes of the steps of the bridge of the one wire of `graph`, by their hop in it.
@@ -133,9 +133,8 @@ fn wire_owned(graph: &UiGraph) -> BTreeMap<u8, SceneId> {
     let [wire] = &graph.connections[..] else {
         return BTreeMap::new();
     };
-    (0..)
-        .zip(&wire.bridge)
-        .filter_map(|(hop, step)| Some((hop, step.placed.scene()?)))
+    (wire.bridge.iter())
+        .filter_map(|(hop, step)| Some((*hop, step.placed.scene()?)))
         .collect()
 }
 
@@ -189,7 +188,7 @@ fn a_wire_s_bridge_steps_are_compiled_with_its_graph() {
     let mut graph = into_a_stroke(LISSAJOUS_ID).graph;
     place_owned_defaults(&mut graph, &scenes, None).unwrap();
     let before = graph.compile_hash();
-    let step = &mut graph.connections[0].bridge[0];
+    let step = graph.connections[0].bridge.get_mut(&0).unwrap();
     step.placed = Placed::Scene(FUNCTION_TO_CURVE_ID, PlacedAs::Scene);
     assert_ne!(graph.compile_hash(), before);
 }
@@ -227,4 +226,32 @@ fn the_nodes_a_wire_owns_follow_its_bridge() {
     graph.connections.clear();
     place_owned_defaults(&mut graph, &scenes, None).unwrap();
     assert!(wire_owned(&graph).is_empty());
+}
+
+/// The steps of a bridge are held at their hop whatever order they arrive in: three arriving last
+/// first are routed through first to last.
+#[test]
+fn a_bridge_s_steps_arriving_out_of_order_are_held_in_order() {
+    let mut graph = into_a_stroke(WAVE_ID).graph;
+    let node = graph.nodes[1].id();
+    let input = SlotId::new("shape").unwrap();
+    let scenes = [WAVE_ID, LISSAJOUS_ID, STROKE_ID];
+    for hop in [2, 1, 0] {
+        let scene = scenes[usize::from(hop)];
+        let held = HeldToPlace {
+            id: bridge_step_id(node, &input, hop, scene),
+            name: format!("step {hop}"),
+            scene,
+            held_by: HeldBy::Wire {
+                node,
+                input: input.clone(),
+                hop,
+            },
+        };
+        super::super::owned::hold(&mut graph, &held).unwrap();
+    }
+    let routed: Vec<SceneId> = (graph.connections[0].bridge.values())
+        .filter_map(|step| step.placed.scene())
+        .collect();
+    assert_eq!(routed, scenes);
 }

@@ -88,7 +88,7 @@ impl<'a> SceneLowering<'a> {
         warnings: &mut Vec<Error>,
     ) -> Result<(Producer, SlotPath, Option<OutputSlotContract>)> {
         let (mut from, mut output, mut contract) = from;
-        for step in &connection.bridge {
+        for step in connection.bridge.values() {
             let scene = step.scene(self.scenes)?;
             let interface = scene.interface().ready_or_error()?;
             let (input, step_output) = bridge_step_pins(interface)

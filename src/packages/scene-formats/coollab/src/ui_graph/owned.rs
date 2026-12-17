@@ -661,7 +661,7 @@ pub fn place_owned_defaults(
         ui_graph.renderer = None;
     }
     for wire in &mut ui_graph.connections {
-        wire.bridge.retain(|step| !is_removed(step.id));
+        wire.bridge.retain(|_, step| !is_removed(step.id));
     }
     for held in held {
         hold(ui_graph, &held)?;
@@ -673,21 +673,23 @@ pub fn place_owned_defaults(
 }
 
 /// Holds `held` in what holds it in `ui_graph`: the scene, or the wire it is a step of, at its rank.
-fn hold(ui_graph: &mut UiGraph, held: &HeldToPlace) -> Result<()> {
+pub(super) fn hold(ui_graph: &mut UiGraph, held: &HeldToPlace) -> Result<()> {
     let placement = held.to_placement();
-    let HeldBy::Wire { node, input, hop } = &held.held_by else {
-        ui_graph.renderer = Some(placement);
-        return Ok(());
-    };
-    let to = (ui_graph.nodes.iter()).position(|ui_node| ui_node.id() == *node);
-    let wire = (ui_graph.connections.iter_mut()).find(|wire| {
-        Some(wire.to.0) == to && wire.to_input.slot == *input && wire.to_input.member.is_root()
-    });
-    let wire = wire.with_internal_context(|| {
-        format!("routing the wire into '{input}' of node {node}, which is gone")
-    })?;
-    let at = usize::from(*hop).min(wire.bridge.len());
-    wire.bridge.insert(at, placement);
+    match &held.held_by {
+        HeldBy::Scene => ui_graph.renderer = Some(placement),
+        HeldBy::Wire { node, input, hop } => {
+            let to = (ui_graph.nodes.iter()).position(|ui_node| ui_node.id() == *node);
+            let wire = (ui_graph.connections.iter_mut()).find(|wire| {
+                Some(wire.to.0) == to
+                    && wire.to_input.slot == *input
+                    && wire.to_input.member.is_root()
+            });
+            let wire = wire.with_internal_context(|| {
+                format!("routing the wire into '{input}' of node {node}, which is gone")
+            })?;
+            wire.bridge.insert(*hop, placement);
+        }
+    }
     Ok(())
 }
 
@@ -713,7 +715,7 @@ fn nest(
         }
         Producer::Placement(id) => id,
     };
-    let steps = (ui_graph.connections.iter_mut()).flat_map(|wire| wire.bridge.iter_mut());
+    let steps = (ui_graph.connections.iter_mut()).flat_map(|wire| wire.bridge.values_mut());
     let placement = (ui_graph.nodes.iter_mut())
         .flat_map(UiNode::outermost_placements_mut)
         .chain(ui_graph.renderer.iter_mut())
@@ -751,7 +753,7 @@ impl OwnedNodesView for UiGraph {
         let renderer = (self.renderer.iter()).map(|renderer| apart(renderer, HeldBy::Scene));
         let steps = (self.connections.iter()).flat_map(|wire| {
             let node = self.nodes.get(wire.to.0).map(UiNode::id);
-            (0..).zip(&wire.bridge).filter_map(move |(hop, step)| {
+            (wire.bridge.iter()).filter_map(move |(&hop, step)| {
                 let held_by = HeldBy::Wire {
                     node: node?,
                     input: wire.to_input.slot.clone(),

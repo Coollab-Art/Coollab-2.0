@@ -313,7 +313,7 @@ fn only_an_unwired_renderer_draws_the_particles() {
         to: UiNodeIndex(2),
         to_input: SlotPath::of_slot(SlotId::new("particles").unwrap()),
         conversion: None,
-        bridge: Vec::new(),
+        bridge: BTreeMap::new(),
     });
     assert!(renderers(&ui_graph).is_empty());
     let (graph, warnings) =
@@ -373,7 +373,7 @@ fn graph_of_words(nodes: Vec<StoredKind>) -> UiGraph {
             to: UiNodeIndex(index),
             to_input: SlotPath::of_slot(graph_ui_node_pin_id()),
             conversion: None,
-            bridge: Vec::new(),
+            bridge: BTreeMap::new(),
         })
         .collect();
     ui_graph

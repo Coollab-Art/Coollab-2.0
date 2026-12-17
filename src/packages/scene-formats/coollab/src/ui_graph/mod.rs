@@ -359,10 +359,11 @@ pub struct UiConnection {
     /// made); `None` for each part's default. One no longer offered - the
     /// types changed - falls back to the default, with a warning.
     pub conversion: Option<Conversion>,
-    /// The placements of the scenes its bridge routes it through, in order (`slots::Bridge`): its
-    /// source wired into the first's input, each one's output into the next's, the last's into its
-    /// target, with `conversion`. Empty for a wire plugging as it is. Nested in it: gone with it.
-    pub bridge: Vec<Placement>,
+    /// The placements of the scenes its bridge routes it through, by their hop (`slots::Bridge`):
+    /// its source wired into the first's input, each one's output into the next's, the last's into
+    /// its target, with `conversion`. Empty for a wire plugging as it is. Nested in it: gone with
+    /// it.
+    pub bridge: BTreeMap<u8, Placement>,
 }
 
 impl Hash for UiConnection {
@@ -376,7 +377,8 @@ impl Hash for UiConnection {
             bridge,
         } = self;
         (from, from_output, to, to_input, conversion).hash(compiled);
-        for step in bridge {
+        for (hop, step) in bridge {
+            hop.hash(compiled);
             step.hash_compiled(compiled);
             step.hash_values(compiled);
         }
@@ -394,7 +396,7 @@ impl UiConnection {
             to,
             to_input: SlotPath::parse(input)?,
             conversion: None,
-            bridge: Vec::new(),
+            bridge: BTreeMap::new(),
         })
     }
 }
@@ -437,7 +439,7 @@ impl UiGraph {
 
     /// The placements it holds off its canvas: its renderer, then each step of its wires' bridges.
     pub fn held(&self) -> impl Iterator<Item = &Placement> {
-        (self.renderer.iter()).chain(self.connections.iter().flat_map(|wire| &wire.bridge))
+        (self.renderer.iter()).chain(self.connections.iter().flat_map(|wire| wire.bridge.values()))
     }
 }
 
