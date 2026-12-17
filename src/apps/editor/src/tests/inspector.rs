@@ -102,38 +102,8 @@ fn first_number(editor: &TestEditor) -> Pos2 {
 /// frame (`TestEditor::step` reports that move as the OS does); the first
 /// must go past egui's drag threshold, which starts the drag.
 fn drag_by(editor: &mut TestEditor, press: Pos2, moves: &[Vec2]) -> Vec<egui::ViewportCommand> {
-    let mut events = vec![
-        egui::Event::PointerMoved(press),
-        primary_button(press, true),
-    ];
-    events.extend(
-        moves
-            .iter()
-            .map(|moved| egui::Event::PointerMoved(press + *moved)),
-    );
-    events.push(primary_button(press, false));
-    let commands = frames(editor, events);
-    editor.settle();
-    commands
-}
-
-/// A frame per event: the viewport commands each frame sent, in order. No
-/// settling: a drag still held never settles.
-fn frames(editor: &mut TestEditor, events: Vec<egui::Event>) -> Vec<egui::ViewportCommand> {
-    let mut commands = Vec::new();
-    for event in events {
-        editor.ui().event(event);
-        editor.step();
-        if let Some(viewport) = editor
-            .ui()
-            .output()
-            .viewport_output
-            .get(&egui::ViewportId::ROOT)
-        {
-            commands.extend(viewport.commands.iter().cloned());
-        }
-    }
-    commands
+    let positions: Vec<Pos2> = moves.iter().map(|moved| press + *moved).collect();
+    editor.drag_frame_by_frame(press, &positions, press)
 }
 
 fn number_on(editor: &TestEditor, node: NodeId) -> f64 {
@@ -245,14 +215,11 @@ fn typing_left_untouched_keeps_the_value_unrounded() {
     editor.settle();
     set_spin_button(&mut editor, 0, 0.4);
     let at = first_number(&editor);
-    frames(
-        &mut editor,
-        vec![
-            egui::Event::PointerMoved(at),
-            primary_button(at, true),
-            primary_button(at, false),
-        ],
-    );
+    editor.frame_per_event(vec![
+        egui::Event::PointerMoved(at),
+        primary_button(at, true),
+        primary_button(at, false),
+    ]);
     editor.settle();
     editor.ui().key_press(egui::Key::Enter);
     editor.settle();
@@ -315,14 +282,11 @@ fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
     let mut editor = TestEditor::new();
     place_value(&mut editor, "value.number");
     let start = first_number(&editor);
-    let pressed = frames(
-        &mut editor,
-        vec![
-            egui::Event::PointerMoved(start),
-            primary_button(start, true),
-            egui::Event::PointerMoved(start + egui::vec2(30.0, 0.0)),
-        ],
-    );
+    let pressed = editor.frame_per_event(vec![
+        egui::Event::PointerMoved(start),
+        primary_button(start, true),
+        egui::Event::PointerMoved(start + egui::vec2(30.0, 0.0)),
+    ]);
     assert!(pressed.contains(&egui::ViewportCommand::CursorVisible(false)));
     editor
         .run_command(canvas::Select {
@@ -337,10 +301,10 @@ fn the_cursor_comes_back_when_the_dragged_number_goes_away() {
         "the number is no longer drawn, only the scene's resolution scale"
     );
     let end = start + egui::vec2(40.0, 0.0);
-    let released = frames(
-        &mut editor,
-        vec![egui::Event::PointerMoved(end), primary_button(end, false)],
-    );
+    let released = editor.frame_per_event(vec![
+        egui::Event::PointerMoved(end),
+        primary_button(end, false),
+    ]);
     assert!(released.contains(&egui::ViewportCommand::CursorVisible(true)));
 }
 

@@ -16,9 +16,9 @@ use control::{ControlKind, Takeover, VirtualController};
 use coollab_formats::{
     AudioBands, BandId, InlineScene, spectrum_frequency_in_hertz, spectrum_position,
 };
-use egui::{Modifiers, PointerButton, Pos2, Rect};
+use egui::{PointerButton, Pos2, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
-use egui_noodle::{OutPin, Wire, testing};
+use egui_noodle::{OutPin, Wire};
 use slots::SlotId;
 use slots::prelude::{FrequencyValue, NumberValue, Value, band_span_in_hertz};
 use std::collections::BTreeSet;
@@ -475,15 +475,11 @@ fn on_band(editor: &TestEditor, index: usize, position: f64) -> Pos2 {
     )
 }
 
-/// Drags from `from` by `by` of the spectrum's width, a frame per move.
+/// Drags from `from` by `by` of the spectrum's width.
 fn drag(editor: &mut TestEditor, from: Pos2, by: f64) {
     let width = editor.ui().get_by_label(SPECTRUM_LABEL).rect().width();
     let to = from + egui::vec2(by as f32 * width, 0.0);
-    for event in testing::drag(from, to, PointerButton::Primary, Modifiers::NONE) {
-        editor.ui().event(event);
-        editor.step();
-    }
-    editor.settle();
+    editor.drag(from, to);
 }
 
 fn center_slot(band: BandId) -> String {
