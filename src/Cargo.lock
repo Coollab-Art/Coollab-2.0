@@ -2063,7 +2063,7 @@ dependencies = [
 
 [[package]]
 name = "egui-noodle"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "eframe",
  "egui",

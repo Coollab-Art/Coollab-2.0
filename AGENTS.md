@@ -54,7 +54,7 @@ Apps live in `src/apps/`:
 
 **Licensing**: the apps, the `tests` app, `coollab-formats` and `coollab-scenes` are GPL-3.0-or-later, every other crate is BSL-1.0 (`LICENSE` at the root has the split, each `Cargo.toml` its `license`). Every crate is `publish = false` until it's actually released on crates.io.
 
-Shared code lives in `src/packages/`. One of them, `egui-noodle` (the node-graph canvas), is a generic crate that knows nothing about Coollab, meant to be published on its own one day. Read its `AGENTS.md` before working in it.
+Shared code lives in `src/packages/`. One of them, `egui-noodle` (the node-graph canvas), is a generic canvas of nodes and wires that knows nothing about Coollab, which the editor fills. Read its `AGENTS.md` before working in it.
 
 The test suite lives at `src/tests/` - you will use it **a lot**, this is how we develop all our new features; see our TDD workflow and test-authoring rules in [guidelines/testing.md](guidelines/testing.md).
 

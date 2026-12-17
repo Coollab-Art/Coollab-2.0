@@ -97,7 +97,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         events: &mut Vec<CanvasEvent<I>>,
     ) {
         let selection_before = self.selection.clone();
-        self.selection.retain_shown(graph, content);
+        self.selection.retain_in(graph);
         self.press_on_widget(graph, content, interaction, events);
         self.advance_gesture(graph, content, interaction, style, events);
         self.press_on_background(graph, interaction, events);
