@@ -15,6 +15,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- 🤏 The cursor becomes a pointing hand over everything you can click - checkboxes, dropdowns, collapsing headers, the Switcher's cells - not only over buttons.
+
 ## 2.0.0-alpha.6 Switcher
 
 ### Highlights

@@ -16,7 +16,7 @@ pub fn point_at_clickable(ctx: &Context) {
     let Some(cursor) = ctx.global_style().visuals.interact_cursor else {
         return;
     };
-    if ctx.dragged_id().is_some() {
+    if ctx.dragged_id().is_some() || ctx.pointer_hover_pos().is_none() {
         return;
     }
     let hovered: Vec<egui::Id> =
@@ -26,6 +26,10 @@ pub fn point_at_clickable(ctx: &Context) {
     // TODO(Editor) the keyframe editor, the colour ramp and the audio levels' plot are one
     // clickable strip each, all of it showing the hand: show it only over their keys, stops
     // and bands, and over the empty strip only where a click adds one.
+    // HACK(Editor) `Sense::FOCUSABLE` stands for "a control" only because egui's own surfaces
+    // happen to sense clicks without it. The root fix is egui showing `interact_cursor` itself, in
+    // `Response`, for every enabled widget sensing clicks, as it does for a `Button` - an upstream
+    // PR -, after which this whole module goes.
     let over_control = hovered.into_iter().any(|id| {
         ctx.read_response(id).is_some_and(|response| {
             response.enabled() && response.sense.senses_click() && response.sense.is_focusable()
@@ -39,6 +43,7 @@ pub fn point_at_clickable(ctx: &Context) {
 #[cfg(test)]
 mod tests {
     use super::point_at_clickable;
+    use crate::test_harness::primary_button;
     use egui::{CursorIcon, Event, Pos2, RawInput, Rect, Sense, Ui, pos2, vec2};
 
     const AREA: Rect = Rect::from_min_max(pos2(10.0, 10.0), pos2(60.0, 40.0));
@@ -99,13 +104,10 @@ mod tests {
 
     #[test]
     fn a_drag_shows_no_hand() {
-        let press = Event::PointerButton {
-            pos: INSIDE,
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        };
-        let moves = [press, Event::PointerMoved(pos2(50.0, 30.0))];
+        let moves = [
+            primary_button(INSIDE, true),
+            Event::PointerMoved(pos2(50.0, 30.0)),
+        ];
         assert_eq!(
             cursor_over(Sense::click_and_drag(), &moves, |_| {}),
             CursorIcon::Default
