@@ -12,6 +12,7 @@ use runtime::{AuthoredId, Key, UiNodePath};
 use slots::EditingSpec;
 use slots::prelude::{ColorValue, DurationValue, Value};
 use slots::{AcceptedEncodings, AlphaEncoding, ClockRole, ColorAccepts, InheritedRole, Role};
+use std::time::Duration;
 use utils::{OptionExt, Result, internal_error};
 
 /// One layer of a Switcher (`OpSwitcher`): it shows the clip in the column its selection names,
@@ -45,7 +46,17 @@ pub struct HirSwitcher {
 }
 
 /// How long a transition lasts until the user says otherwise.
-pub const DEFAULT_TRANSITION_DURATION_IN_SECONDS: f64 = 0.2;
+const DEFAULT_TRANSITION_DURATION: Duration = Duration::from_millis(200);
+
+/// What a transition's duration starts as, and the range its control spans, in seconds as a
+/// duration's numbers are. Its own default rather than a duration's, whose zero would make every
+/// switch an instant cut and the transition dead on arrival for anyone who just picks one.
+pub fn transition_duration_default() -> (Value, EditingSpec) {
+    (
+        Value::Duration(DurationValue::from_duration(DEFAULT_TRANSITION_DURATION)),
+        EditingSpec::of_soft_range(0.0, 10.0),
+    )
+}
 
 /// One clip of a switcher (`runtime`'s `Clip`).
 #[derive(Debug, Clone)]
@@ -228,13 +239,10 @@ impl HirSwitcher {
     /// builds rather than declares.
     pub fn set_transition(&mut self, transition: Option<Box<dyn ErasedHirNode>>) {
         self.transition_duration = transition.is_some().then(|| {
-            // Its own default rather than a duration's, whose zero would make every switch an
-            // instant cut and the transition dead on arrival for anyone who just picks one.
+            let (default, editing_spec) = transition_duration_default();
             InputPin::new_accepting_cpu_value("transition_duration")
-                .with_default(Value::Duration(DurationValue::from_seconds_f64(
-                    DEFAULT_TRANSITION_DURATION_IN_SECONDS,
-                )))
-                .with_editing_spec(EditingSpec::of_soft_range(0.0, 10.0))
+                .with_default(default)
+                .with_editing_spec(editing_spec)
         });
         self.transition = transition.map(|transition| {
             Callee::body(
