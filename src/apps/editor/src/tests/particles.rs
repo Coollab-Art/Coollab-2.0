@@ -67,16 +67,21 @@ pub(super) fn place_spray(editor: &mut TestEditor, scene: SceneId) -> NodeId {
 
 /// The rule of the library file `file`, placed in `scene`.
 fn place_rule(editor: &mut TestEditor, scene: SceneId, file: &str) -> NodeId {
-    let rule = editor.node(AddNode {
-        placing: entry_id(file).into(),
+    let rule = place_entry(editor, scene, entry_id(file));
+    editor.settle();
+    rule
+}
+
+/// The library entry `entry`, placed in `scene`.
+fn place_entry(editor: &mut TestEditor, scene: SceneId, entry: LibraryEntryId) -> NodeId {
+    editor.node(AddNode {
+        placing: entry.into(),
         place_at: PlaceAt::Free {
             scene,
             top_left: Pos2::ZERO,
         },
         input: None,
-    });
-    editor.settle();
-    rule
+    })
 }
 
 /// Whether the preview, exported, shows anything but black.
@@ -213,33 +218,14 @@ fn the_nodes_menu_offers_the_shipped_rules_in_a_particle_scene() {
 fn never_die_and_init_lifetime_turn_each_other_off() {
     let mut editor = TestEditor::new();
     let shipped = load_shipped_particle_rules(&mut editor);
-    let named = |name: &str| {
-        (shipped.iter())
-            .find(|(shipped_name, _)| shipped_name == name)
-            .map(|(_, id)| id.clone())
-            .unwrap()
-    };
+    let named = |name: &str| shipped_named(&shipped, name);
     let particles = add_particle_scene(&mut editor);
-    editor.node(AddNode {
-        placing: named("Spawn at Rate").into(),
-        place_at: PlaceAt::Free {
-            scene: particles,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
+    place_entry(&mut editor, particles, named("Spawn at Rate"));
     for (placed, placing) in [
         ("Init Lifetime", "Never Die"),
         ("Never Die", "Init Lifetime"),
     ] {
-        let node = editor.node(AddNode {
-            placing: named(placed).into(),
-            place_at: PlaceAt::Free {
-                scene: particles,
-                top_left: Pos2::ZERO,
-            },
-            input: None,
-        });
+        let node = place_entry(&mut editor, particles, named(placed));
         editor.settle();
         let rule = (editor.scene_library().find(&named(placing)))
             .and_then(|entry| Some(entry.rule()?.declaration.clone()))
@@ -264,31 +250,12 @@ fn never_die_and_init_lifetime_turn_each_other_off() {
 fn the_shape_of_a_shipped_rule_lists_the_shipped_shapes() {
     let mut editor = TestEditor::new();
     let shipped = load_shipped_bricks(&mut editor, |_| true);
-    let named = |name: &str| {
-        (shipped.iter())
-            .find(|(shipped_name, _)| shipped_name == name)
-            .map(|(_, id)| id.clone())
-            .unwrap()
-    };
+    let named = |name: &str| shipped_named(&shipped, name);
     let particles = add_particle_scene(&mut editor);
     // A system without a spawner does not compile.
-    editor.node(AddNode {
-        placing: named("Spawn at Rate").into(),
-        place_at: PlaceAt::Free {
-            scene: particles,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
+    place_entry(&mut editor, particles, named("Spawn at Rate"));
     for rule in ["Attractor to an SDF", "Constrain to an SDF"] {
-        let node = editor.node(AddNode {
-            placing: named(rule).into(),
-            place_at: PlaceAt::Free {
-                scene: particles,
-                top_left: Pos2::ZERO,
-            },
-            input: None,
-        });
+        let node = place_entry(&mut editor, particles, named(rule));
         editor.settle();
         let shape = (editor.document())
             .function_input(node, &SlotId::new("shape").unwrap())
@@ -310,6 +277,14 @@ fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<(String, LibraryE
     load_shipped_bricks(editor, |entry| {
         entry.to_place().is_ok_and(|to_place| to_place.is_rule())
     })
+}
+
+/// The id of the shipped entry `name`, among `shipped`.
+fn shipped_named(shipped: &[(String, LibraryEntryId)], name: &str) -> LibraryEntryId {
+    (shipped.iter())
+        .find(|(shipped_name, _)| shipped_name == name)
+        .map(|(_, id)| id.clone())
+        .unwrap()
 }
 
 /// The Bricks we ship that `keep` keeps, read into the editor's library with every module we
@@ -1548,28 +1523,30 @@ fn paste_rule_holding(
 }
 
 /// Color over Life places its colour's default, a Color Ramp passed as a function of the age,
-/// which owns nothing for its argument (report 2026-12-16-ecf183ba).
+/// which owns nothing for its argument - once its rule has reflected, after Spray and Vortex as in
+/// the report's scene (2026-12-16-ecf183ba).
 #[test]
 fn color_over_life_places_its_ramp_in_a_particle_scene() {
     let mut editor = TestEditor::new();
     let shipped = load_shipped_particle_rules(&mut editor);
-    let named = |name: &str| {
-        (shipped.iter())
-            .find(|(shipped_name, _)| shipped_name == name)
-            .map(|(_, id)| id.clone())
-            .unwrap()
-    };
     let particles = add_particle_scene(&mut editor);
+    let mut placed = Vec::new();
     for rule in ["Spray", "Vortex", "Color over Life"] {
-        let placed = editor.try_run_command(AddNode {
-            placing: named(rule).into(),
-            place_at: PlaceAt::Free {
-                scene: particles,
-                top_left: Pos2::ZERO,
-            },
-            input: None,
-        });
+        placed.push(place_entry(
+            &mut editor,
+            particles,
+            shipped_named(&shipped, rule),
+        ));
         editor.settle();
-        assert!(matches!(placed, Ok(CommandCompletion::Done(_))), "{rule}: {placed:?}");
     }
+    let color_over_life = placed[2];
+    let nested = editor
+        .document()
+        .nested_in_inputs_of(color_over_life)
+        .unwrap();
+    let ramp = &nested
+        .get(&SlotId::new("color").unwrap())
+        .unwrap()
+        .placement;
+    assert!(ramp.nested.is_empty(), "{:?}", ramp.nested.keys());
 }

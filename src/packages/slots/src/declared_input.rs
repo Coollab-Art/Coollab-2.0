@@ -525,7 +525,8 @@ pub type StandIn = dyn Fn(Option<&Role>, &LeafType) -> Result<Option<LibraryEntr
 /// input playing a role, of a type (`None` where none does); a picker's default function the one
 /// it declares, else its stand-in; a user error on a picker of a single value with neither. Each
 /// leaf is `read_by` what the file kind says: [`Carrier::Code`] for a Brick's, whose code reads it
-/// in the encoding it declares (`LeafInput::code_encoding`).
+/// in the encoding it declares (`LeafInput::code_encoding`) - but a part of the clock, always data,
+/// and a function, always code.
 pub fn declared_input_slots(
     declared: &[DeclaredInput],
     read_by: Carrier,
@@ -718,9 +719,13 @@ impl DeclaredInput {
         let mut slot = match &self.declared_type {
             DeclaredType::Table(table) => self.table_slot(&table.named()?)?,
             DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Generic(_) => {
-                // Its caller passes a part of its clock as data, whatever reads it.
-                let read_by = match self.role {
-                    Some(DeclaredInputRole::Clock(_)) => Carrier::Data,
+                // Its caller passes a part of its clock as data, whatever reads it; a function is
+                // code its reader calls, even in a reader taking its values as data (a particle
+                // rule's), so a scene placed into it passes it the arguments it is called with
+                // (`373-Rule Function Inputs.md`).
+                let read_by = match (self.role, &self.declared_type) {
+                    (Some(DeclaredInputRole::Clock(_)), _) => Carrier::Data,
+                    (_, DeclaredType::Function(_)) => Carrier::Code,
                     _ => read_by,
                 };
                 self.slot_without_role(read_by, widget)?
@@ -1165,6 +1170,24 @@ mod tests {
             slots[2].fields(Dimension::Two).default,
             Value::default_of_value_type(ValueType::Number)
         );
+    }
+
+    /// A particle rule reads its values as data but calls its functions: a scene placed into a
+    /// function input is passed the arguments it is called with (report 2026-12-16-ecf183ba).
+    #[test]
+    fn a_function_is_read_by_code_where_values_are_data() {
+        let declared = read(
+            r#"[
+                {"id": "color", "type": {"parameters": ["Percentage"], "returns": {"type": "Color", "space": "linear_srgb"}}},
+                {"id": "strength", "type": {"value_type": "Number"}}
+            ]"#,
+        );
+        let slots = declared_input_slots(&declared, Carrier::Data, &|_, _| Ok(None)).unwrap();
+        let carriers = |slot: &InputSlot| -> Vec<Carrier> {
+            slot.contract.leaves().map(LeafInput::carrier).collect()
+        };
+        assert_eq!(carriers(&slots[0]), [Carrier::Code]);
+        assert_eq!(carriers(&slots[1]), [Carrier::Data]);
     }
 
     #[test]

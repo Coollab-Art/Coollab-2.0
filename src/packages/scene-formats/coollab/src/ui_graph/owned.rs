@@ -25,7 +25,6 @@ use slots::{
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 use table::AuthoredTable;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
@@ -44,11 +43,14 @@ pub trait PlacementsView {
     /// Whether `node` holds a table for its input `slot`.
     fn holds_table(&self, node: Producer, slot: &SlotPath) -> bool;
 
-    /// Whether the input `input` of `node`, a UiNode or a placement held apart, is an argument of
-    /// the function every wire out of it passes it as: what reads it passes that input, so nothing
-    /// is placed into it. Never asked of a nested placement, whose arguments the planner reads off
-    /// the input holding it.
+    /// Whether the input `input` of `node` is an argument of the function every wire out of it
+    /// passes it as: what reads it passes that input, so nothing is placed into it.
     fn is_function_argument(&self, node: Producer, input: &SlotId) -> bool;
+
+    /// Whether the interface of `node` - what [`Self::is_function_argument`] reads its inputs
+    /// by - is known: nothing is placed into one before it is, a rule still reflecting, or
+    /// failing.
+    fn is_interface_ready(&self, node: Producer) -> bool;
 
     /// Its wires plugging through a bridge, the scenes in `scenes`.
     fn bridged_wires(&self, scenes: &Scenes) -> Vec<BridgedWire>;
@@ -204,7 +206,7 @@ pub struct DefaultToPlace {
     pub scene: SceneId,
     /// The output it is wired from into `input`.
     pub output: SlotId,
-    /// The values its default sets on its inputs ([`UiNode::values_set_by_owner`]).
+    /// The values its default sets on its inputs ([`Placement::values_set_by_owner`]).
     pub values: BTreeMap<SlotId, serde_json::Value>,
     /// The functions placed into its own inputs, each owned by it.
     pub nested: Vec<DefaultToPlace>,
@@ -229,19 +231,6 @@ pub fn plan_placements(
     implicit: Option<ImplicitRenderer>,
 ) -> Result<PlacementPlan> {
     let holders = graph.holders();
-    let by_id: BTreeMap<Producer, &ViewedHolder<_>> =
-        (holders.iter()).map(|holder| (holder.id, holder)).collect();
-    // A placement nested in an input passes what that input reads it as, from the interfaces its
-    // default was planned with (`arguments_passed_by`): its holder's own may still be loading, a
-    // rule's reflection.
-    let is_function_argument = |node: Producer, input: &SlotId| match by_id.get(&node) {
-        Some(nested @ ViewedHolder {
-            at: ViewedAt::Nested { holder, input: held_in },
-            ..
-        }) => (by_id.get(holder))
-            .is_some_and(|holder| nested_arguments(scenes, holder, held_in, nested).contains(input)),
-        _ => graph.is_function_argument(node, input),
-    };
     let mut plan = PlacementPlan::default();
     let (bridge_steps, bridge_errors) = bridge_steps(graph, owned_entry_copies, scenes);
     plan.errors
@@ -256,7 +245,7 @@ pub fn plan_placements(
             ViewedAt::Nested { holder, input } => {
                 scene_gone
                     || graph.wired_into(*holder, input) != Some(node.id)
-                    || is_function_argument(*holder, input)
+                    || graph.is_function_argument(*holder, input)
             }
             ViewedAt::Held(HeldBy::Renderer) => {
                 scene_gone
@@ -333,6 +322,11 @@ pub fn plan_placements(
         }
     }
     for node in kept() {
+        // Its defaults wait for what tells which of their inputs it passes arguments
+        // (`373-Rule Function Inputs.md`).
+        if !graph.is_interface_ready(node.id) {
+            continue;
+        }
         // A step of a wire's bridge takes the wire into the input its bridge routes it into.
         let routed_input = match node.id {
             Producer::Placement(id) => bridge_steps.get(&id).map(|step| &step.routed_input),
@@ -341,7 +335,7 @@ pub fn plan_placements(
         let is_fed = |input: &SlotId| {
             routed_input == Some(input)
                 || node.value_set_by_owner(input).is_some()
-                || is_function_argument(node.id, input)
+                || graph.is_function_argument(node.id, input)
                 || (graph.wired_into(node.id, input)).is_some_and(|from| !removed.contains(&from))
         };
         if let ViewedKind::UiNode(UiNodeKind::Input(input)) = node.kind {
@@ -407,31 +401,6 @@ pub fn plan_placements(
 
 fn at(node: Producer) -> String {
     node.to_string()
-}
-
-/// The inputs of `nested`, nested in the input `input` of `holder`, that input passes as the
-/// arguments of the function it reads it as ([`arguments_passed_by`]), from their scenes'
-/// interfaces: none while one is not loaded, or where that input reads its value or refuses it.
-fn nested_arguments<A>(
-    scenes: &Scenes,
-    holder: &ViewedHolder<A>,
-    input: &SlotId,
-    nested: &ViewedHolder<A>,
-) -> Vec<SlotId> {
-    let holder_interface = match holder.kind {
-        ViewedKind::UiNode(UiNodeKind::Input(own)) => own.own_interface().ok().map(Arc::new),
-        _ => (holder.kind.placed_entry()).and_then(|entry| scenes.interface(entry).cloned()),
-    };
-    let Some(slot) = (holder_interface.as_deref()).and_then(|it| it.input(input.as_str())) else {
-        return Vec::new();
-    };
-    let Some(entry) = nested.kind.placed_entry() else {
-        return Vec::new();
-    };
-    let (Some(name), Some(interface)) = (scenes.name(entry), scenes.interface(entry)) else {
-        return Vec::new();
-    };
-    arguments_passed_by(slot, name, interface).unwrap_or_default()
 }
 
 /// A placement of a scene a wire's bridge routes it through ([`HeldBy::BridgeStep`]).
@@ -882,13 +851,18 @@ impl PlacementsView for UiGraph {
         false
     }
 
+    // Built against the scenes it is planned with, which hold each interface it reads.
+    fn is_interface_ready(&self, _: Producer) -> bool {
+        true
+    }
+
     fn bridged_wires(&self, scenes: &Scenes) -> Vec<BridgedWire> {
         declared_bridged_wires(self, scenes)
     }
 }
 
 /// The table the Table input `input` of a UiNode holds as placed: the rows `set` - its holder's
-/// default sets them ([`UiNode::values_set_by_owner`]) -, else those its input declares, else
+/// default sets them ([`Placement::values_set_by_owner`]) -, else those its input declares, else
 /// none (`AuthoredTable::of_declared`). `None` for an input taking no Table.
 pub fn placed_table(
     input: &InputSlot,

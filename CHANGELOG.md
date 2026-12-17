@@ -16,6 +16,9 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 ### All changes
 
 - 🐛 A transition scene of your own picked for a Switcher's layer crossfades: the switch cut instantly, the layer still reading the output of the transition it replaced. A blend scene of your own picked for a layer failed with an internal error, for the same reason.
+- 🐛 Adding Color over Life to a particle scene works again: it failed with an error about the nodes placed for the inputs of others.
+- 💥 A particle rule of your own taking a function that returns a colour must say the colour `space` its code reads it in, as a Brick's input already must: the rule shows an error until it does.
+- 🤏 Fewer freeze reports to send: a freeze like one already reported in the session is no longer offered again, and a freeze caused by a heavy preview just after a project opens is no longer offered at all.
 - 🤏 The cursor becomes a pointing hand over everything you can click - checkboxes, dropdowns, collapsing headers, the Switcher's cells - not only over buttons.
 
 ## 2.0.0-alpha.6 Switcher

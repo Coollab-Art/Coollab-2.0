@@ -6,6 +6,7 @@
 //! placements' inputs, after each command, and after what changes it off the history
 //! ([`Document::converge_placements_and_tables`]).
 
+use super::Derived;
 use super::scene::{GraphSource, NestedAt};
 use super::{
     Document, Edit, HolderId, NodeId, ProjectedValues, StoredKind, input_id, output_id, wire_pin,
@@ -421,17 +422,28 @@ impl PlacementsView for PlanView<'_> {
     }
 
     fn is_function_argument(&self, node: Producer, input: &SlotId) -> bool {
-        let source = self.source;
-        let id = node_of(node);
-        let derived = match source.node(id) {
-            Some(node) => Some(node.payload.derived()),
-            None => (source.placement_off_canvas(id)).map(|placement| &placement.values.derived),
-        };
-        derived.is_some_and(|derived| derived.is_function_argument(input))
+        (self.derived_of(node)).is_some_and(|derived| derived.is_function_argument(input))
+    }
+
+    fn is_interface_ready(&self, node: Producer) -> bool {
+        (self.derived_of(node)).is_some_and(|derived| derived.interface().is_some())
     }
 
     fn bridged_wires(&self, _: &Scenes) -> Vec<BridgedWire> {
         self.source.bridged_wires()
+    }
+}
+
+impl PlanView<'_> {
+    /// What the projection derived of the UiNode or the placement `node`.
+    fn derived_of(&self, node: Producer) -> Option<&Derived> {
+        let id = node_of(node);
+        match self.source.node(id) {
+            Some(node) => Some(node.payload.derived()),
+            None => {
+                (self.source.placement_off_canvas(id)).map(|placement| &placement.values.derived)
+            }
+        }
     }
 }
 
