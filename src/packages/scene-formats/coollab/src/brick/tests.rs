@@ -514,20 +514,28 @@ fn its_graph_compiles() {
             r#"type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "generator.output"}]"#,
         )
         .replace("fn main()", "fn main(p: vec2f)");
-    let brick = BrickText::new(image).with_modules(shipped_modules());
+    compiled_as_a_root(image, "white").unwrap();
+}
+
+/// The Brick `text` compiled as the app compiles a scene's, named `name`.
+fn compiled_as_a_root(
+    text: String,
+    name: &'static str,
+) -> utils::Result<compiler::Compiled> {
+    let brick = BrickText::new(text).with_modules(shipped_modules());
     let tasks = Tasks::new(Config {
         worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
         ..Config::default()
     })
     .unwrap();
-    let compiled = tasks.run_and_wait("compile", |task| async move {
+    let compiled = tasks.run_and_wait("compile", move |task| async move {
         let (graph, _) = brick
-            .build_graph("white", &BoundSlots::default(), &task)
+            .build_graph(name, &BoundSlots::default(), &task)
             .await?;
         compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
     });
     tasks.shutdown();
-    compiled.unwrap();
+    compiled
 }
 
 /// An input declaring a part of its caller's clock plays it, whichever its place among the
@@ -559,20 +567,68 @@ fn main() -> f32 { return time() * speed(); }
             slots::ClockRole::CurrentTime
         )))
     );
-    let brick = BrickText::new(text.to_owned()).with_modules(shipped_modules());
-    let tasks = Tasks::new(Config {
-        worker_stack_size: Some(shader_utils::NAGA_STACK_SIZE),
-        ..Config::default()
-    })
-    .unwrap();
-    let compiled = tasks.run_and_wait("compile", |task| async move {
-        let (graph, _) = brick
-            .build_graph("time", &BoundSlots::default(), &task)
-            .await?;
-        compiler::compile_root(Box::new(graph), CompileDebugOptions::current(), &task).await
-    });
-    tasks.shutdown();
-    compiled.unwrap();
+    compiled_as_a_root(text.to_owned(), "time").unwrap();
+}
+
+/// An input declaring the render size plays it, read by its code as the `Size2D` it declares; one
+/// declaring its aspect ratio plays that; each is the role's own slot, under its id; the graph
+/// reading them compiles.
+#[test]
+fn inputs_declaring_the_render_size_and_its_aspect_ratio_play_them() {
+    let text = r#"
+```json5
+{
+    inputs: [
+        {id: "size", type: "Size2D", role: "render_size"},
+        {id: "aspect", type: "Number", role: "render_aspect_ratio"},
+    ],
+    outputs: [{id: "main", type: "Number", role: "generator.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 { return size().x / aspect(); }
+```
+"#;
+    let brick = read(text).unwrap();
+    let input = |id: &str| {
+        (brick.inputs.iter())
+            .find(|input| input.contract.id.as_str() == id)
+            .unwrap()
+    };
+    let render_size = slots::InheritedRole::render_size();
+    let size = input("size");
+    assert_eq!(
+        size.contract.role,
+        Some(slots::Role::Inherited(render_size.clone()))
+    );
+    assert_eq!(size.contract.slot_type(), render_size.slot_type());
+    assert_eq!(
+        input("aspect").contract.role,
+        Some(slots::Role::Inherited(
+            slots::InheritedRole::RenderAspectRatio
+        ))
+    );
+    compiled_as_a_root(text.to_owned(), "aspect").unwrap();
+}
+
+/// An input playing an inherited role declaring a type its value does not read as is refused:
+/// an aspect ratio is no size.
+#[test]
+fn an_input_playing_an_inherited_role_declares_a_type_its_value_reads_as() {
+    let text = r#"
+```json5
+{
+    inputs: [{id: "aspect", type: "Size2D", role: "render_aspect_ratio"}],
+    outputs: [{id: "main", type: "Number", role: "generator.output"}],
+}
+```
+
+```wgsl
+fn main() -> f32 { return aspect().x; }
+```
+"#;
+    assert!(read(text).is_err());
 }
 
 const TRANSLATE: &str =

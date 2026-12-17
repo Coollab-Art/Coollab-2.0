@@ -6,7 +6,8 @@ use crate::{
     CodeEncoding, ColorAccepts, ColorSpaceId, Condition, CoordinateFrame, DeclaredType, Dimension,
     DirectionRemap, Domain, EditingSpec, Encoding, Form, GenericName, InheritedRole, InputFields,
     InputPart, InputSlot, InputSlotContract, Interface, LeafInput, LeafType, OptionId,
-    RadianceUnit, ReadPoint, Role, SlotId, SlotType, TimeEncodingUnit, ValueType, ValueTypeFamily,
+    RadianceUnit, ReadPoint, Role, SlotId, SlotType, SubtypeReading, TimeEncodingUnit, ValueType,
+    ValueTypeFamily,
     read_by_dimension, read_optional_by_dimension,
 };
 use crate::{
@@ -87,31 +88,32 @@ pub enum Widget {
 }
 
 /// A role an input declares it plays, written by its name: an archetype's input part
-/// (`modifier.input`), a part of its caller's clock (`current_time`), which its caller gives it
-/// as a graph's Time is - still a pin, dimmed, which a wire overrides - or `particle_shape`
+/// (`modifier.input`), an inherited role a file may name ([`declarable_inherited_roles`]: a part
+/// of its caller's clock, `current_time`, the render size...), which its caller gives it as a
+/// graph's Time is - still a pin, dimmed, which a wire overrides - or `particle_shape`
 /// ([`Role::ParticleShape`]).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
 #[serde(try_from = "String")]
 pub enum DeclaredInputRole {
     Part(InputPart),
-    Clock(ClockRole),
+    Inherited(InheritedRole),
     ParticleShape,
 }
 
 impl DeclaredInputRole {
-    pub fn role(self) -> Role {
+    pub fn role(&self) -> Role {
         match self {
             DeclaredInputRole::Part(part) => Role::Archetype(part.part()),
-            DeclaredInputRole::Clock(clock) => Role::Inherited(InheritedRole::Clock(clock)),
+            DeclaredInputRole::Inherited(role) => Role::Inherited(role.clone()),
             DeclaredInputRole::ParticleShape => Role::ParticleShape,
         }
     }
 
     /// The archetype part it is, if one.
-    pub fn archetype_part(self) -> Option<InputPart> {
+    pub fn archetype_part(&self) -> Option<InputPart> {
         match self {
-            DeclaredInputRole::Part(part) => Some(part),
-            DeclaredInputRole::Clock(_) | DeclaredInputRole::ParticleShape => None,
+            DeclaredInputRole::Part(part) => Some(*part),
+            DeclaredInputRole::Inherited(_) | DeclaredInputRole::ParticleShape => None,
         }
     }
 }
@@ -122,11 +124,25 @@ impl TryFrom<String> for DeclaredInputRole {
         if name == Role::ParticleShape.to_string() {
             return Ok(DeclaredInputRole::ParticleShape);
         }
-        if let Some(clock) = ClockRole::iter().find(|clock| clock.slot_id().as_str() == name) {
-            return Ok(DeclaredInputRole::Clock(clock));
+        if let Some(role) =
+            declarable_inherited_roles().find(|role| role.slot_id().as_str() == name)
+        {
+            return Ok(DeclaredInputRole::Inherited(role));
         }
         InputPart::try_from(name).map(DeclaredInputRole::Part)
     }
+}
+
+/// The inherited roles a file may name for an input to play: those a scene reads of what its
+/// caller is shown at. The others only a caller's own machinery reads (`viewed_arguments`,
+/// `output_storage`, `placement`), or need more than a name (`audio`, its history).
+fn declarable_inherited_roles() -> impl Iterator<Item = InheritedRole> {
+    (ClockRole::iter().map(InheritedRole::Clock)).chain([
+        InheritedRole::CurrentDate,
+        InheritedRole::render_size(),
+        InheritedRole::RenderAspectRatio,
+        InheritedRole::TickProgress,
+    ])
 }
 
 /// What an input declares it starts at ([`DeclaredInput::default`]).
@@ -597,8 +613,7 @@ impl DeclaredInput {
 
     /// Whether it plays an archetype's input part.
     pub fn plays_a_part(&self) -> bool {
-        self.role
-            .is_some_and(|role| role.archetype_part().is_some())
+        (self.role.as_ref()).is_some_and(|role| role.archetype_part().is_some())
     }
 
     /// The widget it shows while nothing is wired into it: the one it writes; else a function
@@ -618,14 +633,14 @@ impl DeclaredInput {
             (Some(widget), _) => Ok((widget, None)),
             (None, true) => Ok((Widget::Function, None)),
             (None, false) => {
-                let is_subject = (self.role.and_then(DeclaredInputRole::archetype_part))
+                let is_subject = (self.role.as_ref().and_then(DeclaredInputRole::archetype_part))
                     .is_some_and(|input_part| input_part.part().is_subject());
                 // A generic one starting at a value keeps its value widget whatever it is bound
                 // to: Multiply's `b: 1` multiplies a position by 1, as it multiplies a number.
                 if !is_subject || (self.is_bound_generic && self.writes_a_default_value()) {
                     return Ok((Widget::Value, None));
                 }
-                let role = self.role.map(DeclaredInputRole::role);
+                let role = self.role.as_ref().map(DeclaredInputRole::role);
                 Ok(
                     match stand_in(role.as_ref(), &self.slot_type(Dimension::Two)?)? {
                         Some(entry) => (Widget::Function, Some(entry)),
@@ -698,8 +713,11 @@ impl DeclaredInput {
     }
 
     fn slot(&self, read_by: Carrier, stand_in: &StandIn) -> Result<InputSlot> {
+        if let Some(DeclaredInputRole::Inherited(role)) = &self.role {
+            return self.inherited_slot(role);
+        }
         let (widget, subject_stand_in) = self.widget(stand_in)?;
-        let role = self.role.map(DeclaredInputRole::role);
+        let role = self.role.as_ref().map(DeclaredInputRole::role);
         if self.writes_a_field_per_dimension() && !self.declared_type.follows_dimension() {
             return Err(user_error!(
                 "it writes a field per dimension, `2d` and `3d`, but its type is the same in both"
@@ -720,19 +738,17 @@ impl DeclaredInput {
         let mut slot = match &self.declared_type {
             DeclaredType::Table(table) => self.table_slot(&table.named()?)?,
             DeclaredType::Value(_) | DeclaredType::Function(_) | DeclaredType::Generic(_) => {
-                // Its caller passes a part of its clock as data, whatever reads it; a function is
-                // code its reader calls, even in a reader taking its values as data (a particle
-                // rule's), so a scene placed into it passes it the arguments it is called with
-                // (`373-Rule Function Inputs.md`).
-                let read_by = match (self.role, &self.declared_type) {
-                    (Some(DeclaredInputRole::Clock(_)), _) => Carrier::Data,
-                    (_, DeclaredType::Function(_)) => Carrier::Code,
+                // A function is code its reader calls, even in a reader taking its values as
+                // data (a particle rule's), so a scene placed into it passes it the arguments it
+                // is called with (`373-Rule Function Inputs.md`).
+                let read_by = match &self.declared_type {
+                    DeclaredType::Function(_) => Carrier::Code,
                     _ => read_by,
                 };
                 self.slot_without_role(read_by, widget)?
             }
         };
-        if let Some(role) = self.role {
+        if let Some(role) = &self.role {
             slot.contract = slot.contract.with_role(role.role());
         }
         if let Some(ByDimension::Each(_)) = &self.written_default {
@@ -802,6 +818,46 @@ impl DeclaredInput {
 
     /// Its slot: its leaf in each dimension where it follows the dimension, its default and
     /// identity held in their 3D form, its fields each dimension's (`InputSlot::fields`).
+    /// Its slot playing the inherited `role`: the role's own, under its id and its label, which a
+    /// caller fills as any slot of that role. Its code reads it as the type it declares, which a
+    /// value of the role's converts into keeping it: a render size as a `Size2D`.
+    fn inherited_slot(&self, role: &InheritedRole) -> Result<InputSlot> {
+        let given = role.slot_type();
+        let given = (given.single_value_type()).with_internal_context(|| {
+            format!("the {role} role passes no single value, which no input declares")
+        })?;
+        let follows = self.declared_type.follows_dimension();
+        for dimension in [Dimension::Two, Dimension::Three] {
+            let read = self.slot_type(dimension)?;
+            let keeps_it = *read.form() == Form::Value
+                && given.subtype_reading(*read.value_type()) == Some(SubtypeReading::Kept);
+            if !keeps_it {
+                return Err(user_error!(
+                    "it plays the {role} role, a {}, but declares a {}",
+                    given.label(),
+                    SlotType::Leaf(read)
+                )
+                .fix(format!("declare it a {}", given.label())));
+            }
+            if !follows {
+                break;
+            }
+        }
+        let mut slot = InputSlot::of_inherited_role(role.clone());
+        slot.contract.id = self.id.clone();
+        let written = |field: &Option<ByDimension<String>>, dimension| {
+            field.as_ref().map(|field| field.get(dimension).clone())
+        };
+        slot.fields = ByDimension::try_build(follows, |dimension| {
+            Ok(InputFields {
+                label: written(&self.label, dimension),
+                description: written(&self.description, dimension),
+                ..slot.fields(dimension).clone()
+            })
+        })?;
+        Ok(slot)
+    }
+
     fn slot_without_role(&self, read_by: Carrier, widget: Widget) -> Result<InputSlot> {
         let follows = self.declared_type.follows_dimension();
         let held_in = if follows {

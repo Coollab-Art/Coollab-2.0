@@ -12,7 +12,7 @@ use runtime::{
 use slots::prelude::{
     DateValue, ImageSizeValue, ImageStorageValue, IntegerValue, Value, Vector2Value, glam::DVec2,
 };
-use slots::{ColorLosses, InheritedRole, Stored};
+use slots::{ColorLosses, InheritedRole, Stored, render_aspect_ratio};
 use std::collections::BTreeMap;
 use utils::{Error, ImageSize, Result, user_error};
 
@@ -277,6 +277,7 @@ pub(crate) fn role_values(
             InheritedRole::OutputStorage => Value::ImageStorage(ImageStorageValue(output_storage)),
             InheritedRole::Clock(role) => clock.value_of(*role),
             InheritedRole::RenderSize { .. } => Value::ImageSize(ImageSizeValue(render_size)),
+            InheritedRole::RenderAspectRatio => render_aspect_ratio(render_size),
             InheritedRole::CurrentDate => Value::Date(date.clone()),
             InheritedRole::TickProgress => Value::Percentage(Clock::FULLY_ADVANCED_TICK_PROGRESS),
             InheritedRole::Placement => Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT)),

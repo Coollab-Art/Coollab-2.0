@@ -4,7 +4,7 @@ use crate::pin::{
     InputPin, InputPinGroup, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress,
     OutputPinSpec, OutputPins, PinType, StaticPinKind, TypedAtConstruction,
 };
-use crate::roles::{RoleProducers, connect_role_inputs, role_input};
+use crate::roles::{RoleProducers, connect_derived_role_inputs, connect_role_inputs, role_input};
 use runtime::operations::prelude::{DtyImageSize, WithDataType};
 use runtime::{EntryDeclaration, ValueKey};
 use slots::EditingSpec;
@@ -265,7 +265,7 @@ impl HirGraph {
             let contract = &slot.contract;
             match contract.role.as_ref().and_then(Role::inherited) {
                 Some(role) => {
-                    roles = roles.with(role.clone(), self.role_parameter(role));
+                    roles = roles.with_parameter(role.clone(), self.role_parameter(role));
                     after_a_role = true;
                 }
                 None if !after_a_role => {
@@ -358,14 +358,17 @@ impl HirGraph {
     }
 
     /// Connects each of `node`'s unplugged pins playing an inherited role to
-    /// the graph's parameter of that role, declared if need be. A pin whose
-    /// type is not its role's stays unplugged, which codegen reports.
+    /// the graph's parameter of that role, declared if need be - but one
+    /// derived from a role `node` is given otherwise, which is derived from
+    /// that (`connect_derived_role_inputs`). A pin whose type is not its
+    /// role's stays unplugged, which codegen reports.
     fn forward_roles(&mut self, node: &mut dyn InputPinGroup) {
         // TODO(Slots) a callee's `for_outputs` names its own outputs, so a
         // render size for some of them should not be the parent's: the parent
         // should declare its own render size, for the outputs it plugs them
         // into.
-        let forwarded = connect_role_inputs(node, |role| Some(self.role_parameter(role)));
+        let forwarded = connect_derived_role_inputs(self, node)
+            .and_then(|()| connect_role_inputs(node, |role| Some(self.role_parameter(role))));
         if let Err(error) = forwarded {
             self.keep_adding_error(
                 error.context("forwarding a node's role pin to the graph's parameter"),

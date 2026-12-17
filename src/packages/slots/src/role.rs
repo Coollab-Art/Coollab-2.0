@@ -9,7 +9,8 @@ use std::borrow::Cow;
 use std::fmt;
 use std::time::Duration;
 use strum::IntoEnumIterator;
-use utils::{Error, Result, user_error};
+use crate::prelude::{NumberValue, Value};
+use utils::{Error, ImageSize, Result, user_error};
 
 /// What part a slot plays: it decides who fills it and which archetype its
 /// scene has. A type never implies a role: a deadline and the current time
@@ -102,6 +103,9 @@ pub enum InheritedRole {
     RenderSize {
         for_outputs: Vec<SlotId>,
     },
+    /// The width of the size its caller renders at over its height. Derived from the render size
+    /// ([`Self::derived_from`]) wherever a call gives its callee one, so the two never disagree.
+    RenderAspectRatio,
     /// How far between two ticks the frame falls, for a scene stepped at a
     /// fixed rate to interpolate.
     TickProgress,
@@ -345,6 +349,7 @@ impl InheritedRole {
             InheritedRole::Clock(role) => role.slot_id(),
             InheritedRole::CurrentDate => SlotId::normalized_from("current_date"),
             InheritedRole::RenderSize { .. } => SlotId::normalized_from("render_size"),
+            InheritedRole::RenderAspectRatio => SlotId::normalized_from("render_aspect_ratio"),
             InheritedRole::TickProgress => SlotId::normalized_from("tick_progress"),
             InheritedRole::OutputStorage => SlotId::normalized_from("output_storage"),
             InheritedRole::Placement => SlotId::normalized_from("placement"),
@@ -360,6 +365,7 @@ impl InheritedRole {
             InheritedRole::Clock(role) => role.label(),
             InheritedRole::CurrentDate => "Date",
             InheritedRole::RenderSize { .. } => "Render Size",
+            InheritedRole::RenderAspectRatio => "Render Aspect Ratio",
             InheritedRole::TickProgress => "Tick Progress",
             InheritedRole::OutputStorage => "Output Storage",
             InheritedRole::Placement => "Placement",
@@ -427,6 +433,23 @@ impl InheritedRole {
         }
     }
 
+    /// The role its value is computed from, wherever a call gives its callee that role and not
+    /// this one: the render size, for its aspect ratio.
+    pub fn derived_from(&self) -> Option<InheritedRole> {
+        match self {
+            InheritedRole::RenderAspectRatio => Some(InheritedRole::render_size()),
+            InheritedRole::Clock(_)
+            | InheritedRole::CurrentDate
+            | InheritedRole::RenderSize { .. }
+            | InheritedRole::TickProgress
+            | InheritedRole::OutputStorage
+            | InheritedRole::Placement
+            | InheritedRole::ViewedArguments
+            | InheritedRole::ViewedValues
+            | InheritedRole::Audio { .. } => None,
+        }
+    }
+
     /// What a driver gives for it.
     fn driver_value(&self) -> DriverValue {
         let single = DriverValue::Single;
@@ -434,6 +457,7 @@ impl InheritedRole {
             InheritedRole::Clock(role) => single(role.value_type(), role.driver_encoding()),
             InheritedRole::CurrentDate => single(ValueType::Date, Encoding::Date),
             InheritedRole::RenderSize { .. } => single(ValueType::ImageSize, Encoding::ImageSize),
+            InheritedRole::RenderAspectRatio => single(ValueType::Number, Encoding::Number),
             InheritedRole::TickProgress => single(ValueType::Percentage, Encoding::Percentage),
             InheritedRole::OutputStorage => single(ValueType::ImageStorage, Encoding::ImageStorage),
             InheritedRole::Placement => single(ValueType::Integer, Encoding::Integer),
@@ -460,6 +484,12 @@ pub fn add_inherited_role(roles: &mut Vec<InheritedRole>, role: InheritedRole) {
         Some(known) => *known = known.merged_with(&role),
         None => roles.push(role),
     }
+}
+
+/// What plays [`InheritedRole::RenderAspectRatio`] where the render size is `render_size`.
+pub fn render_aspect_ratio(render_size: ImageSize) -> Value {
+    let (width, height) = (render_size.width(), render_size.height());
+    Value::Number(NumberValue(f64::from(width) / f64::from(height)))
 }
 
 /// The channels of the audio its caller passes (`InheritedRole::Audio`), in order: a source of

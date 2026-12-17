@@ -377,7 +377,7 @@ impl ParsedBrick {
     /// The archetype parts its inputs and its plain outputs play.
     fn archetype_parts(&self) -> Vec<ArchetypePart> {
         let of_inputs = (self.code.declaration.inputs.iter())
-            .filter_map(|input| Some(input.role?.archetype_part()?.part()));
+            .filter_map(|input| Some(input.role.as_ref()?.archetype_part()?.part()));
         let of_outputs = self.outputs.iter().filter_map(|output| match output {
             DeclaredOutputKind::Plain(output) => output.role.map(|role| role.part()),
             DeclaredOutputKind::PlayingRole(_) => None,
@@ -545,7 +545,7 @@ fn parse_brick(text: &str) -> Result<Arc<ParsedBrick>> {
 /// The warnings on the roles among `inputs` and `outputs` written by an old name.
 fn renamed_part_warnings(inputs: &[DeclaredInput], outputs: &[DeclaredOutputKind]) -> Vec<Error> {
     let of_inputs = inputs.iter().filter_map(|input| {
-        let warning = input.role?.archetype_part()?.renamed_warning()?;
+        let warning = input.role.as_ref()?.archetype_part()?.renamed_warning()?;
         Some(warning.context(format!("in the input `{}`", input.id)))
     });
     let of_outputs = outputs.iter().filter_map(|output| match output {

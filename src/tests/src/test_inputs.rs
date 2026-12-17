@@ -10,7 +10,9 @@ use media::DecodedAudio;
 use runtime::operations::prelude::{DataType, Executable};
 use runtime::{Clock, Data, EntryParameter, audio_argument};
 use slots::prelude::*;
-use slots::{AngleUnit, EditingSpec, InheritedRole, Role, SlotType, Stored};
+use slots::{
+    AngleUnit, EditingSpec, InheritedRole, Role, SlotType, Stored, render_aspect_ratio,
+};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use utils::{ImageSize, OptionExt, ResultExt, internal_error, unsupported_error, user_error};
@@ -228,6 +230,14 @@ impl TestArguments {
                 .internal_context(
                     "the root reads the render size, but its driver gave it none, finding no read of it",
                 ),
+            InheritedRole::RenderAspectRatio => {
+                match self.role_value(&InheritedRole::render_size(), clock)? {
+                    Value::ImageSize(ImageSizeValue(size)) => Ok(render_aspect_ratio(size)),
+                    other => Err(internal_error!(
+                        "the test gives the render size as a {other:?}, of which there is no aspect ratio"
+                    )),
+                }
+            }
             InheritedRole::CurrentDate => {
                 let [year, month, day, seconds] = TEST_DATE;
                 Ok(Value::Date(DateValue(glam::DVec4::new(

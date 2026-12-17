@@ -190,7 +190,7 @@ mod tests {
             .fold(RoleProducers::new(), |roles, (index, role)| {
                 let parameter = HirParameterDyn::new(index, DataType::Slot(role.slot_type()));
                 let producer = graph.add_node(parameter);
-                roles.with(role, producer)
+                roles.with_parameter(role, producer)
             });
         let mut block = GlslUniformBlock::new();
         block

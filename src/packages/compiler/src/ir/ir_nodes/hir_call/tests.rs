@@ -8,7 +8,8 @@ use crate::test_utils::{
 use crate::{BakeSetting, CompileDebugOptions};
 use runtime::operations::Executable;
 use runtime::operations::prelude::Operation;
-use slots::prelude::NumberValue;
+use slots::prelude::{ImageSizeValue, NumberValue};
+use utils::ImageSize;
 use slots::{
     AlphaEncoding, Encoding, InputSlotContract, LeafType, OutputSlotContract, ProducedEncoding,
     ResolutionSource, SampleType, SlotId, StorageFormats, StorageRequirement,
@@ -355,4 +356,52 @@ fn a_callee_baking_a_function_wired_into_it_is_passed_the_render_size() {
         forced_bakes: Some(BakeSetting::Always),
     };
     compile_root_blocking_under(Box::new(graph), always).unwrap();
+}
+
+/// A scene giving the aspect ratio of the render size it reads.
+fn measuring_scene() -> (Callee, Interface) {
+    let mut graph = HirGraph::new();
+    graph.render_size();
+    let aspect_ratio = graph.role_parameter(&InheritedRole::RenderAspectRatio);
+    graph.add_output("aspect_ratio", aspect_ratio);
+    let interface = Interface {
+        inputs: vec![
+            InputSlot::of_inherited_role(InheritedRole::render_size()),
+            InputSlot::of_inherited_role(InheritedRole::RenderAspectRatio),
+        ],
+        outputs: vec![OutputSlot::new(
+            InheritedRole::RenderAspectRatio.output_contract(SlotId::new("aspect_ratio").unwrap()),
+        )],
+    };
+    (Callee::compiling("measuring", graph), interface)
+}
+
+/// A call given another render size than its caller's gives its callee the aspect ratio of that
+/// size, its caller reading none of its own; given none, it passes its caller's.
+#[test]
+fn a_call_given_another_render_size_gives_its_aspect_ratio() {
+    let (scene, interface) = measuring_scene();
+    let caller_reads_an_aspect_ratio = |given: Option<ImageSize>| {
+        let mut graph = HirGraph::new();
+        let mut call = HirCall::new(
+            "measured",
+            &interface,
+            &BoundTypes::default(),
+            scene.clone(),
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
+        if let Some(size) = given {
+            let size = graph.add_node(HirConstant::new(ImageSizeValue(size)));
+            call.input_pin("render_size").unwrap().connect(size).unwrap();
+        }
+        let aspect_ratio = graph.add_node(call).output_pin_named("aspect_ratio").unwrap();
+        graph.add_output("aspect_ratio", aspect_ratio);
+        let reads = (graph.role_parameters())
+            .contains(&&InheritedRole::RenderAspectRatio);
+        compile_root_blocking(Box::new(graph)).unwrap();
+        reads
+    };
+    assert!(caller_reads_an_aspect_ratio(None));
+    assert!(!caller_reads_an_aspect_ratio(Some(ImageSize::new(200, 100).unwrap())));
 }

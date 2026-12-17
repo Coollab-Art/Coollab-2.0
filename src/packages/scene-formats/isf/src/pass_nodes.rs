@@ -21,7 +21,7 @@ use shader_utils::{
     gl_target_color, gl_texture_accepts, sampler_binding_name, texture_binding_name,
 };
 use slots::prelude::*;
-use slots::{AcceptedEncodings, Encoding, InheritedRole};
+use slots::{AcceptedEncodings, Encoding};
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
@@ -433,7 +433,7 @@ impl<'b> NamedBufferReads<'b> {
             let Some(state) = &read_buffer.buffer.persistent_state else {
                 continue;
             };
-            let roles = RoleProducers::new().with(InheritedRole::render_size(), read_buffer.size);
+            let roles = RoleProducers::new().with_render_size(graph, read_buffer.size)?;
             let mut read = HirStateRead::new(state);
             read.steps_ago
                 .connect(graph.add_node(HirConstant::new(IntegerValue(1))));
