@@ -1,0 +1,37 @@
+
+```json5
+{
+    inputs: [
+        {id: "a", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "transition.from", bounds: "same"},
+        {id: "b", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "transition.to", bounds: "same"},
+        {id: "t", type: "Percentage", default: 0.5, role: "transition.progress"},
+
+        
+    ],
+    outputs: [{
+        id: "main",
+        type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}},
+        role: "transition.output",
+    }],
+}
+```
+
+```wgsl
+import builtin::mix::mix_values;
+import coollab::random::random_from_3;
+fn rotation_matrix(angle: f32) -> mat2x2f {
+    return mat2x2f(
+        vec2f(cos(angle), sin(angle)),
+        vec2f(-sin(angle), cos(angle)) 
+    );
+}
+
+fn main(p: vec2f) -> vec4f {
+
+    let rot = (1.-abs(t()-0.5)*2.)*5.;
+    let pos = p*rotation_matrix(1./length(p)*rot);    
+
+    
+    return mix_values(a(pos), b(pos), t());
+}
+```

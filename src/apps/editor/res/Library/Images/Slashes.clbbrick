@@ -1,0 +1,56 @@
+
+```json5
+{
+    inputs: [
+        {id: "a", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "transition.from", bounds: "same"},
+        {id: "b", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "transition.to", bounds: "same"},
+        {id: "t", type: "Percentage", default: 0.5, role: "transition.progress"},
+        {id: "zones", type: "Integer", default: 10},
+
+        {id: "seed", type: "Number", default: 0.0},
+    ],
+    outputs: [{
+        id: "main",
+        type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}},
+        role: "transition.output",
+    }],
+}
+```
+
+```wgsl
+import builtin::mix::mix_values;
+import coollab::random::random_from_3;
+
+fn rotation_matrix(angle: f32) -> mat2x2f {
+    return mat2x2f(
+        vec2f(cos(angle), sin(angle)),
+        vec2f(-sin(angle), cos(angle)) 
+    );
+}
+
+
+fn main(p: vec2f) -> vec4f {
+    let uv = p;
+
+var md = 1e10;
+    var mp = vec2f(0.0);
+    var mi = 0.0;
+    for (var i = 0; i < zones(); i++) {
+        let lp = (random_from_3(vec3f(f32(i) + seed())) * 2.0 - 1.0).xy;
+        let d = length(uv - lp);
+        if d < md {
+            md = d;
+            mp = lp;
+            mi = f32(i);
+        }
+    }
+
+    let dir = normalize(rotation_matrix(1.57)*normalize(mp));
+
+    let grad = clamp(0.5 + 0.5 * dot(uv - mp, dir), 0.0, 1.0) * 0.2 + 0.8 * mi / f32(zones());
+
+    let transition = step(grad, t());
+
+    return mix_values(a(p), b(p), transition);
+}
+```

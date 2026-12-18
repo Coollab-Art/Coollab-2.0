@@ -1,0 +1,32 @@
+```json5
+{
+    inputs: [
+        {id: "a", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "transition.from", bounds: "same"},
+        {id: "b", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "transition.to", bounds: "same"},
+        {id: "t", type: "Percentage", default: 0.5, role: "transition.progress"},
+        {id: "scale", type: "Number", default: 50.0},
+
+        
+    ],
+    outputs: [{
+        id: "main",
+        type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}},
+        role: "transition.output",
+    }],
+}
+```
+
+```wgsl
+import builtin::mix::mix_values;
+import coollab::angle::TAU;
+
+
+fn main(p: vec2f) -> vec4f {
+
+    let curtains =cos(p.x*scale())*0.5+0.5;
+    
+    let transition = step(curtains,t());
+    
+    return mix_values(a(p), b(p), transition);
+}
+```

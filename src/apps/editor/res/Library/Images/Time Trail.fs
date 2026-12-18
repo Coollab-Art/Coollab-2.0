@@ -13,6 +13,7 @@
             "NAME": "amount",
             "LABEL": "Amount",
             "TYPE": "float",
+            "DEFAULT":1.0,
             "MIN": 0,
             "MAX":1
         }
