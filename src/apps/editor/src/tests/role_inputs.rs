@@ -6,7 +6,7 @@
 //! Plot (reading a curve) and Half (a constant number), and a Ring reading a shape, which the
 //! test needing it adds to the library.
 
-use super::library_copies::render;
+use super::library_copies::{render, render_at};
 use super::{built_in, is_shown, reload_entry, undo, wires};
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{AddNode, Connect, Delete, PickScene};
@@ -447,7 +447,7 @@ fn main() -> f32 {
 "#;
 
 /// A Brick reading the render size and its aspect ratio shows each as an inherited pin, and is
-/// given the preview's, in step: the ratio is the size's.
+/// given the render's, in step: the ratio is the size's, at a size whose ratio is not 1.
 #[test]
 fn a_brick_reading_the_render_size_and_its_aspect_ratio_is_given_them_in_step() {
     let mut editor = TestEditor::new();
@@ -467,7 +467,7 @@ fn a_brick_reading_the_render_size_and_its_aspect_ratio_is_given_them_in_step() 
         .collect();
     assert_eq!(pins, [true, true], "both are inherited pins");
     editor.step();
-    let distance = render(&mut editor, brick).get_pixel(0, 0).0[0];
+    let distance = render_at(&mut editor, brick, 8, 4).get_pixel(0, 0).0[0];
     assert_eq!(distance, 0);
 }
 

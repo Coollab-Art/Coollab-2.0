@@ -184,13 +184,20 @@ fn a_library_change_while_open_is_hot_reloaded_off_the_undo_history() {
 
 /// The 4x4 render of what the UiNode `node` shows: what the preview would.
 pub(super) fn render(editor: &mut TestEditor, node: NodeId) -> image::RgbaImage {
+    render_at(editor, node, 4, 4)
+}
+
+/// The `width` x `height` render of what the UiNode `node` shows.
+pub(super) fn render_at(
+    editor: &mut TestEditor,
+    node: NodeId,
+    width: u32,
+    height: u32,
+) -> image::RgbaImage {
     render_node(editor, node);
     let CommandOutput::Image(png) = editor
         .run_command(render::Image {
-            size: render::RequestedSize {
-                width: 4,
-                height: 4,
-            },
+            size: render::RequestedSize { width, height },
         })
         .unwrap()
     else {
