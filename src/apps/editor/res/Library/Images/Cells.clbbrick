@@ -1,0 +1,53 @@
+
+```json5
+{
+    inputs: [
+        {id: "a", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "transition.from", bounds: "same"},
+        {id: "b", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "transition.to", bounds: "same"},
+        {id: "t", type: "Percentage", default: 0.5, role: "transition.progress"},
+
+        
+    ],
+    outputs: [{
+        id: "main",
+        type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}},
+        role: "transition.output",
+    }],
+}
+```
+
+```wgsl
+import builtin::mix::mix_values;
+import coollab::random::random_from_3;
+
+fn voronoi(p: vec3f) -> vec3f {
+    let cell_id = floor(p);
+    var min_dis = 1e10;var min_pos = vec3f(0.);
+
+    for (var x = -1; x <= 1; x++) {
+        for (var y = -1; y <= 1; y++) {
+            for (var z = -1; z <= 1; z++) {
+                let offset = vec3f(f32(x), f32(y), f32(z));
+                let point_pos = cell_id + offset + random_from_3(cell_id + offset);
+                let dis = length(point_pos - p)+ random_from_3(cell_id + offset).x*2.;
+                if dis < min_dis {
+                    min_dis = dis;
+                    min_pos= point_pos;
+                }
+            }
+        }
+    }
+
+    return min_pos;
+}
+
+fn main(p: vec2f) -> vec4f {
+
+    let pixel_scale = (abs(t()-0.5)*2.)*100. ;
+    let pos = voronoi(vec3f(p*pixel_scale,t())).xy/pixel_scale;    
+
+    let transition = step(0.5,t());
+    
+    return mix_values(a(pos), b(pos), transition);
+}
+```
