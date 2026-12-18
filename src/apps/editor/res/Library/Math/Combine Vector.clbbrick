@@ -1,0 +1,19 @@
+```json5
+{
+    inputs: [
+        {id: "x", type: "Number", default: 0},
+        {id: "y", type: "Number", default: 0},
+        {id: "z", type: "Number", default: 0},
+    ],
+    outputs: [{id: "main", type: "Vector",role: "generator.output"}],
+    keywords: ["make vector", "join", "xyz", "merge"],
+}
+```
+
+```wgsl
+import coollab::dimension::from_xyz;
+
+fn main() -> Vector {
+    return from_xyz(vec3f(x(), y(), z()));
+}
+```

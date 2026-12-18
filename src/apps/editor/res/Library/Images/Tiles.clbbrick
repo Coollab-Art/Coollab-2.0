@@ -1,0 +1,31 @@
+```json5
+{
+    inputs: [
+        {id: "a", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "transition.from", bounds: "same"},
+        {id: "b", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "transition.to", bounds: "same"},
+        {id: "t", type: "Percentage", default: 0.5, role: "transition.progress"},
+        {id: "scale", type: "Number", default: 10.0 },
+        
+    ],
+    outputs: [{
+        id: "main",
+        type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}},
+        role: "transition.output",
+    }],
+}
+```
+
+```wgsl
+import builtin::mix::mix_values;
+import coollab::random::hashed_unit;
+
+fn main(p: vec2f) -> vec4f {
+    
+    let fp = floor(p*scale());
+    let h = hashed_unit(bitcast<u32>(fp.x),bitcast<u32>(fp.y),u32(1));
+    
+    let transition = step(h,t());
+    
+    return mix_values(a(p), b(p), transition);
+}
+```
