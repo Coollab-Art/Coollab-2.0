@@ -11,3 +11,7 @@ What section F of the Slots plan described, which nothing consumes yet (`253-Roo
 - [ ] The fit policy chosen by the driver (an export option, two screens of different aspects) or on a wire, instead of the compiler's constant `Fit` + `Linear`
 - [ ] `slow_to_resize` on an image input: commit a size change on release
 - [ ] The `input_size` and `duration` queries
+
+## Aspect ratio
+
+- A "Render Aspect Ratio Input" UiNode for graphs, as Bricks can read it (`role: "render_aspect_ratio"`, `374-Render Size in Bricks.md`)? It would store `InheritedRole::RenderAspectRatio` in projects (`InheritedInputDeclaration`), which older builds can't read: a `DOCUMENT_FORMAT` bump. Today a graph reads the Render Size Input and divides
