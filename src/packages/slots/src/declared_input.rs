@@ -846,6 +846,15 @@ impl DeclaredInput {
     /// value of the role's converts into keeping it: a render size as a `Size2D`. See
     /// `374-Render Size in Bricks.md`.
     fn inherited_slot(&self, role: &InheritedRole) -> Result<InputSlot> {
+        if self.written_default.is_some()
+            || self.widget.is_some()
+            || self.declares_what_only_a_value_has()
+        {
+            return Err(user_error!(
+                "it plays the {role} role, which its caller fills, but declares a default, a widget, an identity, a domain, options or how it is edited"
+            )
+            .fix("remove them: nobody edits it"));
+        }
         let given = role.slot_type();
         let given = (given.single_value_type()).with_internal_context(|| {
             format!("the {role} role passes no single value, which no input declares")
@@ -1294,6 +1303,14 @@ mod tests {
         let slots = |json: &str| declared_input_slots(&read(json), Carrier::Code, &|_, _| Ok(None));
         assert!(slots(&format!("[{size}]")).is_ok());
         assert!(slots(&format!("[{size}, {extent}]")).is_err());
+    }
+
+    #[test]
+    fn an_input_playing_an_inherited_role_declaring_a_default_is_refused() {
+        let declared = read(
+            r#"[{"id": "time", "type": {"value_type": "TimePoint"}, "role": "current_time", "default": 1}]"#,
+        );
+        assert!(declared_input_slots(&declared, Carrier::Code, &|_, _| Ok(None)).is_err());
     }
 
     #[test]
