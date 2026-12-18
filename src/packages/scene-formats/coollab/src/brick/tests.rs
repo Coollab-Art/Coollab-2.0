@@ -383,7 +383,7 @@ fn a_function_input_declaring_no_default_takes_its_types() {
     let brick = read(&invert).unwrap();
     assert_eq!(
         default_of(&brick.inputs[0]).as_deref(),
-        Some("coollab::Checkerboard")
+        Some("coollab::Transparent")
     );
     // Read from its declarations alone, as a user's file imported is, whose imports the
     // project does not hold yet: code that does not compile changes nothing.
@@ -391,11 +391,11 @@ fn a_function_input_declaring_no_default_takes_its_types() {
     assert!(read(&unresolved).is_err());
     let text = BrickText::new(unresolved);
     let defaults = text.parse().unwrap().default_functions().unwrap();
-    assert_eq!(defaults, ["coollab::Checkerboard".parse().unwrap()]);
+    assert_eq!(defaults, ["coollab::Transparent".parse().unwrap()]);
 }
 
-/// An unwired subject of a single value places its type's function - an image for a colour - or
-/// the one its `default` names; a number keeps its value, and so does a colour writing
+/// An unwired subject of a single value places the function standing in for it - the Checkerboard
+/// for a colour - or the one its `default` names; a number keeps its value, and so does a colour writing
 /// `widget: "value"`, whose `default` is then a value - a picker's being a function.
 #[test]
 fn a_role_input_places_a_function_by_its_type() {

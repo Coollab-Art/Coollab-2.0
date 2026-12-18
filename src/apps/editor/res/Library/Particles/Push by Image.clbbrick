@@ -7,7 +7,7 @@ Tip: with Drag, particles gather on the bright lines and stay there instead of o
 ```json5
 {
     inputs: [
-        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, bounds: {dilate: "{reach}"}},
+        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, bounds: {dilate: "{reach}"}, default: "coollab::Checkerboard"},
         {id: "strength", type: "Number", default: 1},
         {id: "reach", type: "Length", default: 0.05, domain: {min: {Exclusive: 0}, max: "Unbounded"}, editing: {scale: "log"}},
     ],

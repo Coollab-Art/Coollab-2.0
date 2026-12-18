@@ -24,6 +24,7 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 💥 A Brick input reading the time, the render size or another value its caller fills can no longer declare a `default`, a `widget` or how it is edited, which nothing ever read: the Brick shows an error until they are removed.
 - 🟦 Vignetting follows the image's shape, as in Coollab 1: an ellipse reaching its four edges alike instead of a circle, so a wide image darkens less at its sides than before.
 - 🤏 Fewer freeze reports to send: a freeze like one already reported in the session is no longer offered again, and a freeze caused by a heavy preview just after a project opens is no longer offered at all.
+- 🤏 An image input that is not what a node works on - a mask, a flow, Fluid Simulation's Forces - is transparent until something is plugged into it, instead of a Checkerboard: a Transparent node, which you can also place yourself. The image an effect works on, and a transition's or a blend's two images, still show a Checkerboard and a Radial Gradient. An image Input of a scene you make that plays no role is transparent too. In a project made with an earlier version, such a node says the project holds no Transparent until it is placed again from the library.
 - 🤏 The cursor becomes a pointing hand over everything you can click - checkboxes, dropdowns, collapsing headers, the Switcher's cells - not only over buttons.
 
 ## 2.0.0-alpha.6 Switcher

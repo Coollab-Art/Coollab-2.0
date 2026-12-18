@@ -7,7 +7,7 @@ Tip: outside the image, a particle takes the colour of the image's nearest edge.
 ```json5
 {
     inputs: [
-        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}},
+        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}, default: "coollab::Checkerboard"},
     ],
     // The colour read and written in linear light, where colours blend as light does.
     outputs: [{role: "evolve", type: {parameters: [{role: "position"}], returns: {role: "color", space: "linear_srgb", alpha: "Straight"}}}],

@@ -1,0 +1,14 @@
+```json5
+{
+    inputs: [],
+    outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Premultiplied"}}, role: "generator.output"}],
+    categories: ["Color"],
+    keywords: ["empty", "nothing", "clear", "invisible"],
+}
+```
+
+```wgsl
+fn main(p: vec2f) -> vec4f {
+    return vec4f(0.0);
+}
+```

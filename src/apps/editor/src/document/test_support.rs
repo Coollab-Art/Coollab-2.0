@@ -684,7 +684,7 @@ pub fn library() -> SceneLibrary {
             "Bricks/Rotate.clbbrick",
             include_str!("../../res/Library/Transforms/Rotate.clbbrick"),
         ),
-        // The default function of Rotate's point, and of a transition's From.
+        // The default function of Rotate's point, of an effect's image, and of a transition's From.
         (
             "Bricks/Checkerboard.clbbrick",
             include_str!("../../res/Library/Images/Checkerboard.clbbrick"),
@@ -693,6 +693,11 @@ pub fn library() -> SceneLibrary {
         (
             "Bricks/Radial Gradient.clbbrick",
             include_str!("../../res/Library/Images/Radial Gradient.clbbrick"),
+        ),
+        // The default function of an image playing no part.
+        (
+            "Bricks/Transparent.clbbrick",
+            include_str!("../../res/Library/Images/Transparent.clbbrick"),
         ),
     ] {
         let entry = LibraryEntry::of_brick(&location(path), text, &shipped_modules()).unwrap();

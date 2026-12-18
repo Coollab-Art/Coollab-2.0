@@ -7,7 +7,7 @@ Tip: an Init Color rule would colour them too, and conflict with the image's col
 ```json5
 {
     inputs: [
-        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}, bounds: "unbounded"},
+        {id: "image", type: {parameters: ["Position2D"], returns: {type: "Color", space: "linear_srgb", alpha: "Straight"}}, bounds: "unbounded", default: "coollab::Checkerboard"},
         {id: "count", type: "Integer", default: 2000, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
         // TODO(Particles) as big as the image whatever its aspect, once a default can read the
         // render size.

@@ -14,12 +14,14 @@ use std::collections::BTreeMap;
 use utils::{Result, ResultExt};
 
 /// The functions each type defaults to: the type of its parameter, the type it computes, and
-/// the function, an entry of the package `coollab`.
+/// the function, an entry of the package `coollab`. An image playing no part is no subject of its
+/// scene (a mask, a flow), so it is Transparent; the images a scene works on take theirs from
+/// [`ROLE_STAND_IN_FUNCTIONS`].
 // TODO(Functions) the designed test card in place of the Checkerboard, once the shipped library
 // has it (and its pair, `ROLE_STAND_IN_FUNCTIONS`).
 const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 6] = [
     (ValueType::Position2D, ValueType::SignedDistance, "Disk"),
-    (ValueType::Position2D, ValueType::Color, "Checkerboard"),
+    (ValueType::Position2D, ValueType::Color, "Transparent"),
     (ValueType::Position2D, ValueType::Percentage, "Checkerboard"),
     (ValueType::Number, ValueType::Number, "Sine"),
     (ValueType::Number, ValueType::Color, "Color Ramp"),
@@ -38,18 +40,24 @@ const DEFAULT_FUNCTIONS: [(ValueType, ValueType, &str); 6] = [
 // widget until the 3D plan picks them.
 const STAND_IN_FUNCTIONS: [(ValueType, &str); 4] = [
     (ValueType::SignedDistance, "Disk"),
-    (ValueType::Color, "Checkerboard"),
+    (ValueType::Color, "Transparent"),
     (ValueType::Percentage, "Checkerboard"),
     (ValueType::Position2D, "Checkerboard"),
 ];
 
 /// The images an input playing a part places, read before its type's ([`DEFAULT_FUNCTIONS`],
 /// [`STAND_IN_FUNCTIONS`]): the part, the ValueType of the image, and the function, an entry of
-/// the package `coollab`, a function of a `Position2D`. A transition's and a blend's two images
-/// differ, so each shows what it does with nothing wired into it.
+/// the package `coollab`, a function of a `Position2D`. Each shows what its scene does with nothing
+/// wired into it: an effect's subject is a Checkerboard, and a transition's and a blend's two
+/// images differ.
 // TODO(Functions) the designed test card and its pair in place of the Checkerboard and the Radial
 // Gradient, once the shipped library has them.
-const ROLE_STAND_IN_FUNCTIONS: [(ArchetypePart, ValueType, &str); 4] = [
+const ROLE_STAND_IN_FUNCTIONS: [(ArchetypePart, ValueType, &str); 5] = [
+    (
+        ArchetypePart::ModifierInput,
+        ValueType::Color,
+        "Checkerboard",
+    ),
     (
         ArchetypePart::TransitionFrom,
         ValueType::Color,
@@ -119,9 +127,9 @@ fn type_stand_in_name(leaf: &LeafType) -> Option<&'static str> {
 
 /// `interface`, each input placing a function ([`places_a_function`]) and declaring none taking
 /// the one standing in for its role and its type ([`slot_stand_in_function`]): the one rule every
-/// format's interface goes through, so an ISF's image input places the Checkerboard as a Brick's
-/// does, read by code or through its texture, and an ISF transition's two images differ as a
-/// Brick's do.
+/// format's interface goes through, so an ISF's image input places what a Brick's does, read by
+/// code or through its texture: the Checkerboard for its effect's subject, Transparent for any
+/// other, and an ISF transition's two images differ as a Brick's do.
 pub fn with_stand_in_functions(mut interface: Interface) -> Result<Interface> {
     for slot in &mut interface.inputs {
         if slot.default_function.is_none() {
@@ -378,9 +386,14 @@ mod tests {
             default_of(ValueType::SignedDistance, OF_A_POSITION),
             Some("Disk")
         );
-        for image in [ValueType::Color, ValueType::Percentage] {
-            assert_eq!(default_of(image, OF_A_POSITION), Some("Checkerboard"));
-        }
+        assert_eq!(
+            default_of(ValueType::Color, OF_A_POSITION),
+            Some("Transparent")
+        );
+        assert_eq!(
+            default_of(ValueType::Percentage, OF_A_POSITION),
+            Some("Checkerboard")
+        );
         assert_eq!(default_of(ValueType::SignedDistance, Form::Value), None);
         const OF_A_NUMBER: Form = Form::FUNCTION_OF_A_NUMBER;
         assert_eq!(default_of(ValueType::SignedDistance, OF_A_NUMBER), None);
@@ -398,9 +411,10 @@ mod tests {
         );
     }
 
-    /// An image places the Checkerboard whatever format declares it, read by code or as data, as
-    /// an ISF's does; a default declared is kept, and a function of a number read as data, which
-    /// no bake makes an ImageData of, places nothing.
+    /// An image places the same function whatever format declares it, read by code or as data, as
+    /// an ISF's does: the Checkerboard for an effect's subject, Transparent for any other; a
+    /// default declared is kept, and a function of a number read as data, which no bake makes an
+    /// ImageData of, places nothing.
     #[test]
     fn every_format_s_function_input_takes_its_type_s_default() {
         let image = |id: &str| {
@@ -424,19 +438,22 @@ mod tests {
             LeafType::of(ValueType::Color, Form::FUNCTION_OF_A_NUMBER),
             AcceptedEncodings::only(ColorValue::ENCODING),
         ));
+        let mut subject = image("subject");
+        subject.contract.role = Some(Role::Archetype(ArchetypePart::ModifierInput));
         let interface = Interface {
-            inputs: vec![image("image"), declared, data, ramp],
+            inputs: vec![image("image"), subject, declared, data, ramp],
             outputs: Vec::new(),
         };
         let interface = with_stand_in_functions(interface).unwrap();
         let default_of = |id: &str| interface.input(id).unwrap().default_entry().cloned();
         let default_of = |id: &str| default_of(id).map(|entry| entry.to_string());
+        assert_eq!(default_of("image").as_deref(), Some("coollab::Transparent"));
         assert_eq!(
-            default_of("image").as_deref(),
+            default_of("subject").as_deref(),
             Some("coollab::Checkerboard")
         );
         assert_eq!(default_of("declared").as_deref(), Some("coollab::Disk"));
-        assert_eq!(default_of("data").as_deref(), Some("coollab::Checkerboard"));
+        assert_eq!(default_of("data").as_deref(), Some("coollab::Transparent"));
         assert_eq!(default_of("ramp"), None);
     }
 
