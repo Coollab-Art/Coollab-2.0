@@ -3,7 +3,7 @@
 use ffmpeg::ChannelLayout;
 use ffmpeg::format::Sample;
 use ffmpeg::format::sample::Type;
-use utils::{Error, Result, ResultExt, unsupported_error};
+use utils::{Error, Result, ResultExt, greatest_common_divisor, unsupported_error};
 
 /// What a resampler is made for: its input frames' format, rate and channel count.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,6 +22,45 @@ impl ResamplerInput {
         }
     }
 }
+
+/// The shortest run of input samples resampled to a whole number of output samples: `input` of
+/// them make `output`. A resampler started on a multiple of `input`, counted from the file's
+/// start, is in the phase of one started at the start: its outputs fall on the same instants and,
+/// once it has read [`WARM_UP_IN_INPUT_SAMPLES`], are the same samples.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ResamplingPeriod {
+    pub(super) input: i64,
+    pub(super) output: i64,
+}
+
+impl ResamplingPeriod {
+    pub(super) fn between(input_rate_in_hertz: u32, output_rate_in_hertz: u32) -> Self {
+        let divisor = greatest_common_divisor(input_rate_in_hertz, output_rate_in_hertz).max(1);
+        Self {
+            input: i64::from(input_rate_in_hertz / divisor).max(1),
+            output: i64::from(output_rate_in_hertz / divisor).max(1),
+        }
+    }
+
+    /// The first input sample at or after `sample` that starts a period.
+    pub(super) fn start_at_or_after(self, sample: i64) -> i64 {
+        -(-sample).div_euclid(self.input) * self.input
+    }
+
+    /// The last input sample at or before `sample` that starts a period.
+    pub(super) fn start_at_or_before(self, sample: i64) -> i64 {
+        sample.div_euclid(self.input) * self.input
+    }
+
+    /// The output sample of the input sample `sample`, which starts a period.
+    pub(super) fn output_of(self, sample: i64) -> i64 {
+        sample.div_euclid(self.input) * self.output
+    }
+}
+
+/// How many input samples a resampler reads before its outputs are those of one that read the
+/// whole file: more than half its filter, swresample's default of 32 taps.
+pub(super) const WARM_UP_IN_INPUT_SAMPLES: i64 = 64;
 
 pub(super) struct Resampler {
     context: ffmpeg::software::resampling::Context,
@@ -67,18 +106,41 @@ impl Resampler {
         self.input
     }
 
-    /// `frame`'s samples, per channel: at first fewer than `frame` holds, the resampler keeping
-    /// the last ones to filter the next frame's with.
+    /// `frame`'s samples past its first `skipped`, per channel: at first fewer than that, the
+    /// resampler keeping the last ones to filter the next frame's with.
     #[expect(
         unsafe_code,
         reason = "a frame's planes have no safe accessor of any format"
     )]
-    pub(super) fn convert(&mut self, frame: &ffmpeg::frame::Audio) -> Result<Vec<Vec<f32>>> {
-        let input_count = i32::try_from(frame.samples()).unwrap_or(i32::MAX);
-        // SAFETY: `frame` owns a valid `AVFrame` of `input_count` samples, in the format, rate
-        // and channels the resampler was made for (`ResamplerInput`), read and not kept.
-        let input_planes = unsafe { (*frame.as_ptr()).extended_data as *const *const u8 };
-        self.run(input_planes, input_count)
+    pub(super) fn convert(
+        &mut self,
+        frame: &ffmpeg::frame::Audio,
+        skipped: usize,
+    ) -> Result<Vec<Vec<f32>>> {
+        let skipped = skipped.min(frame.samples());
+        let input_count = i32::try_from(frame.samples() - skipped).unwrap_or(i32::MAX);
+        let format = self.input.format;
+        let channel_count = self.input.channel_count as usize;
+        let (plane_count, samples_per_frame_in_a_plane) = if format.is_planar() {
+            (channel_count, 1)
+        } else {
+            (1, channel_count)
+        };
+        let skipped_bytes = skipped * samples_per_frame_in_a_plane * format.bytes();
+        let input_planes: Vec<*const u8> = (0..plane_count)
+            .map(|plane| {
+                // SAFETY: `frame` owns a valid `AVFrame` of `frame.samples()` samples, in the
+                // format and channels the resampler was made for (`ResamplerInput`): a plane per
+                // channel when planar, else one, its first `skipped` samples `skipped_bytes` of
+                // it, at most all of them. Read and not kept.
+                unsafe {
+                    (*(*frame.as_ptr()).extended_data.add(plane))
+                        .add(skipped_bytes)
+                        .cast_const()
+                }
+            })
+            .collect();
+        self.run(input_planes.as_ptr(), input_count)
     }
 
     /// What it kept, once there is no more input.

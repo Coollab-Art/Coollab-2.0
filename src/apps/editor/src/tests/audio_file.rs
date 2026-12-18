@@ -188,11 +188,9 @@ fn past_its_end_the_file_loops_or_falls_silent() {
     let after_the_start = SECOND / 2;
     let start = heard_at(&mut editor, after_the_start);
     assert!(start.iter().any(|sample| *sample != 0.0));
+    // The same samples, though the file was decoded from another seek each time.
     let looped = heard_at(&mut editor, 4 * SECOND + after_the_start);
-    assert_eq!(looped.len(), start.len());
-    for (looped, start) in looped.iter().zip(&start) {
-        assert!((looped - start).abs() < 1e-4, "{looped} is not {start}");
-    }
+    assert_eq!(looped, start);
 
     let AudioSource::File { asset, name, .. } = editor.document().audio_source().clone() else {
         panic!("the project hears the file");

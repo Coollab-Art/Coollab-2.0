@@ -107,6 +107,32 @@ fn a_seek_lands_on_the_sample_asked_for() {
     }
 }
 
+/// Wherever a seek lands, what is decoded from there is what a decode from the file's start
+/// decodes, to its end: a file not at the decoded rate is resampled in the same phase, so a loop
+/// heard after a seek is the loop heard from the start, and as long.
+#[test]
+fn a_decode_after_a_seek_is_the_decode_from_the_start() {
+    let whole = DecodedAudio::decode(&crate::test_audio_file()).unwrap();
+    let mut decoder = AudioDecoder::open(&crate::test_audio_file()).unwrap();
+    for seconds in [0.3, 1.2345, 3.9] {
+        decoder.seek(Duration::from_secs_f64(seconds)).unwrap();
+        let mut end = sample_index(Duration::from_secs_f64(seconds));
+        while let Some(chunk) = decoder.next_chunk().unwrap() {
+            assert_eq!(chunk.first_sample, end);
+            let first = usize::try_from(chunk.first_sample).unwrap();
+            for (decoded, whole) in chunk.channels.iter().zip(&whole.channels) {
+                assert_eq!(
+                    decoded[..],
+                    whole[first..first + decoded.len()],
+                    "at {seconds} s"
+                );
+            }
+            end += chunk.channels[0].len() as i64;
+        }
+        assert_eq!(end, whole.channels[0].len() as i64, "from {seconds} s");
+    }
+}
+
 /// A window reaching before the file's start is silence there, and always as long as asked.
 #[test]
 fn a_window_is_padded_before_the_start() {

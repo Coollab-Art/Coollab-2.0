@@ -26,6 +26,14 @@ pub fn in_gibibytes(bytes: u64) -> f64 {
     bytes as f64 / f64::from(1 << 30)
 }
 
+/// The greatest number dividing both `a` and `b`: the other when one is 0.
+pub fn greatest_common_divisor(mut a: u32, mut b: u32) -> u32 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -37,6 +45,13 @@ mod tests {
         assert_eq!(number_of_digits(10), 2);
         assert_eq!(number_of_digits(99), 2);
         assert_eq!(number_of_digits(100), 3);
+    }
+
+    #[test]
+    fn greatest_common_divisor_of_two_sample_rates() {
+        assert_eq!(greatest_common_divisor(44_100, 48_000), 300);
+        assert_eq!(greatest_common_divisor(48_000, 44_100), 300);
+        assert_eq!(greatest_common_divisor(0, 7), 7);
     }
 
     #[test]

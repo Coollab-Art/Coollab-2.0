@@ -6,7 +6,7 @@ mod resampler;
 mod tests;
 
 use crate::stream_reader::{StreamKind, StreamReader};
-use resampler::{Resampler, ResamplerInput};
+use resampler::{Resampler, ResamplerInput, ResamplingPeriod, WARM_UP_IN_INPUT_SAMPLES};
 use slots::{
     AUDIO_CHANNELS, SILENT_SAMPLE_RATE_IN_HERTZ, audio_sample_count, laid_on_audio_channels,
 };
@@ -44,6 +44,9 @@ pub struct AudioDecoder {
     next_sample: Option<i64>,
     /// The sample a seek asked for, the ones before it dropped.
     first_sample_wanted: i64,
+    /// The file's own sample a seek put the input at, which starts a [`ResamplingPeriod`]: where
+    /// a frame that does not say where it is starts.
+    landing_sample: i64,
 }
 
 impl AudioDecoder {
@@ -61,6 +64,7 @@ impl AudioDecoder {
             resampler: None,
             next_sample: None,
             first_sample_wanted: 0,
+            landing_sample: 0,
         })
     }
 
@@ -69,21 +73,25 @@ impl AudioDecoder {
         self.reader.duration
     }
 
-    /// Puts the decoder at `time` from the file's start: the next chunk starts at its sample.
-    // TODO(Audio) the resampler restarts at the packet the seek lands on, so after a mid-file seek
-    // of a file not at 48 kHz the samples sit a fraction of a frame off a decode from the start,
-    // and the file can end a frame off: `control`'s read-ahead takes a loop's length only from a
-    // decode from the start for it (`366-Audio File Playback.md`). Carrying the resampler's phase
-    // across a seek would make every decode agree.
+    /// Puts the decoder at `time` from the file's start: the next chunk starts at its sample, and
+    /// holds the samples a decode from the start does there. Its resampler restarts a little
+    /// before, on the start of a [`ResamplingPeriod`], so it resamples in the same phase.
     pub fn seek(&mut self, time: Duration) -> Result<()> {
         use ffmpeg::Rescale;
         let sample = sample_index(time);
-        let timestamp = sample.rescale(decoded_time_base(), ffmpeg::rescale::TIME_BASE)
+        let period =
+            ResamplingPeriod::between(self.reader.decoder.rate(), DECODED_SAMPLE_RATE_IN_HERTZ);
+        let input_sample = (sample * period.input).div_euclid(period.output);
+        let landing_sample =
+            (period.start_at_or_before(input_sample - WARM_UP_IN_INPUT_SAMPLES)).max(0);
+        let timestamp = (period.output_of(landing_sample))
+            .rescale(decoded_time_base(), ffmpeg::rescale::TIME_BASE)
             + (self.reader.start_pts).rescale(self.reader.time_base, ffmpeg::rescale::TIME_BASE);
         self.reader.seek(timestamp)?;
         self.resampler = None;
         self.next_sample = None;
         self.first_sample_wanted = sample;
+        self.landing_sample = landing_sample;
         Ok(())
     }
 
@@ -109,21 +117,39 @@ impl AudioDecoder {
             // samples.
             self.resampler = None;
         }
+        let skipped = match self.next_sample {
+            Some(_) => 0,
+            None => {
+                // The first frame since the seek: resampled from the first start of a period in
+                // it, its samples before dropped.
+                let period = ResamplingPeriod::between(frame.rate(), DECODED_SAMPLE_RATE_IN_HERTZ);
+                let first = self.input_sample_of(frame);
+                let start = period.start_at_or_after(first);
+                let skipped = usize::try_from(start - first).unwrap_or(0);
+                if skipped >= frame.samples() {
+                    return Ok(None);
+                }
+                self.next_sample = Some(period.output_of(start));
+                skipped
+            }
+        };
         let resampler = match &mut self.resampler {
             Some(resampler) => resampler,
             none => none.insert(Resampler::new(frame, DECODED_SAMPLE_RATE_IN_HERTZ)?),
         };
-        let channels = resampler.convert(frame)?;
-        if self.next_sample.is_none() {
-            use ffmpeg::Rescale;
-            // A frame that does not say where it is: where the seek asked, the file's start at
-            // first.
-            let sample = (frame.timestamp().or(frame.pts())).map(|pts| {
-                (pts - self.reader.start_pts).rescale(self.reader.time_base, decoded_time_base())
-            });
-            self.next_sample = Some(sample.unwrap_or(self.first_sample_wanted));
-        }
+        let channels = resampler.convert(frame, skipped)?;
         Ok(self.take_chunk(channels))
+    }
+
+    /// The file's own sample `frame` starts at: where the seek put the input - the file's start
+    /// at first - when the frame does not say.
+    fn input_sample_of(&self, frame: &ffmpeg::frame::Audio) -> i64 {
+        use ffmpeg::Rescale;
+        let rate = i32::try_from(frame.rate()).unwrap_or(i32::MAX).max(1);
+        (frame.timestamp().or(frame.pts())).map_or(self.landing_sample, |pts| {
+            (pts - self.reader.start_pts)
+                .rescale(self.reader.time_base, ffmpeg::Rational::new(1, rate))
+        })
     }
 
     /// What the resampler kept, once the decoder gave everything: `None` when it kept nothing.

@@ -153,9 +153,6 @@ pub(super) struct Reader {
     next: Option<i64>,
     /// The file's frame after the last decoded since the last seek: where it ends, once it does.
     decoded_until: Option<i64>,
-    /// Whether the decoding since the last seek started at the file's start. One started midway
-    /// restarts the resampler there, and can end a frame off, which every loop would add up.
-    decoding_from_the_start: bool,
     /// Whether the file ended with no loop after: silence from there on.
     ended: bool,
     /// The ends of the file met in a row with nothing decoded between: a file holding nothing
@@ -176,7 +173,6 @@ impl Reader {
             loop_start: 0,
             next: None,
             decoded_until: None,
-            decoding_from_the_start: false,
             ended: false,
             empty_ends: 0,
         }
@@ -235,7 +231,6 @@ impl Reader {
         self.loop_start = loop_start;
         self.next = Some(from);
         self.decoded_until = None;
-        self.decoding_from_the_start = frame <= 0;
         self.ended = false;
         self.empty_ends = 0;
         Ok(())
@@ -271,9 +266,7 @@ impl Reader {
 
     /// At the end of the file: its length now known, looped from its start, or ended.
     fn reached_the_end(&mut self) -> Result<()> {
-        if let Some(decoded_until) = self.decoded_until
-            && (self.decoding_from_the_start || self.length.is_none())
-        {
+        if let Some(decoded_until) = self.decoded_until {
             self.length = Some(decoded_until);
         }
         self.empty_ends += 1;
@@ -284,7 +277,6 @@ impl Reader {
                 self.loop_start += length;
                 self.next = Some(self.loop_start);
                 self.decoded_until = None;
-                self.decoding_from_the_start = true;
             }
             (AudioEnding::Loop | AudioEnding::Silence, _) => self.ended = true,
         }
