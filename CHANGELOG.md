@@ -15,7 +15,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
-- 🐛 A transition scene of your own picked for a Switcher's layer crossfades: the switch cut instantly, the layer still reading the output of the transition it replaced. A blend scene of your own picked for a layer failed with an internal error, for the same reason.
+- 🐛 A transition scene of your own picked for a Switcher's layer crossfades, in a project saved before too: the switch cut instantly, the layer still reading the output of the transition it replaced. A blend scene of your own picked for a layer failed with an internal error, for the same reason. A new version of a library scene renaming its output no longer drops what it feeds: a function picked for an input keeps feeding it, and a wire out of the renamed output follows it.
+- 🐛 A Switcher's clips get the default functions and tables of their inputs, as a node does: a clip whose scene has a function input placed nothing there before, so some clips of projects saved with 2.0.0-alpha.6 look different.
 - 🐛 Adding Color over Life to a particle scene works again: it failed with an error about the nodes placed for the inputs of others.
 - 💥 A particle rule of your own taking a function that returns a colour must say the colour `space` its code reads it in, as a Brick's input already must: the rule shows an error until it does.
 - ✨ For Brick authors: an input can read the render size, its aspect ratio, the date or the tick progress the node is shown at, as it reads the time - `{id: "size", type: "Size2D", role: "render_size"}`, `{id: "aspect_ratio", type: "Number", role: "render_aspect_ratio"}` - with no node to wire into it. It shows as a dimmed pin that a wire can override.
