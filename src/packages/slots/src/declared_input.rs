@@ -554,6 +554,7 @@ pub fn declared_input_slots(
             (input.slot(read_by, stand_in)).with_context(|| format!("in input `{}`", input.id))
         })
         .collect::<Result<Vec<_>>>()?;
+    verify_inherited_roles_played_once(declared)?;
     let unconditioned = (inputs.iter().cloned())
         .map(|mut input| {
             input.contract.used_when = None;
@@ -566,6 +567,27 @@ pub fn declared_input_slots(
     }
     .verify()?;
     Ok(inputs)
+}
+
+/// Errors on two inputs playing one inherited role: one parameter would play both, so a wire
+/// into either pin would feed both.
+fn verify_inherited_roles_played_once(declared: &[DeclaredInput]) -> Result<()> {
+    let roles: Vec<&InheritedRole> = (declared.iter())
+        .filter_map(|input| match &input.role {
+            Some(DeclaredInputRole::Inherited(role)) => Some(role),
+            _ => None,
+        })
+        .collect();
+    for (index, role) in roles.iter().enumerate() {
+        if roles[..index]
+            .iter()
+            .any(|earlier| earlier.is_same_role_as(role))
+        {
+            return Err(user_error!("two inputs play the {role} role")
+                .fix("keep one of them, and read it wherever both were read"));
+        }
+    }
+    Ok(())
 }
 
 /// `declared`, the encoding code reading a leaf reads it in, where it is `read_by` code.
@@ -819,11 +841,10 @@ impl DeclaredInput {
         (self.description.as_ref()).map(|description| description.get(dimension).clone())
     }
 
-    /// Its slot: its leaf in each dimension where it follows the dimension, its default and
-    /// identity held in their 3D form, its fields each dimension's (`InputSlot::fields`).
     /// Its slot playing the inherited `role`: the role's own, under its id and its label, which a
     /// caller fills as any slot of that role. Its code reads it as the type it declares, which a
-    /// value of the role's converts into keeping it: a render size as a `Size2D`.
+    /// value of the role's converts into keeping it: a render size as a `Size2D`. See
+    /// `374-Render Size in Bricks.md`.
     fn inherited_slot(&self, role: &InheritedRole) -> Result<InputSlot> {
         let given = role.slot_type();
         let given = (given.single_value_type()).with_internal_context(|| {
@@ -848,19 +869,18 @@ impl DeclaredInput {
         }
         let mut slot = InputSlot::of_inherited_role(role.clone());
         slot.contract.id = self.id.clone();
-        let written = |field: &Option<ByDimension<String>>, dimension| {
-            field.as_ref().map(|field| field.get(dimension).clone())
-        };
         slot.fields = ByDimension::try_build(follows, |dimension| {
             Ok(InputFields {
-                label: written(&self.label, dimension),
-                description: written(&self.description, dimension),
+                label: self.label_in(dimension),
+                description: self.description_in(dimension),
                 ..slot.fields(dimension).clone()
             })
         })?;
         Ok(slot)
     }
 
+    /// Its slot: its leaf in each dimension where it follows the dimension, its default and
+    /// identity held in their 3D form, its fields each dimension's (`InputSlot::fields`).
     fn slot_without_role(&self, read_by: Carrier, widget: Widget) -> Result<InputSlot> {
         let follows = self.declared_type.follows_dimension();
         let held_in = if follows {
@@ -1265,6 +1285,15 @@ mod tests {
         };
         assert_eq!(label(&slots[0]).as_deref(), Some("wild"));
         assert_eq!(label(&slots[1]).as_deref(), Some("calm"));
+    }
+
+    #[test]
+    fn two_inputs_playing_one_inherited_role_are_refused() {
+        let size = r#"{"id": "size", "type": {"value_type": "Size2D"}, "role": "render_size"}"#;
+        let extent = r#"{"id": "extent", "type": {"value_type": "Size2D"}, "role": "render_size"}"#;
+        let slots = |json: &str| declared_input_slots(&read(json), Carrier::Code, &|_, _| Ok(None));
+        assert!(slots(&format!("[{size}]")).is_ok());
+        assert!(slots(&format!("[{size}, {extent}]")).is_err());
     }
 
     #[test]

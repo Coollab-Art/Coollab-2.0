@@ -69,7 +69,8 @@ impl Brick {
         // passes it, which a function's pin reads as it is: an Enum's option as data, which its
         // pin reads by number (`Encoding::of_shader_value`), converted where it becomes a uniform
         // field.
-        // One playing a part of its caller's clock reads what its caller passes for it.
+        // One playing an inherited role reads what its caller passes for it, converted into the
+        // type its code reads it as (`DeclaredInput::inherited_slot`).
         let (producers, roles) = graph.declare_parameters(parameters.iter().copied(), bound)?;
         let mut producers = producers.into_iter();
         for slot in &parameters {
@@ -377,7 +378,7 @@ fn vector_field_declaration(output: &RuleOutput) -> Option<(DeclaredType, Declar
 /// The inputs `declared` as a graph reads them, following the dimension
 /// (`declared_input_slots`): each read by its code's calls, a picker declaring no default function
 /// placing its role's, else its type's ([`stand_in_function`]).
-/// Those playing a part of their caller's clock last, as a graph declares its role parameters
+/// Those playing an inherited role last, as a graph declares its role parameters
 /// after its positional ones ([`HirGraph::declare_parameters`]).
 pub(super) fn graph_inputs(declared: &[DeclaredInput]) -> Result<Vec<InputSlot>> {
     let mut inputs = declared_input_slots(declared, Carrier::Code, &stand_in_function)
