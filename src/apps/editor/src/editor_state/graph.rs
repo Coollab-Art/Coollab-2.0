@@ -413,6 +413,9 @@ impl EditorState {
         let statuses: Vec<_> = (failures.into_iter())
             .map(|(id, error)| {
                 let key = StatusKey::DefaultFunctions(id);
+                // TODO(Switcher) a layer's failure points nowhere: a `Location` of a layer, whose
+                // "Show me where" selects it in its Switcher's grid, which `canvas.select` cannot
+                // do yet (it takes UiNodes, and a layer is none).
                 (
                     key,
                     error,

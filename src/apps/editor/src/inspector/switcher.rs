@@ -13,6 +13,7 @@ use crate::document::{Document, HolderId, NodeId, SceneId, SwitcherSource, Value
 use crate::editor_state::WidgetRenders;
 use crate::node_graph::GridSelection;
 use coollab_formats::{LayerId, blend_input, transition_input};
+use coollab_scenes::LibraryLoad;
 use egui::Ui;
 use runtime::operations::prelude::WhileHidden;
 use slots::SlotId;
@@ -147,8 +148,14 @@ fn show_layer(
         widget_renders,
         commands,
     );
-    for slot in [transition_input(), blend_input()] {
+    for (slot, label) in [(transition_input(), "Transition"), (blend_input(), "Blend")] {
         let Some(nested) = document.owned_at(id, &slot) else {
+            // Its default is placed once the library holds it, as a UiNode's function input's.
+            let why = match context.library.load_state() {
+                LibraryLoad::Loading => "waiting for the library to load its default",
+                LibraryLoad::Loaded => "its default could not be placed, see the error",
+            };
+            hint(ui, &format!("{label}: (none), {why}."));
             continue;
         };
         nested_pick(ui, context, document, nested, widget_renders, commands);
