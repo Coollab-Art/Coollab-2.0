@@ -9,6 +9,7 @@
         {id: "softness", type: "Length", default: 1, editing: {scale: "log"}},
         {id: "strength", type: "Opacity", default: 1},
         {id: "space", label: "Color Space", type: "ColorSpace", default: "oklab"},
+        {id: "aspect_ratio", type: "Number", role: "render_aspect_ratio"},
     ],
     outputs: [{id: "main", type: {parameters: ["Position2D"], returns: {type: "Color", space: {input: "space"}, alpha: "Premultiplied"}}, role: "modifier.output"}],
     categories: ["Stylize"],
@@ -19,12 +20,12 @@
 ```wgsl
 import builtin::mix::mix_values;
 
-// Untouched within `radius` of the centre, fading to `color` over `softness` past it.
-// TODO(Library) an ellipse following the image's aspect, as Coollab 1's did, once a Brick can read
-// the render size.
+// Untouched within `radius` of the centre, fading to `color` over `softness` past it, on an
+// ellipse stretched to the render's aspect so the vignette reaches its four edges alike.
 fn main(p: vec2f) -> vec4f {
     let image = image(p);
-    let vignette = smoothstep(radius(), radius() + softness(), length(p)) * strength();
+    let distance = length(vec2f(p.x / aspect_ratio(), p.y));
+    let vignette = smoothstep(radius(), radius() + softness(), distance) * strength();
     // `color` as covering as the image: faded toward a transparent black, which takes the hue of
     // the side it is mixed with, so it keeps its own in any space.
     let covering = mix_values(color(), vec4f(0.0), 1.0 - image.a);
