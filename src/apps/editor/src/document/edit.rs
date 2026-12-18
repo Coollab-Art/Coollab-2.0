@@ -186,7 +186,7 @@ pub enum Edit {
         pos: Pos2,
     },
     /// A UiNode `owner` holds as the function of its input `input`, wired from its output
-    /// `chosen_output` where it was ([`NestedAt::chosen_output`]): nested in its owner, which it
+    /// `chosen_output` where it was ([`NestedAt::chosen_output`](crate::document::scene::NestedAt::chosen_output)): nested in its owner, which it
     /// goes with, and wired into it by being held there. Its scene's defaults copied as `AddNode`
     /// copies them. Recompiles.
     AddOwned {

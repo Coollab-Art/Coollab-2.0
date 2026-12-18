@@ -13,7 +13,7 @@ use utils::{Result, ResultExt};
 
 /// Add a band to an Audio Levels node, after its others: a Number output of its level, and inputs
 /// of its center and its width, starting at `center_in_hertz` (1 kHz when left out), an octave
-/// wide. Named `name`, or "Band <n>" after its place, a name none of its bands has.
+/// wide. Named `name`, or `Band <n>` after its place, a name none of its bands has.
 /// Answers the id of the band, drawn at random, which the other `audio_levels` commands name it by.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

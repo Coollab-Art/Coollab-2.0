@@ -65,7 +65,7 @@ utils::hex_id!(
 /// A band to add to an Audio Levels UiNode ([`AudioBands::with_band_added`]), an octave wide.
 #[derive(Clone, Debug)]
 pub struct NewBand {
-    /// Without one, "Band <n>", `n` its place among the bands, or the first after it no band is
+    /// Without one, `Band <n>`, `n` its place among the bands, or the first after it no band is
     /// named.
     pub name: Option<String>,
     pub center_in_hertz: f64,
