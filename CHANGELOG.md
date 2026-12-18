@@ -20,6 +20,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 - 🐛 Adding Color over Life to a particle scene works again: it failed with an error about the nodes placed for the inputs of others.
 - 💥 A particle rule of your own taking a function that returns a colour must say the colour `space` its code reads it in, as a Brick's input already must: the rule shows an error until it does.
 - ✨ For Brick authors: an input can read the render size, its aspect ratio, the date or the tick progress the node is shown at, as it reads the time - `{id: "size", type: "Size2D", role: "render_size"}`, `{id: "aspect_ratio", type: "Number", role: "render_aspect_ratio"}` - with no node to wire into it. It shows as a dimmed pin that a wire can override.
+- 🟦 A graph can read the aspect ratio it is rendered at with a Render Aspect Ratio Input, as it reads the render size with a Render Size Input. A project using it opens only in this version or a later one.
+- 💥 A Brick input reading the time, the render size or another value its caller fills can no longer declare a `default`, a `widget` or how it is edited, which nothing ever read: the Brick shows an error until they are removed.
 - 🟦 Vignetting follows the image's shape, as in Coollab 1: an ellipse reaching its four edges alike instead of a circle, so a wide image darkens less at its sides than before.
 - 🤏 Fewer freeze reports to send: a freeze like one already reported in the session is no longer offered again, and a freeze caused by a heavy preview just after a project opens is no longer offered at all.
 - 🤏 The cursor becomes a pointing hand over everything you can click - checkboxes, dropdowns, collapsing headers, the Switcher's cells - not only over buttons.

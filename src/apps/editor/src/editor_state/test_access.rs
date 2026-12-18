@@ -181,6 +181,11 @@ impl EditorState {
         self.gpu_lane.preview_audio.last_argument()
     }
 
+    /// The size the preview renders at: `None` while the Preview tab is not laid out.
+    pub fn preview_size(&self) -> Option<utils::ImageSize> {
+        self.preview_size
+    }
+
     /// What the preview's simulation outputs, advanced to the frame's clock and rendered as the
     /// preview renders it: one `Data` per part of its output, a Table's columns each. `None`
     /// while nothing is compiled or the Preview tab is not laid out.

@@ -533,7 +533,7 @@ pub struct InputDeclaration {
     pub archetype_part: Option<ArchetypePart>,
 }
 
-/// An inherited input of a graph, as its Time, Date or Render Size Input
+/// An inherited input of a graph, as its Time, Date, Render Size or Render Aspect Ratio Input
 /// UiNode reads it.
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
 pub struct InheritedInputDeclaration {
@@ -1322,6 +1322,7 @@ fn build_intrinsic_ui_node_entries() -> Vec<IntrinsicUiNodeEntry> {
         InheritedRole::Clock(ClockRole::CurrentTime),
         InheritedRole::CurrentDate,
         InheritedRole::render_size(),
+        InheritedRole::RenderAspectRatio,
     ] {
         entries.push(IntrinsicUiNodeEntry::new(
             format!("input.{}", role.slot_id()),

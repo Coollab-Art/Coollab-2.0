@@ -619,6 +619,52 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
     assert!(later > first, "{later} after {first}");
 }
 
+/// A scene reading the aspect ratio through its Render Aspect Ratio Input, placed in another, is
+/// given the ratio of the size the preview renders at.
+#[test]
+fn a_nested_scene_reading_the_render_aspect_ratio_input_is_given_the_render_s() {
+    let mut editor = TestEditor::new();
+    let parent = editor.shown_scene();
+    let measuring = editor.add_blank_graph_scene();
+    let ratio = add_intrinsic(
+        &mut editor,
+        measuring,
+        "input.render_aspect_ratio",
+        Pos2::ZERO,
+    );
+    let output = add_intrinsic(
+        &mut editor,
+        measuring,
+        "output.number",
+        Pos2::new(200.0, 0.0),
+    );
+    wire_into_output(&mut editor, ratio, GRAPH_UI_NODE_PIN, output);
+
+    editor.run_command(scene::Show { scene: parent }).unwrap();
+    let placed = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(measuring)),
+        place_at: PlaceAt::Free {
+            scene: parent,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
+    });
+    super::render_node(&mut editor, placed);
+    editor.settle();
+    editor.step();
+    let outputs = editor.render_preview_outputs().unwrap().unwrap();
+    let [Data::Value(Value::Number(NumberValue(ratio)))] = &outputs[..] else {
+        panic!("the preview outputs one number, not {outputs:?}");
+    };
+    let preview_size = editor.preview_size().unwrap();
+    assert_eq!(*ratio, preview_size.aspect_ratio_f64());
+    assert_ne!(
+        preview_size.width(),
+        preview_size.height(),
+        "a square preview would not tell the ratio from a default of 1"
+    );
+}
+
 /// An Input nothing reads says so on its UiNode, until a wire reads it.
 #[test]
 fn an_unused_input_shows_its_hint() {

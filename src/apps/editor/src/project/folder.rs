@@ -75,7 +75,9 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 ///   their scene no longer has. An older project's `output`, stored on every nested placement, is
 ///   read as the one it was wired from, which counts only where several outputs fit the input:
 ///   an output a scene picked earlier had, never the new one's, is no longer read.
-pub const DOCUMENT_FORMAT: u32 = 16;
+/// - 17: the inherited role `render_aspect_ratio`, which a graph's Render Aspect Ratio Input
+///   UiNode reads: a variant an older build refuses.
+pub const DOCUMENT_FORMAT: u32 = 17;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

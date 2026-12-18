@@ -552,9 +552,9 @@ pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (Cow<'
 }
 
 /// The inherited roles the lowering of the UiNodes `upstream` of `ui_graph` - the UiNodes wanted
-/// and all they depend on ([`upstream_of`]) - reads, sorted by id: those of each - a Time, Date
-/// or Render Size Input reading one, a placed scene's role inputs no wire overrides, the
-/// render size where an image input of one is plugged transparent, or where a
+/// and all they depend on ([`upstream_of`]) - reads, sorted by id: those of each - a Time, Date,
+/// Render Size or Render Aspect Ratio Input reading one, a placed scene's role inputs no wire
+/// overrides, the render size where an image input of one is plugged transparent, or where a
 /// function is wired into data and baked into an image, the
 /// parts of the clock a UiNode at a rate of its own steps by
 /// (`UpdateRate::clock_roles`). Its graph declares them

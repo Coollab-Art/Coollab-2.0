@@ -8,12 +8,12 @@
 //! A graph is a scene (`GraphScene`): its Input UiNodes are its inputs, each a parameter of the
 //! graph it is built into ([`build_scene_graph`]), and its Output UiNodes its outputs, each giving
 //! what is wired into it. Shown on its own ([`build_preview_graph`]), nothing feeds its inputs:
-//! each gives its default, as a pin left unwired does. Its Time, Date and Render Size Input UiNodes
-//! read the graph's inherited inputs, its role parameters; its Value UiNodes an entry of the
-//! simulation's value store each, which the app writes, so editing one never recompiles. An input
-//! left unwired reads an entry of its own too, keyed by the authored scene, the UiNode and the
-//! input (`ValueKey::AuthoredValue`): two placements of one scene keep separate values, and a
-//! rename keeps them.
+//! each gives its default, as a pin left unwired does. Its Time, Date, Render Size and Render
+//! Aspect Ratio Input UiNodes read the graph's inherited inputs, its role parameters; its Value
+//! UiNodes an entry of the simulation's value store each, which the app writes, so editing one
+//! never recompiles. An input left unwired reads an entry of its own too, keyed by the authored
+//! scene, the UiNode and the input (`ValueKey::AuthoredValue`): two placements of one scene keep
+//! separate values, and a rename keeps them.
 //!
 //! A Bundle pin the user split shows its members as pins of their own. A wire from a member of an
 //! output reads that member alone (a `HirBundleMember`, which costs nothing at runtime: codegen
