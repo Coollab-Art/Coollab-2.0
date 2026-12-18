@@ -339,7 +339,7 @@ impl ImageData {
         let format = texture_format_of(target)?;
         let destination_rect = settings
             .placement
-            .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
+            .destination_rect(source_size.aspect_ratio_f32(), Rect::from_size(target_size));
         // Shrinking to half or less with a Linear filter, the blit reads a coarser level of the
         // source (`blit.wgsl`).
         let shrinks_to_half_or_less = unclamped_mip_level((

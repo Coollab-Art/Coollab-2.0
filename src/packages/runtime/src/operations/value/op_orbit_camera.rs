@@ -24,7 +24,7 @@ impl Execute for OpOrbitCamera {
 
         let eye = orbit_eye(distance, azimuth, elevation, target);
 
-        let aspect = render_size.0.width() as f64 / render_size.0.height() as f64;
+        let aspect = render_size.0.aspect_ratio_f64();
         let fov_y = 45.0_f64.to_radians();
         let view = rh::view::look_at_mat4(eye, target, orbit_up(azimuth, elevation));
         // wgpu's NDC convention is DirectX's: Z in [0, 1], Y up.

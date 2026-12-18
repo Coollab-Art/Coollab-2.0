@@ -162,7 +162,7 @@ impl NdiSender {
             four_cc: NDIlib_FourCC_video_type_e::RGBA,
             frame_rate_n: frame_rate_numerator as c_int,
             frame_rate_d: frame_rate_denominator as c_int,
-            picture_aspect_ratio: size.aspect_ratio(),
+            picture_aspect_ratio: size.aspect_ratio_f32(),
             frame_format_type: NDIlib_frame_format_type_e::Progressive,
             timecode: NDILIB_SEND_TIMECODE_SYNTHESIZE,
             p_data: data.as_ptr(),

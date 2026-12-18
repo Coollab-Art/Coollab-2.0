@@ -89,8 +89,12 @@ impl ImageSize {
         u64::from(self.width) * u64::from(self.height)
     }
 
-    pub fn aspect_ratio(&self) -> f32 {
+    pub fn aspect_ratio_f32(&self) -> f32 {
         self.width as f32 / self.height as f32
+    }
+
+    pub fn aspect_ratio_f64(&self) -> f64 {
+        f64::from(self.width) / f64::from(self.height)
     }
 }
 
