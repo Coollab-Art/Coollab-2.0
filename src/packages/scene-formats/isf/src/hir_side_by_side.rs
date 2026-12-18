@@ -153,8 +153,8 @@ impl TypedHirNode for HirSideBySide {
                 .connect(image.require_producer()?)?;
         }
         let render_size = self.render_size.require_producer()?;
-        let roles = RoleProducers::new().with_render_size(graph, render_size)?;
-        connect_role_inputs(&mut call, |role| roles.producer_of(role))?;
+        let roles = RoleProducers::new().with(InheritedRole::render_size(), render_size);
+        connect_role_inputs(graph, &mut call, |_, role| roles.producer_of(role))?;
         // The ISF gives the function of a position it computes: baked at the size it renders at.
         let mut image = HirStored::sampled_at_size(DataType::COLOR_IMAGE, render_size)?;
         image.image.connect(graph.add_node(call)?.output_pin()?)?;

@@ -158,11 +158,11 @@ impl IrGraph {
     /// `node`, its render-size pins plugged into the unit's render size
     /// first, as a `HirGraph` forwards them.
     pub(crate) fn add_forwarding<N: TypedHirNode>(&mut self, mut node: N) -> N::Outputs {
-        let producers = RoleProducers::new().with_parameter(
+        let producers = RoleProducers::new().with(
             InheritedRole::render_size(),
             self.test_render_size_parameter(),
         );
-        connect_role_inputs(&mut node, |role| producers.producer_of(role)).unwrap();
+        connect_role_inputs(self, &mut node, |_, role| producers.producer_of(role)).unwrap();
         self.add_node(node)
     }
 }

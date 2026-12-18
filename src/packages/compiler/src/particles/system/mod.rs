@@ -741,7 +741,7 @@ impl TypedHirNode for HirParticleSystem {
                 .connect(input.require_producer()?)?;
         }
         let role_pins = self.role_pins;
-        connect_role_inputs(&mut call, |role| {
+        connect_role_inputs(graph, &mut call, |_, role| {
             (role_pins.iter())
                 .find(|pin| pin.plays(role))
                 .and_then(|pin| pin.producer())

@@ -273,7 +273,7 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<HirGraph> {
             .input_pin(FRAME_START)?
             .connect(graph.add_node(HirConstant::new(EventValue::triggered_if(true))))?;
         steps.input_pin(BIRTHS_PRESIZED)?.connect(births_presized)?;
-        connect_role_inputs(&mut steps, |role| roles.producer_of(role))?;
+        connect_role_inputs(&mut graph, &mut steps, |_, role| roles.producer_of(role))?;
         graph.add_node(steps)
     };
     let snapshot = {
