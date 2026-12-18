@@ -17,7 +17,7 @@ use control::{ControlChangeId, Reading};
 use coollab_formats::{GridColumnId, LayerId};
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
-use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
+use egui_noodle::{InPin, InputId, OutputId, Wire};
 use runtime::operations::prelude::WhileHidden;
 use runtime::{ColumnId, PlaybackSpeed};
 use scene_format::EntryMetadata;
@@ -185,14 +185,15 @@ pub enum Edit {
         kind: StoredKind,
         pos: Pos2,
     },
-    /// A UiNode `owner` holds as the function of its input `input`, from its output `output`:
-    /// nested in its owner, which it goes with, and wired into it by being held there. Its scene's
-    /// defaults copied as `AddNode` copies them. Recompiles.
+    /// A UiNode `owner` holds as the function of its input `input`, wired from its output
+    /// `chosen_output` where it was ([`NestedAt::chosen_output`]): nested in its owner, which it
+    /// goes with, and wired into it by being held there. Its scene's defaults copied as `AddNode`
+    /// copies them. Recompiles.
     AddOwned {
         id: NodeId,
         owner: HolderId,
         input: SlotId,
-        output: OutputId,
+        chosen_output: Option<OutputId>,
         kind: StoredKind,
         values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
     },
@@ -220,12 +221,6 @@ pub enum Edit {
     /// from now on: changed in place, its conversion kept, so a peer's
     /// change to that conversion meanwhile holds.
     Rewire(Wire<NodeId>),
-    /// The placement `id`, nested in an input, feeds it from its output `output` from now on, as
-    /// `Rewire` moves a wire's source. Recompiles.
-    SetOwnedOutput {
-        id: NodeId,
-        output: OutputId,
-    },
     /// The conversion chosen on the wire into `to`, which must hold one;
     /// `None` puts each part back to its default. Recompiles: the
     /// conversion is compiled into the graph.
@@ -715,7 +710,7 @@ impl Edit {
                 id,
                 owner,
                 input,
-                output,
+                chosen_output,
                 kind,
                 values_set_by_owner,
             } => {
@@ -732,7 +727,7 @@ impl Edit {
                         &owner,
                         &input,
                         id,
-                        output,
+                        chosen_output,
                         &kind,
                         &values_set_by_owner,
                     )?;
@@ -845,30 +840,6 @@ impl Edit {
                     ));
                 }
                 store::rewire(loro, scene, wire)?;
-            }
-            Edit::SetOwnedOutput { id, output } => {
-                let nested = (document.nested_at(id))
-                    .with_internal_context(|| format!("node {id} is nested in no input"))?;
-                let (holder, input) = (nested.holder, nested.input.clone());
-                let of_an_older_format = nested.of_an_older_format;
-                let (scene, at) = document.stored_at(id)?;
-                if of_an_older_format {
-                    // A document of format 13 or older stores it on its wire into its holder.
-                    let holder = (holder.node()).with_internal_context(|| {
-                        format!("node {id}, of a document of format 13, is nested in a layer")
-                    })?;
-                    let into = InPin {
-                        node: holder,
-                        input: super::input_id(input.as_str()),
-                    };
-                    let wire = Wire {
-                        from: OutPin { node: id, output },
-                        to: into,
-                    };
-                    store::rewire(loro, scene, wire)?;
-                } else {
-                    store::set_owned_output(loro, scene, &at, output)?;
-                }
             }
             Edit::SetWireConversion { to, conversion } => {
                 let scene = scene_of(to.node, "setting the conversion of a wire into")?;
@@ -1119,7 +1090,7 @@ mod tests {
     use crate::command::History;
     use crate::document::new_scene_id;
     use crate::document::test_support::*;
-    use crate::document::{AssetFile, AuthoredIdMinter, ValueAddress, input_id, output_id};
+    use crate::document::{AssetFile, AuthoredIdMinter, ValueAddress, input_id};
     use crate::mappable_value::ValueSources;
     use crate::project::PreviewView;
     use coollab_formats::{AudioBands, BandId, InlineScene, NewBand};
@@ -1128,11 +1099,11 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     /// What the round-trip tests compare: the wires, where every UiNode is, what it is and the
-    /// values set on its inputs, and the output each placement nested in an input feeds it from.
+    /// values set on its inputs, and the output each placement nested in an input was wired from.
     type Shape = (
         BTreeSet<Wire<NodeId>>,
         Vec<(NodeId, Pos2, String, BTreeMap<InputId, Value>)>,
-        BTreeMap<NodeId, SlotId>,
+        BTreeMap<NodeId, Option<SlotId>>,
     );
 
     fn shape(document: &Document) -> Shape {
@@ -1149,7 +1120,7 @@ mod tests {
                 .flat_map(|(_, _, source)| {
                     (source.nested.iter()).filter_map(|(id, at)| {
                         let holder = source.nested_in_inputs_of(at.holder.node()?)?;
-                        Some((*id, holder.get(&at.input)?.output.clone()))
+                        Some((*id, holder.get(&at.input)?.chosen_output.clone()))
                     })
                 })
                 .collect(),
@@ -1170,7 +1141,7 @@ mod tests {
             id: nested,
             owner: holder.into(),
             input: SlotId::new("input_image").unwrap(),
-            output: output_id("main"),
+            chosen_output: None,
             kind: scene_kind(&mut document, "generator.fs"),
             values_set_by_owner: BTreeMap::new(),
         }
@@ -1217,10 +1188,6 @@ mod tests {
             },
             Edit::RemoveWire(wire(a, b, "input_image")),
             Edit::RemoveNode(c),
-            Edit::SetOwnedOutput {
-                id: nested,
-                output: output_id("another"),
-            },
         ];
         for edit in edits {
             let before = shape(&document);

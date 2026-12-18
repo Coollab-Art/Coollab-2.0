@@ -16,8 +16,8 @@ use super::{
 use crate::default_function::places_a_function;
 use crate::ui_graph::NodeId;
 use crate::{
-    CompileTimeValues, LayerFunctionInput, NestedUiPlacement, PlacedAs, Placement, UiNodeKind,
-    default_function_input, layer_function_inputs,
+    CompileTimeValues, FedInput, LayerFunctionInput, NestedUiPlacement, PlacedAs, Placement,
+    UiNodeKind, default_function_input, layer_function_inputs, output_feeding,
 };
 use scene_format::{InterfaceState, Placed, Scene, SceneId, ScenePlacementId, Scenes};
 use slots::{
@@ -184,8 +184,6 @@ pub struct NestedToPlace {
     pub scene: SceneId,
     /// The values its holder's default function sets on its inputs.
     pub values_set_by_owner: BTreeMap<SlotId, serde_json::Value>,
-    /// Its output feeding the input.
-    pub output: SlotId,
 }
 
 impl NestedToPlace {
@@ -199,7 +197,7 @@ impl NestedToPlace {
         );
         placement.values_set_by_owner = self.values_set_by_owner.clone();
         NestedUiPlacement {
-            output: self.output.clone(),
+            chosen_output: None,
             placement,
         }
     }
@@ -210,8 +208,6 @@ impl NestedToPlace {
 pub struct DefaultToPlace {
     pub input: SlotId,
     pub scene: SceneId,
-    /// The output it is wired from into `input`.
-    pub output: SlotId,
     /// The values its default sets on its inputs ([`Placement::values_set_by_owner`]).
     pub values: BTreeMap<SlotId, serde_json::Value>,
     /// The functions placed into its own inputs, each owned by it.
@@ -520,7 +516,6 @@ fn push_owned_tree(
             name: scenes.get(default.scene)?.name().to_owned(),
             scene: default.scene,
             values_set_by_owner: default.values.clone(),
-            output: default.output.clone(),
         };
         plan.nested.push((owner, default.input.clone(), nested));
         push_owned_tree(plan, scenes, Producer::Placement(id), &default.nested)?;
@@ -569,15 +564,9 @@ fn layer_defaults(
             continue;
         }
         let interface = scene.interface().ready_or_error()?;
-        let output = (interface.output_playing(function.output)).ok_or_else(|| {
-            user_error!(
-                "'{}', the default of a layer's '{}', has no output playing {}",
-                scene.name(),
-                function.id,
-                function.output
-            )
-            .fix("give it an output playing that part")
-        })?;
+        let into = FedInput::Playing(function.output);
+        output_feeding(into, scene.name(), interface, None)
+            .with_context(|| format!("the default of a layer's '{}'", function.id))?;
         let passed = passed_by(&function, interface);
         let nested = defaults_of(
             scenes,
@@ -592,7 +581,6 @@ fn layer_defaults(
         placed.push(DefaultToPlace {
             input: function.id.clone(),
             scene: default,
-            output: output.contract.id.clone(),
             values,
             nested,
         });
@@ -713,9 +701,11 @@ fn defaults_of(
             .fix("set one of its inputs, or none"))
             .with_context(in_its_default);
         }
-        let output = output_feeding(slot, interface, its_interface)
-            .with_context(|| format!("'{}'", scene.name()))
-            .with_context(in_its_default)?;
+        let into = FedInput::Slot {
+            slot,
+            holder: interface,
+        };
+        output_feeding(into, scene.name(), its_interface, None).with_context(in_its_default)?;
         let arguments = arguments_passed_by(slot, scene.name(), its_interface)?;
         let is_fed = |input: &SlotId| {
             arguments.contains(input) || function.values().any(|(set, _)| set == input)
@@ -735,7 +725,6 @@ fn defaults_of(
         placed.push(DefaultToPlace {
             input: id.clone(),
             scene: default,
-            output,
             values,
             nested: nested.with_context(in_its_default)?,
         });
@@ -757,25 +746,6 @@ fn arguments_passed_by(slot: &InputSlot, name: &str, interface: &Interface) -> R
         Ok(Some(function)) => function.arguments,
         Ok(None) | Err(_) => Vec::new(),
     })
-}
-
-/// The output of a function of `candidate` wired into the input `slot` of a scene of `holder`:
-/// its first. A user error where it gives none, or, for an input calling it on each row, where it
-/// does not fit it.
-pub fn output_feeding(
-    slot: &InputSlot,
-    holder: &Interface,
-    candidate: &Interface,
-) -> Result<SlotId> {
-    if slot.contract.is_called_on_rows() {
-        let bound = holder.unbound_binding().bound_types;
-        slot.contract.verify_called_on_rows(candidate, &bound)?;
-    }
-    let output = (candidate.outputs.first()).ok_or_else(|| {
-        user_error!("it gives nothing to feed an input with")
-            .fix("declare another default function, or none")
-    })?;
-    Ok(output.contract.id.clone())
 }
 
 /// Each placement of `ui_graph` given the placements nested in it, the scene with `implicit` its

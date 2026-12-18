@@ -168,8 +168,12 @@ pub struct NestedAt {
     pub holder: HolderId,
     /// The input of `holder` it feeds: the last of its path.
     pub input: SlotId,
-    /// Its output feeding that input, as the document stores it: what its pins resolve.
-    pub output: OutputId,
+    /// The output it was wired from into that input, as the document stores it, which its pins
+    /// resolve: `None` but for one nested from a wire (collapsed, pasted). Its scene's interface
+    /// says which output feeds the input (`Document::nested_output`): this one counts only where
+    /// several fit it. A document of format 15 or older stores one on every placement nested in
+    /// an input, often of a scene picked there before, which its scene no longer has.
+    pub chosen_output: Option<OutputId>,
     /// Whether the document stores it as a document of format 13 or older did: a UiNode of its
     /// own beside its holder, its owner `Owner::Input`, with a wire into the input it feeds.
     pub(super) of_an_older_format: bool,

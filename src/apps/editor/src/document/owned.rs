@@ -10,19 +10,19 @@
 use super::Derived;
 use super::scene::{GraphSource, NestedAt};
 use super::{
-    Document, Edit, HolderId, NodeId, ProjectedValues, StoredKind, SwitcherSource, input_id,
-    output_id, wire_pin,
+    Document, Edit, HolderId, NestedPlacement, NodeId, ProjectedValues, StoredKind, SwitcherSource,
+    input_id, output_id, wire_pin,
 };
-use coollab_formats::default_particle_renderer;
 use coollab_formats::places_a_function;
 use coollab_formats::ui_graph::{
     BridgedWire, HeldBy, ImplicitRenderer, NestedToPlace, PlacementPlan, PlacementsView, Producer,
     ViewedAt, ViewedHolder, ViewedKind, WireInto, owned_id, places_a_renderer, plan_placements,
 };
+use coollab_formats::{FedInput, default_particle_renderer, output_feeding};
 use coollab_scenes::SceneLibrary;
-use egui_noodle::InPin;
+use egui_noodle::{InPin, OutPin, OutputId, Wire};
 use scene_format::{SceneId, Scenes};
-use slots::{BoundTypes, Dimension, InputSlot, Interface, SlotId, SlotPath};
+use slots::{BoundTypes, Dimension, InputSlot, Interface, OutputContent, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, internal_error};
@@ -59,6 +59,33 @@ impl Document {
     pub fn owned_at(&self, owner: impl Into<HolderId>, input: &SlotId) -> Option<NodeId> {
         let nested = self.nested_in_inputs_of(owner)?.get(input)?;
         Some(NodeId::placing(nested.placement.id))
+    }
+
+    /// The output of the placement `node`, nested in an input, feeding that input
+    /// ([`coollab_formats::output_feeding`]): what a wire from it into the input, on the canvas,
+    /// comes from. An error where it is nested in no input, while the pins of it or of its
+    /// holder are not known, and where its scene does not say which output.
+    pub fn nested_output(&self, node: NodeId) -> Result<OutputId> {
+        let at = (self.nested_at(node))
+            .with_internal_context(|| format!("node {node} is nested in no input"))?;
+        let nested = (self.nested_in_inputs_of(at.holder))
+            .and_then(|nested| nested.get(&at.input))
+            .with_internal_context(|| format!("node {node} is nested in a holder gone"))?;
+        let into = match at.holder {
+            HolderId::Layer(_) => FedInput::of_layer(&at.input)
+                .with_internal_context(|| format!("a layer has no input '{}'", at.input))?,
+            HolderId::Node(holder) => {
+                let interface = (self.derived(holder).and_then(Derived::interface))
+                    .with_context(|| format!("node {holder} is still being read"))?;
+                let slot = (interface.input(at.input.as_str()))
+                    .with_context(|| format!("node {holder} no longer has '{}'", at.input))?;
+                FedInput::Slot {
+                    slot,
+                    holder: interface,
+                }
+            }
+        };
+        feeding_output(into, nested)
     }
 
     /// The steps of the bridge the wire into `to` goes through, in order
@@ -194,6 +221,9 @@ impl Document {
                 apply(self, edit)?;
             }
         }
+        for edit in self.wires_moved_onto_renamed_outputs() {
+            apply(self, edit)?;
+        }
         let (edits, failures) = self.edits_converging_placements()?;
         for edit in edits {
             apply(self, edit)?;
@@ -207,6 +237,62 @@ impl Document {
             ));
         }
         Ok(())
+    }
+
+    /// The edits moving each wire out of an output a copy's new version no longer has (a library
+    /// update renaming it) onto the one a placement nested in the wire's input would be fed from
+    /// ([`output_feeding`]). Left hidden, as the canvas hides a wire out of a pin its UiNode no
+    /// longer draws: a wire out of a scene of the project's own, whose user removed the output; a
+    /// wire whose source has an output holding members, which the wire may name, split or not; and
+    /// one whose output its scene cannot tell, or whose UiNodes are still being read.
+    fn wires_moved_onto_renamed_outputs(&self) -> Vec<Edit> {
+        let mut edits = Vec::new();
+        for (_, _, source) in self.authored_scenes() {
+            for wire in source.held_wires() {
+                if let Some(moved) = self.moved_onto_renamed_output(source, wire) {
+                    edits.push(Edit::Rewire(moved));
+                }
+            }
+        }
+        edits
+    }
+
+    /// `wire`, of the graph `source`, moved as [`Self::wires_moved_onto_renamed_outputs`] says;
+    /// `None` where it stays.
+    fn moved_onto_renamed_output(
+        &self,
+        source: &GraphSource,
+        wire: Wire<NodeId>,
+    ) -> Option<Wire<NodeId>> {
+        let from = source.node(wire.from.node)?.payload.derived();
+        let to = source.node(wire.to.node)?.payload.derived();
+        let (Some(from_interface), Some(to_interface)) = (from.interface(), to.interface()) else {
+            return None;
+        };
+        if from.output_pin(wire.from.output).is_some() || to.input_pin(wire.to.input).is_none() {
+            return None;
+        }
+        let is_a_copy = (self.placement(wire.from.node)?.placed_entry())
+            .and_then(|entry| self.scene(entry))
+            .is_some_and(|scene| scene.authored_spec().is_none());
+        let holds_members = (from_interface.outputs.iter())
+            .any(|output| !matches!(output.contract.content, OutputContent::Leaf(_)));
+        if !is_a_copy || holds_members {
+            return None;
+        }
+        let into = FedInput::Slot {
+            slot: to.scene_input(wire.to.input)?,
+            holder: to_interface,
+        };
+        let name = self.name_of(wire.from.node)?;
+        let output = output_feeding(into, &name, from_interface, None).ok()?;
+        Some(Wire {
+            from: OutPin {
+                node: wire.from.node,
+                output: output_id(output.contract.id.as_str()),
+            },
+            ..wire
+        })
     }
 
     /// The edits copying the renderer a particle scene draws with while it places none
@@ -261,14 +347,26 @@ impl Document {
     }
 }
 
+/// The output of `nested` feeding `into`, by the id of its pin ([`output_feeding`]): an error
+/// while its pins are not known, and where its scene does not say which output.
+pub(super) fn feeding_output(into: FedInput, nested: &NestedPlacement) -> Result<OutputId> {
+    let placement = &nested.placement;
+    let interface = (placement.values.derived.interface())
+        .with_context(|| format!("'{}' is still being read", placement.label))?;
+    let chosen = nested.chosen_output.as_ref();
+    let output = output_feeding(into, &placement.label, interface, chosen)?;
+    Ok(output_id(output.contract.id.as_str()))
+}
+
 /// What nests `nested` in the input `input` of `owner` - a UiNode, a Switcher's clip or layer, or
-/// a placement nested in turn: a scene the user picks there, or a default.
+/// a placement nested in turn: a scene the user picks there, or a default, feeding it from the
+/// output its scene says ([`output_feeding`]).
 pub fn nesting_edit(owner: HolderId, input: SlotId, nested: NestedToPlace) -> Edit {
     Edit::AddOwned {
         id: NodeId::placing(nested.id),
         owner,
         input,
-        output: output_id(nested.output.as_str()),
+        chosen_output: None,
         kind: StoredKind::placing_scene(nested.scene),
         values_set_by_owner: nested.values_set_by_owner,
     }

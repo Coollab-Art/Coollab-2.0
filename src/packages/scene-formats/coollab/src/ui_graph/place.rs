@@ -6,8 +6,9 @@ use crate::default_function::{has_no_function_unwired, places_a_function};
 use crate::graph_scene::returned_code_type;
 use crate::ui_node_kind::{function_of_a_position_2d_accepts, graph_ui_node_pin_id};
 use crate::{
-    AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, NestedUiPlacement, OutputDeclaration,
-    Placement, UiNodeKind, VALUE_INPUT, default_function_input, own_ui_node_value_key,
+    AuthoredSceneKind, FedInput, GRAPH_UI_NODE_PIN, InputDeclaration, NestedUiPlacement,
+    OutputDeclaration, Placement, UiNodeKind, VALUE_INPUT, default_function_input, output_feeding,
+    own_ui_node_value_key,
 };
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{ValueFunctionType, baked_as_image_data};
@@ -380,7 +381,10 @@ impl<'a> SceneLowering<'a> {
         };
         let warnings = self.place_nested(graph, function, &input, None)?;
         let from = Producer::Placement(function.placement.id);
-        let output = SlotPath::of_slot(function.output.clone());
+        let own = interface_of(&self.ui_node(index)?.kind, self.scenes)?;
+        let slot = (own.input(input.as_str()))
+            .internal_context("an Input of an image has an input for its default function")?;
+        let output = self.nested_output(function, FedInput::Slot { slot, holder: &own })?;
         let producer = self.read_feed(graph, from, &output, None, &SlotPath::of_slot(input))?;
         Ok((producer, warnings))
     }
@@ -681,9 +685,16 @@ impl<'a> SceneLowering<'a> {
             if reads.is_some_and(InputSlotContract::is_called_on_rows) {
                 continue;
             }
+            // An input its holder no longer declares has nothing to feed.
+            let Some(fed) = interface.and_then(|holder| {
+                let slot = holder.input(input.as_str())?;
+                Some(FedInput::Slot { slot, holder })
+            }) else {
+                continue;
+            };
             warnings.extend(self.place_nested(graph, nested, input, particles)?);
             let from = Producer::Placement(nested.placement.id);
-            let output = SlotPath::of_slot(nested.output.clone());
+            let output = self.nested_output(nested, fed)?;
             let producer = self.read_feed(graph, from, &output, reads, &into)?;
             let output_contract = (self.producers.get(&from))
                 .and_then(|placed| placed.passable.as_ref())
@@ -714,6 +725,19 @@ impl<'a> SceneLowering<'a> {
                 })?;
         self.producers.insert(Producer::Placement(id), placed);
         Ok(warnings.into_iter().map(located).collect())
+    }
+
+    /// The output of `nested`, placed already, feeding `into` ([`output_feeding`]).
+    fn nested_output(&self, nested: &NestedUiPlacement, into: FedInput) -> Result<SlotPath> {
+        let placement = &nested.placement;
+        let interface = (self.producers.get(&Producer::Placement(placement.id)))
+            .and_then(|placed| placed.passable.as_ref())
+            .map(|passable| &passable.interface)
+            .with_internal_context(|| format!("'{}' is not placed yet", placement.label))?;
+        let chosen = nested.chosen_output.as_ref();
+        let output = output_feeding(into, &placement.label, interface, chosen)
+            .map_err(|error| located_on(placement, error))?;
+        Ok(SlotPath::of_slot(output.contract.id.clone()))
     }
 
     /// The placement `placement`, held on no canvas (a Switcher's clip, what one of its layers

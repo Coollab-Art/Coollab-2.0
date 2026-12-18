@@ -157,12 +157,11 @@ fn ui_node(label: &str, kind: StoredKind) -> UiNode {
 }
 
 /// Nests in the input `input` of the placement of `owner` a placement of `scene` labelled `label`,
-/// fed from its output `output`, as a scene picked for the input is: its id.
+/// as a scene picked for the input is: its id.
 fn nest(
     owner: &mut UiNode,
     input: &str,
     (scene, label): (SceneId, &str),
-    output: &str,
 ) -> Result<ScenePlacementId> {
     let input = SlotId::new(input)?;
     let id = owned_id(Producer::UiNode(owner.id()), &input, scene);
@@ -173,7 +172,7 @@ fn nest(
         CompileTimeValues::new(),
     );
     let nested = NestedUiPlacement {
-        output: SlotId::new(output)?,
+        chosen_output: None,
         placement,
     };
     let owner_placement = (owner.placement_mut())

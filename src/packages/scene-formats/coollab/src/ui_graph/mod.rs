@@ -51,8 +51,8 @@ pub use bridges::{BridgedWire, bridge_step_id, bridge_step_pins};
 pub use compiler::particles::ColumnOverride;
 pub use owned::{
     DefaultToPlace, HeldToPlace, ImplicitRenderer, NestedToPlace, PlacementPlan, PlacementsView,
-    ViewedAt, ViewedHolder, ViewedKind, defaults_to_place, implicit_renderer_id, output_feeding,
-    owned_id, place_planned, placed_table, places_a_renderer, plan_placements,
+    ViewedAt, ViewedHolder, ViewedKind, defaults_to_place, implicit_renderer_id, owned_id,
+    place_planned, placed_table, places_a_renderer, plan_placements,
 };
 pub use particles::{
     INCLUDE_RENDERERS, MIN_RATE_INPUT, ParticleHint, ParticleRole, ParticleSceneParts, TurnOff,
@@ -362,7 +362,7 @@ impl UiNode {
         (self.id(), split_inputs).hash(compiled);
         (enabled, filter).hash(compiled);
         for (input, function) in (intrinsic.iter()).flat_map(|intrinsic| &intrinsic.nested) {
-            (input, &function.output).hash(compiled);
+            (input, &function.chosen_output).hash(compiled);
             function.placement.hash_whole(compiled);
         }
         if let Some(placement) = self.placement() {

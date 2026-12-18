@@ -27,6 +27,7 @@ mod built_in;
 mod declared_code;
 mod default_function;
 mod expression;
+mod feeding_output;
 mod graph_scene;
 mod graph_template;
 mod module;
@@ -50,6 +51,7 @@ pub use default_function::{
     places_a_function, with_stand_in_functions,
 };
 pub use expression::ExpressionDeclaration;
+pub use feeding_output::{FedInput, output_feeding};
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use graph_template::GraphTemplate;
 pub use module::ModuleText;

@@ -141,8 +141,11 @@ fn placement(counter: u64, scene: SceneId, label: &str) -> Placement {
 fn layer(counter: u64, order: f64, fades: bool) -> Layer {
     let nested = |input: SlotId, scene, label| {
         let placement = placement(100 + counter * 10 + u64::from(scene == OVER), scene, label);
-        let output = SlotId::new("main").unwrap();
-        (input, NestedUiPlacement { output, placement })
+        let nested = NestedUiPlacement {
+            chosen_output: None,
+            placement,
+        };
+        (input, nested)
     };
     let mut nested_placements = BTreeMap::from([nested(blend_input(), OVER, "over")]);
     if fades {

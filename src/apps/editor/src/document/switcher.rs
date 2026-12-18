@@ -900,7 +900,7 @@ mod tests {
                 id: nested,
                 owner,
                 input: coollab_formats::blend_input(),
-                output: egui_noodle::OutputId(0),
+                chosen_output: None,
                 kind: scene_kind(&mut document, "post.fs"),
                 values_set_by_owner: BTreeMap::new(),
             }

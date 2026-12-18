@@ -5,15 +5,16 @@
 use super::compilable::refresh_derived_entries;
 use super::derived::{refresh_one_placement, refresh_placement};
 use super::events::{Touched, TouchedSwitcher};
+use super::owned::feeding_output;
 use super::store::{StoredGraph, StoredHeld, StoredNode, StoredOwned};
 use super::switcher::{SwitcherRead, SwitcherSource};
 use super::{
     AuthoredSceneSpec, AuthoredUiNode, Changes, Derived, DerivedEntries, Document, EntryInProject,
     EntrySource, GraphSource, HeldBy, HeldPlacement, HolderId, NestedAt, NestedPath,
     NestedPlacement, NodeId, Placement, PlacementValues, ProjectedNode, SceneId, TableAt, UiNode,
-    UiNodeKind, output_id, own_value_input, store,
+    UiNodeKind, own_value_input, store,
 };
-use coollab_formats::Placing;
+use coollab_formats::{FedInput, Placing};
 use egui::Pos2;
 use egui_noodle::{InPin, OutputId, UnknownNode, Wire};
 #[cfg(test)]
@@ -749,7 +750,7 @@ impl Document {
                                 })
                                 .collect();
                             let outputs: Vec<_> = (payload.node.nested().values())
-                                .map(|nested| &nested.output)
+                                .map(|nested| &nested.chosen_output)
                                 .collect();
                             let slot_values_and_split_pins = format!(
                                 "{:?} {:?} {:?} {} {:?} {:?} {nested:?} {outputs:?}",
@@ -862,7 +863,7 @@ impl Document {
 pub(super) struct StoredNested {
     input: SlotId,
     id: NodeId,
-    output: OutputId,
+    chosen_output: Option<OutputId>,
     node: StoredNode,
     of_an_older_format: bool,
     nested: Vec<StoredNested>,
@@ -879,17 +880,18 @@ pub(super) fn nested_of(owned: BTreeMap<SlotId, StoredOwned>) -> Result<Vec<Stor
         .map(|(input, owned)| {
             let StoredOwned {
                 id,
-                output,
+                chosen_output,
                 mut node,
                 of_an_older_format,
             } = owned;
-            let output = (output.parse())
-                .with_internal_context(|| format!("node {id} holds no output id"))?;
+            let chosen_output = (chosen_output.map(|output| output.parse()).transpose())
+                .with_internal_context(|| format!("node {id} holds no output id"))?
+                .map(OutputId);
             let nested = take_nested(&mut node)?;
             Ok(StoredNested {
                 input,
                 id,
-                output: OutputId(output),
+                chosen_output,
                 node,
                 of_an_older_format,
                 nested,
@@ -916,7 +918,7 @@ pub(super) fn authored(mut node: StoredNode) -> Result<(AuthoredUiNode, Pos2)> {
 }
 
 /// `stored`, nested in the inputs of `holder`, at `path`: each a placement, nothing derived of it
-/// yet, its output not resolved ([`resolve_outputs`]). Where each is goes onto `at`.
+/// yet, its chosen output not resolved ([`resolve_outputs`]). Where each is goes onto `at`.
 pub(super) fn nested_tree(
     stored: Vec<StoredNested>,
     holder: HolderId,
@@ -928,7 +930,7 @@ pub(super) fn nested_tree(
         let StoredNested {
             input,
             id,
-            output,
+            chosen_output,
             node,
             of_an_older_format,
             nested,
@@ -941,12 +943,12 @@ pub(super) fn nested_tree(
             path,
             holder,
             input: input.clone(),
-            output,
+            chosen_output,
             of_an_older_format,
         };
         at.push((id, nested_at));
         let nested = NestedPlacement {
-            output: output_slot(&placement.values.derived, output),
+            chosen_output: chosen_slot(&placement.values.derived, chosen_output),
             placement,
         };
         tree.insert(input, nested);
@@ -966,24 +968,22 @@ pub(super) fn stored_placement(node: StoredNode, id: NodeId) -> Result<Placement
     }
 }
 
-/// The output of a placement whose pins `derived` reads, of id `output`: a stand-in no scene
-/// declares while its pins are not known, or no longer have it.
-fn output_slot(derived: &Derived, output: OutputId) -> SlotId {
-    match derived.output_pin(output) {
-        Some(pin) => pin.path.slot.clone(),
-        None => SlotId::normalized_from(&format!("unknown output {}", output.0)),
-    }
+/// The output of id `chosen` of a placement whose pins `derived` reads: `None` while its pins are
+/// not known, and where they no longer have it - a stale output of an older document, which no
+/// longer counts ([`NestedAt::chosen_output`]).
+fn chosen_slot(derived: &Derived, chosen: Option<OutputId>) -> Option<SlotId> {
+    Some(derived.output_pin(chosen?)?.path.slot.clone())
 }
 
-/// The output each placement of `nested` feeds its input from, at any depth, read again through
-/// its pins from where `index` says it is.
+/// The output each placement of `nested` was wired from into its input, at any depth, read again
+/// through its pins from where `index` says it is.
 pub(super) fn resolve_outputs(
     nested: &mut BTreeMap<SlotId, NestedPlacement>,
     index: &BTreeMap<NodeId, NestedAt>,
 ) {
     for nested in nested.values_mut() {
         if let Some(at) = index.get(&NodeId::placing(nested.placement.id)) {
-            nested.output = output_slot(&nested.placement.values.derived, at.output);
+            nested.chosen_output = chosen_slot(&nested.placement.values.derived, at.chosen_output);
         }
         resolve_outputs(&mut nested.placement.nested, index);
     }
@@ -1119,7 +1119,7 @@ pub(super) fn placements_of(node: &UiNode) -> impl Iterator<Item = (NodeId, &Pla
 fn nested_compile_hash(node: &UiNode) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for (input, nested) in node.nested() {
-        (input, &nested.output).hash(&mut hasher);
+        (input, &nested.chosen_output).hash(&mut hasher);
         nested.placement.hash_compiled(&mut hasher);
     }
     hasher.finish()
@@ -1540,7 +1540,7 @@ impl GraphSource {
             let binding = binding_of(derived, |slot| {
                 match (self.source_of(id, slot), nested.get(slot)) {
                     (Some(_), _) => self.wired_arriving(id, slot),
-                    (None, Some(nested)) => nested_arriving(nested),
+                    (None, Some(nested)) => nested_arriving(derived, slot, nested),
                     (None, None) => derived.picker_defaults.get(slot).cloned(),
                 }
             });
@@ -1628,18 +1628,24 @@ pub(super) fn bind_placement(placement: &mut Placement) -> bool {
     let mut rebound = bind_nested(&mut placement.nested);
     let derived = &placement.values.derived;
     let binding = binding_of(derived, |slot| match placement.nested.get(slot) {
-        Some(nested) => nested_arriving(nested),
+        Some(nested) => nested_arriving(derived, slot, nested),
         None => derived.picker_defaults.get(slot).cloned(),
     });
     rebound |= (placement.values.derived).set_binding(binding, &BTreeSet::new());
     rebound
 }
 
-/// What arrives from `nested` at the input it is nested in: the type and encoding of its output;
-/// `None` while its pins are not known.
-fn nested_arriving(nested: &NestedPlacement) -> Option<Arriving> {
+/// What arrives from `nested` at the input `input` of the UiNode or placement whose pins `holder`
+/// reads: the type and encoding of its output feeding it ([`feeding_output`]); `None` while the
+/// pins of either are not known, or where it cannot tell which output feeds it.
+fn nested_arriving(holder: &Derived, input: &SlotId, nested: &NestedPlacement) -> Option<Arriving> {
     let derived = &nested.placement.values.derived;
-    let output = output_id(nested.output.as_str());
+    let holder = holder.interface()?;
+    let into = FedInput::Slot {
+        slot: holder.input(input.as_str())?,
+        holder,
+    };
+    let output = feeding_output(into, nested).ok()?;
     Some(Arriving {
         slot_type: derived.output_pin(output)?.slot_type.clone(),
         encoding: derived.output_encoding(output),

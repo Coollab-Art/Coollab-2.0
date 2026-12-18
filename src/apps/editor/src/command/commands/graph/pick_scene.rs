@@ -6,7 +6,8 @@ use crate::command::{
 use crate::document::{Edit, NodeId, input_id};
 use crate::document::{nesting_edit, owned_node_id};
 use crate::placeable::verify_placeable;
-use coollab_formats::ui_graph::{NestedToPlace, output_feeding};
+use coollab_formats::ui_graph::NestedToPlace;
+use coollab_formats::{FedInput, output_feeding};
 use egui_noodle::InPin;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -45,22 +46,25 @@ impl Command for PickScene {
                 self.node
             ));
         }
-        let output = {
-            let holder = (ctx.document.entry_interface(self.node))
-                .with_internal_context(|| format!("node {} is not ready", self.node))?;
-            let input = (holder.positional_inputs())
-                .find(|input| input.contract.id == slot)
-                .with_internal_context(|| format!("node {} has no input '{slot}'", self.node))?;
-            let candidate =
-                (ctx.document.compilable_scenes().get(scene)?.interface()).ready_or_error()?;
-            output_feeding(input, holder, candidate)?
-        };
         let name = ctx
             .document
             .compilable_scenes()
             .get(scene)?
             .name()
             .to_owned();
+        // It feeds the input from the output its scene says, none stored: refused where it cannot
+        // say which, or does not fit an input calling it on each row.
+        {
+            let holder = (ctx.document.entry_interface(self.node))
+                .with_internal_context(|| format!("node {} is not ready", self.node))?;
+            let slot = (holder.positional_inputs())
+                .find(|input| input.contract.id == slot)
+                .with_internal_context(|| format!("node {} has no input '{slot}'", self.node))?;
+            let candidate =
+                (ctx.document.compilable_scenes().get(scene)?.interface()).ready_or_error()?;
+            let into = FedInput::Slot { slot, holder };
+            output_feeding(into, &name, candidate, None)?;
+        }
         // The placement it replaces goes with those nested in it; the scene picked comes with its
         // own defaults.
         if let Some(replaced) = replaced {
@@ -82,7 +86,6 @@ impl Command for PickScene {
             name,
             scene,
             values_set_by_owner: BTreeMap::new(),
-            output,
         };
         ctx.apply(nesting_edit(self.node.into(), slot, nested))?;
         Ok(CommandOutput::Nothing.into())

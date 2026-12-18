@@ -68,7 +68,14 @@ const MANIFEST_MIGRATIONS: &[Migration] = &[];
 ///   a format 14 build, reading past both, would place its own beside them and leave what the user
 ///   set on them unread. An older project's, UiNodes of the canvas owned by the scene or the wire,
 ///   are held off the canvas as read (`store::take_flat_held`).
-pub const DOCUMENT_FORMAT: u32 = 15;
+/// - 16: a placement nested in an input stores no `output` but the one it was wired from, before
+///   being collapsed or pasted into the input: its scene's interface says which output feeds the
+///   input (`coollab_formats::output_feeding`). An older build, reading the output it stores as
+///   the one feeding the input, would drop the placements storing none, and those storing one
+///   their scene no longer has. An older project's `output`, stored on every nested placement, is
+///   read as the one it was wired from, which counts only where several outputs fit the input:
+///   an output a scene picked earlier had, never the new one's, is no longer read.
+pub const DOCUMENT_FORMAT: u32 = 16;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

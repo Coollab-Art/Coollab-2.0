@@ -35,7 +35,7 @@ pub fn test() -> Result<Project> {
     let top_blend = ScenePlacementId::new(2, 1);
     let layer = |id: LayerId, order: f64, blend: ScenePlacementId| -> Result<Layer> {
         let nested = NestedUiPlacement {
-            output: SlotId::new("main")?,
+            chosen_output: None,
             placement: placement(blend, NORMAL_BLEND, "Normal Blend"),
         };
         Ok(Layer {

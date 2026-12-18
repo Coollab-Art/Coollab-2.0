@@ -6,13 +6,16 @@
 //! values of its unwired inputs there.
 
 use super::tables::{new_table, node_placing};
-use super::{add_intrinsic, all_nodes, all_wires, built_in, place, undo, wires};
+use super::{
+    add_intrinsic, all_nodes, all_wires, built_in, place, reload_entries, render_node, replaced,
+    undo, wires,
+};
 use crate::command::CommandCompletion;
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph::{AddNode, Connect, ResetWireConversion, SetWireConversion};
 use crate::document::output_ui_node_pin;
 use crate::document::test_support::input_ui_node_pin;
-use crate::document::test_support::{image_output, input};
+use crate::document::test_support::{DISK_BRICK, brick_entry, image_output, input};
 use crate::document::{NodeId, WirePlug, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -370,4 +373,42 @@ fn the_inspector_shows_the_value_inputs_of_the_selected_node() {
         .unwrap();
     editor.settle();
     assert_eq!(value_widgets(&editor), 2);
+}
+
+/// A new version of a library entry renaming the output a wire leaves: the wire moves onto the
+/// renamed output rather than hiding.
+#[test]
+fn a_wire_out_of_an_output_a_new_version_renames_moves_onto_it() {
+    let mut editor = TestEditor::new();
+    let disk = place(&mut editor, "Bricks/Disk.clbbrick", Pos2::new(-300.0, 0.0));
+    let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
+    let into_shape = input(outline, "shape");
+    connect_wire(
+        &mut editor,
+        Wire {
+            from: OutPin {
+                node: disk,
+                output: output_id("main"),
+            },
+            to: into_shape,
+        },
+    );
+    editor.settle();
+    let renamed = replaced(DISK_BRICK, r#"id: "main""#, r#"id: "distance""#);
+    let renamed = replaced(&renamed, "fn main(", "fn distance(");
+    reload_entries(
+        &mut editor,
+        vec![brick_entry("Bricks/Disk.clbbrick", &renamed)],
+    );
+    editor.settle();
+    let moved = Wire {
+        from: OutPin {
+            node: disk,
+            output: output_id("distance"),
+        },
+        to: into_shape,
+    };
+    assert!(wires(&editor).contains(&moved), "{:?}", wires(&editor));
+    render_node(&mut editor, outline);
+    assert!(editor.take_error().is_none());
 }

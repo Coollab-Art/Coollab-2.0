@@ -56,8 +56,8 @@ pub(super) use controller_mappings::{
 pub(super) use nodes::{
     HolderKind, StoredAt, StoredNode, StoredOwned, insert_held, insert_node, insert_owned,
     kind_with_field, node_read, owner_of, parse_node, remove_node, set_bake, set_enabled,
-    set_filter, set_kind, set_owned_output, set_pos, set_resolution_scale, set_slot_value,
-    set_split, set_values_set_by_owner, switcher_holder_read,
+    set_filter, set_kind, set_pos, set_resolution_scale, set_slot_value, set_split,
+    set_values_set_by_owner, switcher_holder_read,
 };
 pub(super) use playback::{PLAYBACK, playback_speed, set_playback_speed};
 pub(super) use switcher::{
@@ -148,12 +148,18 @@ const HOP: &str = "hop";
 const VALUES_SET_BY_OWNER: &str = "values_set_by_owner";
 /// The placements nested in the inputs of a UiNode or of a placement nested in turn, as the
 /// functions of those inputs, by input: each a map of a UiNode's keys, but its position and
-/// owner, which its holder gives, plus [`OWNED_ID`] and [`OWNED_OUTPUT`]. Nested in its holder, it
-/// goes with it, and needs no wire.
+/// owner, which its holder gives, plus [`OWNED_ID`] and, where it has one, [`OWNED_OUTPUT`].
+/// Nested in its holder, it goes with it, and needs no wire.
 const OWNED: &str = "owned";
 /// A nested placement's id, in its map under [`OWNED`].
 const OWNED_ID: &str = "id";
-/// The output of a nested placement feeding its holder's input, in its map under [`OWNED`].
+/// The output a nested placement was wired from into its holder's input, an `OutputId`'s number
+/// as a wire stores it, in its map under [`OWNED`]: written only for one nested from a wire
+/// (collapsed, pasted), read only where its scene has several outputs fitting the input
+/// (`coollab_formats::output_feeding`). A document of format 15 or older writes it on every
+/// nested placement, from whatever scene was first placed there: read the same way, such a stale
+/// output, which its scene no longer has or which another fitting the input outranks, is never
+/// read.
 const OWNED_OUTPUT: &str = "output";
 pub(in crate::document) const ASSETS: &str = "assets";
 pub(in crate::document) const SESSIONS: &str = "sessions";

@@ -673,13 +673,7 @@ fn an_unwired_point_places_its_default_read_by_the_domain_rule() {
 fn a_scene_picked_for_an_unwired_role_input_replaces_its_default() {
     let unpicked = shown_last(vec![ui_node(ROTATE_ID, "rotate")], vec![]);
     assert!(compile_against(&unpicked, &lifting_scenes()).is_err());
-    let rotate = nesting(
-        ui_node(ROTATE_ID, "rotate"),
-        "point",
-        DISK_ID,
-        "disk",
-        "main",
-    );
+    let rotate = nesting(ui_node(ROTATE_ID, "rotate"), "point", DISK_ID, "disk");
     let picked = Previewed {
         graph: UiGraph::new(GRAPH_ID, vec![rotate], vec![]),
         shown: UiNodeIndex(0),
@@ -810,13 +804,7 @@ fn outline_scenes() -> Scenes {
 /// a function of its shape takes it as its argument, ignoring the pick.
 #[test]
 fn a_brick_whose_role_input_is_picked_is_still_passed_as_a_function() {
-    let outline = nesting(
-        ui_node(OUTLINE_ID, "outline"),
-        "shape",
-        DISK_ID,
-        "picked",
-        "main",
-    );
+    let outline = nesting(ui_node(OUTLINE_ID, "outline"), "shape", DISK_ID, "picked");
     let passed = Previewed {
         graph: UiGraph::new(
             GRAPH_ID,

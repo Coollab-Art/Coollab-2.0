@@ -305,7 +305,7 @@ fn number_scenes() -> Scenes {
 fn rows_on_each_row(picked: Option<SceneId>) -> Previewed {
     let mut on_each_row = ui_node(ON_EACH_ROW_ID, "on each row");
     if let Some(picked) = picked {
-        on_each_row = nesting(on_each_row, "function", picked, "picked", "main");
+        on_each_row = nesting(on_each_row, "function", picked, "picked");
     }
     Previewed {
         graph: UiGraph::new(
@@ -1590,7 +1590,7 @@ mod graph_scenes {
         calling.verify_called_on_rows(predicate, &bound).unwrap();
 
         let filter_node = ui_node(FILTER_ID, "filter");
-        let filter_node = nesting(filter_node, "predicate", PREDICATE_ID, "predicate", "keep");
+        let filter_node = nesting(filter_node, "predicate", PREDICATE_ID, "predicate");
         let filtered = Previewed {
             graph: UiGraph::new(
                 GRAPH_ID,

@@ -57,12 +57,7 @@ pub fn test() -> Result<Project> {
 
     let mut filtered = ui_node("filtered", StoredKind::placing_scene(FILTER));
     // Picked for its predicate: nested in it.
-    nest(
-        &mut filtered,
-        "predicate",
-        (PAST_A_HALF, "predicate"),
-        "keep",
-    )?;
+    nest(&mut filtered, "predicate", (PAST_A_HALF, "predicate"))?;
     Ok(Project {
         graph: UiGraph::new(
             ROOT,

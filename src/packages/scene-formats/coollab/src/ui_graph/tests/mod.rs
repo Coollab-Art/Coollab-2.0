@@ -241,9 +241,8 @@ fn ui_node_of(kind: StoredKind, label: &str) -> UiNode {
     UiNode::new(NodeId::new(0, utils::stable_hash(label)), label, kind)
 }
 
-/// `owner`, a placement of `scene` labelled `label` nested in its input `input`, fed from its
-/// output `output`: picked for it.
-fn nesting(mut owner: UiNode, input: &str, scene: SceneId, label: &str, output: &str) -> UiNode {
+/// `owner`, a placement of `scene` labelled `label` nested in its input `input`: picked for it.
+fn nesting(mut owner: UiNode, input: &str, scene: SceneId, label: &str) -> UiNode {
     let id = owned_id(
         Producer::UiNode(owner.id()),
         &SlotId::new(input).unwrap(),
@@ -256,7 +255,7 @@ fn nesting(mut owner: UiNode, input: &str, scene: SceneId, label: &str, output: 
         CompileTimeValues::new(),
     );
     let nested = NestedUiPlacement {
-        output: SlotId::new(output).unwrap(),
+        chosen_output: None,
         placement,
     };
     let owner_placement = owner.placement_mut().unwrap();

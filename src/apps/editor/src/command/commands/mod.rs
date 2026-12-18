@@ -753,12 +753,14 @@ impl<R: Fn(SceneId) -> SceneId, O: Fn(NodeId) -> Option<NodeId>> Paste<'_, R, O>
         };
         match (nesting, owner) {
             (Some(nesting), Some(Owner::Input { node: owner, input })) => {
+                // Kept for where its scene has several outputs fitting the input, the one wired
+                // telling which.
                 let output = wires.remove(nesting).wire.from.output;
                 ctx.apply(Edit::AddOwned {
                     id,
                     owner: owner.into(),
                     input,
-                    output,
+                    chosen_output: Some(output),
                     kind,
                     values_set_by_owner: node.values_set_by_owner,
                 })?;
@@ -955,7 +957,7 @@ fn add_again_under_id(
         outside.insert(Wire {
             from: OutPin {
                 node: id,
-                output: at.output,
+                output: ctx.document.nested_output(id)?,
             },
             to: InPin {
                 node: holder,

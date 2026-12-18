@@ -56,8 +56,8 @@ pub(in crate::document) struct StoredNode {
 /// A UiNode its owner holds as the function of one of its inputs ([`OWNED`]).
 pub(in crate::document) struct StoredOwned {
     pub id: NodeId,
-    /// Its output feeding its owner's input, an `OutputId`'s number, as a wire stores it.
-    pub output: String,
+    /// The output it was wired from into its owner's input ([`OWNED_OUTPUT`]).
+    pub chosen_output: Option<String>,
     pub node: StoredNode,
     /// Whether the document stores it as a document of format 13 or older did, a UiNode of its own
     /// beside its owner with a wire into its input, which [`nest_flat_owned`] nested as read.
@@ -75,13 +75,16 @@ impl<'de> Deserialize<'de> for StoredOwned {
                 .ok_or_else(|| D::Error::custom(format!("a nested node holds no {key}")))
         };
         let id = serde_json::from_value(take(OWNED_ID)?).map_err(D::Error::custom)?;
-        let output = serde_json::from_value(take(OWNED_OUTPUT)?).map_err(D::Error::custom)?;
+        let chosen_output = (map.remove(OWNED_OUTPUT))
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(D::Error::custom)?;
         let of_an_older_format = map.remove(NESTED_AS_READ).is_some();
         let node =
             serde_json::from_value(serde_json::Value::Object(map)).map_err(D::Error::custom)?;
         Ok(Self {
             id,
-            output,
+            chosen_output,
             node,
             of_an_older_format,
         })
@@ -247,8 +250,8 @@ pub(in crate::document) fn insert_held(
 }
 
 /// Adds the placement `id`, of `kind`, as the function of the input `input` of `owner`, a
-/// UiNode or a placement nested in turn, from its output `output`: nested in its owner's map,
-/// which it goes with ([`OWNED`]).
+/// UiNode or a placement nested in turn, wired from `chosen_output` where it was
+/// ([`OWNED_OUTPUT`]): nested in its owner's map, which it goes with ([`OWNED`]).
 #[expect(
     clippy::too_many_arguments,
     reason = "the fields of a nested placement, each its own"
@@ -259,7 +262,7 @@ pub(in crate::document) fn insert_owned(
     owner: &StoredAt,
     input: &SlotId,
     id: NodeId,
-    output: OutputId,
+    chosen_output: Option<OutputId>,
     kind: &StoredKind,
     values_set_by_owner: &BTreeMap<SlotId, serde_json::Value>,
 ) -> Result<()> {
@@ -269,8 +272,10 @@ pub(in crate::document) fn insert_owned(
         .internal_context("could not add an owned node to the document")?;
     node.insert(OWNED_ID, id.to_string())
         .internal_context("could not write an owned node's id")?;
-    node.insert(OWNED_OUTPUT, output.0.to_string())
-        .internal_context("could not write an owned node's output")?;
+    if let Some(output) = chosen_output {
+        node.insert(OWNED_OUTPUT, output.0.to_string())
+            .internal_context("could not write an owned node's output")?;
+    }
     write_fresh_node_fields(&node, kind)?;
     node.insert(VALUES_SET_BY_OWNER, to_loro(values_set_by_owner)?)
         .internal_context("could not write the values a node's owner declares")?;
@@ -365,18 +370,6 @@ pub(in crate::document) fn set_pos(
     pos: Pos2,
 ) -> Result<()> {
     write_pos(&node(doc, scene, at)?, pos)
-}
-
-/// The output the placement at `at`, nested in an input, feeds it from ([`OWNED_OUTPUT`]).
-pub(in crate::document) fn set_owned_output(
-    doc: &LoroDoc,
-    scene: SceneId,
-    at: &StoredAt,
-    output: OutputId,
-) -> Result<()> {
-    node(doc, scene, at)?
-        .insert(OWNED_OUTPUT, output.0.to_string())
-        .internal_context("could not write an owned node's output")
 }
 
 pub(in crate::document) fn set_kind(

@@ -6,14 +6,14 @@
 
 use super::particles::{add_particle_scene, place_spray};
 use super::tables::{authored, cell, new_table, node_placing};
-use super::{built_in, click_label, is_shown, place, reload_entries, selection, undo};
+use super::{built_in, click_label, is_shown, place, reload_entries, replaced, selection, undo};
 use crate::command::CommandCompletion;
 use crate::command::commands::SceneToRun;
 use crate::command::commands::graph::{
     self, AddNode, CollapseIntoInput, Connect, PickScene, SetSlotValue,
 };
 use crate::command::commands::{canvas, scene, table};
-use crate::document::test_support::{brick_entry, entry_id, input};
+use crate::document::test_support::{DISK_BRICK, brick_entry, entry_id, input};
 use crate::document::{NodeId, SceneId, input_id, output_id};
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -874,4 +874,26 @@ fn enter_in_a_pick_s_dropdown_picks_the_highlighted_scene() {
     editor.ui().key_press(egui::Key::Enter);
     editor.settle();
     assert_ne!(picked_name(&editor), first);
+}
+
+/// A new version of the Disk an Outline places for its shape by default renames its output: the
+/// default feeds the Outline through the renamed one.
+#[test]
+fn a_default_whose_new_version_renames_its_output_still_feeds_its_holder() {
+    let mut editor = TestEditor::new();
+    let outline = place(&mut editor, "Bricks/Outline.clbbrick", Pos2::ZERO);
+    let renamed = replaced(DISK_BRICK, r#"id: "main""#, r#"id: "distance""#);
+    let renamed = replaced(&renamed, "fn main(", "fn distance(");
+    reload_entries(
+        &mut editor,
+        vec![brick_entry("Bricks/Disk.clbbrick", &renamed)],
+    );
+    editor.settle();
+    let disk = owned(&editor, outline, "shape");
+    assert_eq!(
+        editor.document().nested_output(disk).unwrap(),
+        output_id("distance")
+    );
+    super::render_node(&mut editor, outline);
+    assert!(editor.take_error().is_none());
 }

@@ -1,7 +1,10 @@
 //! Editing a Switcher scene through its commands: its clips, its layers and their values, each
 //! undone, and what a project keeps of it.
 
-use super::{forget_library_files, load_entries_after_opening, place, redo, undo};
+use super::{
+    forget_library_files, load_entries_after_opening, place, redo, reload_entries, reload_entry,
+    replaced, undo,
+};
 use crate::command::commands::graph::{Connect, PickImplementation, PickScene, SetSlotValue};
 use crate::command::commands::scene::{Add, NewScene, Show};
 use crate::command::commands::switcher::{
@@ -10,11 +13,13 @@ use crate::command::commands::switcher::{
 };
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{Command, CommandCompletion, Refusal};
-use crate::document::test_support::{entry_id, input_ui_node_pin};
+use crate::document::test_support::{brick_entry, entry_id, input_ui_node_pin, isf_entry};
 use crate::document::{
-    GridCell, HolderId, NodeId, PlacementAt, SceneId, input_id, output_id, output_ui_node_pin,
+    Edit, GridCell, HolderId, NodeId, PlacementAt, SceneId, StoredKind, input_id, output_id,
+    output_ui_node_pin,
 };
 use crate::test_harness::TestEditor;
+use coollab_formats::ui_graph::{Producer, owned_id};
 use coollab_formats::{
     GraphTemplate, GridColumnId, LayerId, TRANSITION_DURATION_INPUT, blend_input,
     selection_input_id, selection_options, transition_input,
@@ -23,8 +28,10 @@ use coollab_scenes::{Group, LibraryEntry};
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin};
 use slots::prelude::{DurationValue, EnumValue, Value};
-use slots::{ArchetypePart, SlotId, SlotPath};
+use slots::{Archetype, Side, SlotId, SlotPath};
+use std::collections::BTreeMap;
 use std::time::Duration;
+use strum::IntoEnumIterator;
 use utils::ErrorKind;
 
 /// A new Switcher scene, and its one layer.
@@ -141,7 +148,7 @@ fn a_layer_gets_its_transition_and_blend_once_the_library_holds_them() {
         vec![blend_input(), transition_input()]
     );
 
-    let pixels = switching_in(&mut editor, scene, bottom);
+    let pixels = switching_in(&mut editor, scene, bottom, AN_HOUR);
     assert!(fade_in(&pixels), "{pixels:?}");
 }
 
@@ -467,19 +474,27 @@ fn a_scene_is_picked_for_an_input_of_a_clip() {
     assert_eq!(editor.document().scene(placed).unwrap().name(), "Square");
 }
 
+/// A transition lasting long enough that it barely moves over the frames [`switching_in`] renders.
+const AN_HOUR: Duration = Duration::from_secs(3600);
+
 /// The middle of the preview over the frames after the Switcher `scene`, shown in it, switches
 /// its layer `layer` from nothing to a clip of a white generator filled into its first column,
-/// through a transition lasting long enough that it barely moves during them.
-fn switching_in(editor: &mut TestEditor, scene: SceneId, layer: LayerId) -> Vec<[u8; 4]> {
+/// through a transition lasting `transition`.
+fn switching_in(
+    editor: &mut TestEditor,
+    scene: SceneId,
+    layer: LayerId,
+    transition: Duration,
+) -> Vec<[u8; 4]> {
     let column = columns(editor, scene)[0];
     fill(editor, scene, GridCell { layer, column }, "generator.fs");
     editor.run_command(Show { scene }).unwrap();
-    let an_hour = Value::Duration(DurationValue::from_seconds_f64(3600.0));
+    let duration = DurationValue::from_seconds_f64(transition.as_secs_f64());
     editor
         .run_command(SetSlotValue {
             holder: HolderId::Layer(layer),
             slot: SlotId::new(TRANSITION_DURATION_INPUT).unwrap(),
-            value: Some(an_hour),
+            value: Some(Value::Duration(duration)),
         })
         .unwrap();
     editor.settle();
@@ -509,61 +524,55 @@ fn fade_in(pixels: &[[u8; 4]]) -> bool {
     pixels.iter().all(|[.., alpha]| *alpha < 16)
 }
 
+/// Whether `pixels`, from [`switching_in`], show the white clip, switched to at once.
+fn shown(pixels: &[[u8; 4]]) -> bool {
+    pixels.iter().all(|[.., alpha]| *alpha > 240)
+}
+
 /// A layer crossfades through the transition it starts with.
 #[test]
 fn a_layer_crossfades_through_its_transition() {
     let mut editor = TestEditor::new();
     let (scene, layer) = add_switcher(&mut editor);
-    let pixels = switching_in(&mut editor, scene, layer);
+    let pixels = switching_in(&mut editor, scene, layer, AN_HOUR);
     assert!(fade_in(&pixels), "{pixels:?}");
 }
 
-/// A project's own transition scene picked for a layer crossfades as a library one does: the
-/// layer reads it from its output playing the transition's, `image` where Mix Colors' was `main`.
-#[test]
-fn a_layer_crossfades_through_a_graph_transition_picked_for_it() {
-    let mut editor = TestEditor::new();
-    let (scene, layer) = add_switcher(&mut editor);
+/// A new graph scene of `template`, shown, each of its parts wired through a UiNode placing the
+/// test library's `brick`, which plays the same parts.
+fn graph_scene_through(editor: &mut TestEditor, template: GraphTemplate, brick: &str) -> SceneId {
     let answer = editor.run_command_json(Add {
-        scene: NewScene::Graph {
-            template: GraphTemplate::ImageTransition,
-        },
+        scene: NewScene::Graph { template },
     });
-    let transition: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
+    let scene: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
     editor.settle();
-    let mix = place(&mut editor, "Bricks/Mix Colors.clbbrick", Pos2::ZERO);
-    let playing = |part: ArchetypePart| {
-        (editor.document().scene_graph(transition).unwrap().nodes())
-            .find(|(_, node)| node.payload.node.kind().archetype_part() == Some(part))
-            .map(|(id, _)| id)
-            .unwrap()
-    };
-    let into_mix = |input: &str| InPin {
-        node: mix,
-        input: input_id(input),
-    };
-    let out_of_mix = OutPin {
-        node: mix,
-        output: output_id("main"),
-    };
-    let wires = [
-        (
-            input_ui_node_pin(playing(ArchetypePart::TransitionFrom)),
-            into_mix("a"),
-        ),
-        (
-            input_ui_node_pin(playing(ArchetypePart::TransitionTo)),
-            into_mix("b"),
-        ),
-        (
-            input_ui_node_pin(playing(ArchetypePart::TransitionProgress)),
-            into_mix("t"),
-        ),
-        (
-            out_of_mix,
-            output_ui_node_pin(playing(ArchetypePart::TransitionOutput)),
-        ),
-    ];
+    let placed = place(editor, brick, Pos2::ZERO);
+    let document = editor.document();
+    let interface = document.entry_interface(placed).unwrap();
+    let mut wires = Vec::new();
+    for (id, node) in document.scene_graph(scene).unwrap().nodes() {
+        let Some(part) = node.payload.node.kind().archetype_part() else {
+            continue;
+        };
+        match part.side() {
+            Side::Input => {
+                let input = interface.input_playing(part).unwrap();
+                let into = InPin {
+                    node: placed,
+                    input: input_id(input.contract.id.as_str()),
+                };
+                wires.push((input_ui_node_pin(id), into));
+            }
+            Side::Output => {
+                let output = interface.output_playing(part).unwrap();
+                let out_of = OutPin {
+                    node: placed,
+                    output: output_id(output.contract.id.as_str()),
+                };
+                wires.push((out_of, output_ui_node_pin(id)));
+            }
+        }
+    }
     for (from, to) in wires {
         let connect = Connect {
             from,
@@ -573,16 +582,144 @@ fn a_layer_crossfades_through_a_graph_transition_picked_for_it() {
         editor.run_command(connect).unwrap();
     }
     editor.settle();
-    let nested = editor
-        .document()
-        .owned_at(layer, &transition_input())
-        .unwrap();
+    scene
+}
+
+/// Picks `scene` for the transition or the blend of `layer`, under `input`.
+fn pick_for_layer(editor: &mut TestEditor, layer: LayerId, input: &SlotId, scene: SceneToRun) {
+    let nested = editor.document().owned_at(layer, input).unwrap();
     editor
         .run_command(PickImplementation {
             node: nested,
-            scene: SceneToRun::Scene(transition),
+            scene,
         })
         .unwrap();
-    let pixels = switching_in(&mut editor, scene, layer);
+    editor.settle();
+}
+
+/// A transition or a blend scene made from its template and picked for a layer applies, its
+/// output read by the part it plays: a transition crossfades rather than cutting, a blend shows
+/// the clip over nothing rather than failing the Switcher. Each layer read `main`, Mix Colors'
+/// and Over's output, from any scene picked after them.
+#[test]
+fn every_transition_and_blend_template_picked_for_a_layer_applies() {
+    for template in GraphTemplate::iter() {
+        let (brick, input) = match template.archetype() {
+            Archetype::Transition => ("Bricks/Mix Colors.clbbrick", transition_input()),
+            Archetype::Blend => ("Bricks/Screen.clbbrick", blend_input()),
+            Archetype::Generator | Archetype::Modifier | Archetype::Sink => continue,
+        };
+        let mut editor = TestEditor::new();
+        let (switcher, layer) = add_switcher(&mut editor);
+        let picked = graph_scene_through(&mut editor, template, brick);
+        pick_for_layer(&mut editor, layer, &input, SceneToRun::Scene(picked));
+        if template.archetype() == Archetype::Transition {
+            let pixels = switching_in(&mut editor, switcher, layer, AN_HOUR);
+            assert!(fade_in(&pixels), "{template:?}: {pixels:?}");
+        } else {
+            let pixels = switching_in(&mut editor, switcher, layer, Duration::ZERO);
+            assert!(shown(&pixels), "{template:?}: {pixels:?}");
+        }
+    }
+}
+
+/// A transition the user writes as an ISF, its output `image`, picked for a layer crossfades.
+#[test]
+fn a_layer_crossfades_through_an_isf_transition_picked_for_it() {
+    const FADE: &str = r#"/*
+{
+  "DESCRIPTION": "a fade",
+  "CATEGORIES": [],
+  "INPUTS": [
+    { "NAME": "startImage", "TYPE": "image" },
+    { "NAME": "endImage", "TYPE": "image" },
+    { "NAME": "progress", "TYPE": "float", "DEFAULT": 0.0 }
+  ]
+}
+*/
+void main() {
+    gl_FragColor = mix(IMG_THIS_PIXEL(startImage), IMG_THIS_PIXEL(endImage), progress);
+}
+"#;
+    let mut editor = TestEditor::new();
+    reload_entry(&mut editor, isf_entry("fade.fs", FADE));
+    let (scene, layer) = add_switcher(&mut editor);
+    let fade = SceneToRun::Library(entry_id("fade.fs"));
+    pick_for_layer(&mut editor, layer, &transition_input(), fade);
+    let pixels = switching_in(&mut editor, scene, layer, AN_HOUR);
+    assert!(fade_in(&pixels), "{pixels:?}");
+}
+
+/// Mix Colors, as the library file `path`, its output `output`.
+fn fade_brick(path: &str, output: &str) -> LibraryEntry {
+    let text = include_str!("../../res/Library/Images/Mix Colors.clbbrick");
+    let text = replaced(text, "{id: \"main\"", &format!("{{id: \"{output}\""));
+    brick_entry(
+        path,
+        &replaced(&text, "fn main()", &format!("fn {output}()")),
+    )
+}
+
+/// A new version of a layer's transition renaming its output still crossfades: no output id
+/// stored to go stale.
+#[test]
+fn a_layer_s_transition_whose_new_version_renames_its_output_still_crossfades() {
+    let mut editor = TestEditor::new();
+    reload_entries(
+        &mut editor,
+        vec![fade_brick("Bricks/Fade.clbbrick", "main")],
+    );
+    let (scene, layer) = add_switcher(&mut editor);
+    let fade = SceneToRun::Library(entry_id("Bricks/Fade.clbbrick"));
+    pick_for_layer(&mut editor, layer, &transition_input(), fade);
+    reload_entries(
+        &mut editor,
+        vec![fade_brick("Bricks/Fade.clbbrick", "faded")],
+    );
+    editor.settle();
+    let transition = editor
+        .document()
+        .owned_at(layer, &transition_input())
+        .unwrap();
+    assert_eq!(
+        editor.document().nested_output(transition).unwrap(),
+        output_id("faded")
+    );
+    let pixels = switching_in(&mut editor, scene, layer, AN_HOUR);
+    assert!(fade_in(&pixels), "{pixels:?}");
+}
+
+/// A project of format 15 stores on each placement nested in an input the output first placed
+/// there: a layer's transition picked since, a graph scene whose output is no `main`, still
+/// stores Mix Colors' `main`. Read as it is, that stale output no longer counts: it crossfades.
+#[test]
+fn a_transition_storing_a_stale_output_still_crossfades() {
+    let mut editor = TestEditor::new();
+    let (switcher, layer) = add_switcher(&mut editor);
+    let picked = graph_scene_through(
+        &mut editor,
+        GraphTemplate::ImageTransition,
+        "Bricks/Mix Colors.clbbrick",
+    );
+    let input = transition_input();
+    let mix_colors = editor.document().owned_at(layer, &input).unwrap();
+    let id = NodeId::placing(owned_id(Producer::Layer(layer), &input, picked));
+    editor
+        .apply_unrecorded(vec![
+            Edit::RemoveNode(mix_colors),
+            Edit::AddOwned {
+                id,
+                owner: layer.into(),
+                input: input.clone(),
+                chosen_output: Some(output_id("main")),
+                kind: StoredKind::placing_scene(picked),
+                values_set_by_owner: BTreeMap::new(),
+            },
+        ])
+        .unwrap();
+    editor.settle();
+    let at = editor.document().nested_at(id).unwrap();
+    assert_eq!(at.chosen_output, Some(output_id("main")));
+    let pixels = switching_in(&mut editor, switcher, layer, AN_HOUR);
     assert!(fade_in(&pixels), "{pixels:?}");
 }

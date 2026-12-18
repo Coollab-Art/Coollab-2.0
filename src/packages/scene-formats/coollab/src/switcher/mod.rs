@@ -14,7 +14,7 @@ mod tests;
 
 use crate::ui_graph::{HostScene, SceneLowering, verify_reads_only_declared_roles};
 use crate::ui_node_kind::value_encoding;
-use crate::{AuthoredSceneKind, NestedUiPlacement, Placement};
+use crate::{AuthoredSceneKind, FedInput, NestedUiPlacement, Placement, output_feeding};
 use compiler::BoundSlots;
 use compiler::hir_graph::HirGraph;
 use compiler::ir::{HirSwitcher, baked_as_image_data, transition_duration_default};
@@ -344,7 +344,7 @@ impl Switcher {
             } = layer;
             (id, name).hash(&mut hasher);
             for (input, nested) in nested {
-                (input, &nested.output).hash(&mut hasher);
+                (input, &nested.chosen_output).hash(&mut hasher);
                 nested.placement.hash_whole(&mut hasher);
             }
         }
@@ -500,6 +500,7 @@ impl SwitcherScene {
         })?;
         let scene = blend.placement.scene(&self.scenes)?;
         let interface = scene.interface().ready_or_error()?;
+        let output = feeding_output(blend, ArchetypePart::BlendOutput, interface)?;
         let playing = |part| input_playing(interface, part, &blend.placement);
         let passed = BTreeMap::from([
             (
@@ -514,10 +515,7 @@ impl SwitcherScene {
         let (composite, blend_warnings) = lowering.place_off_canvas_reading(
             graph,
             &blend.placement,
-            (
-                &SlotPath::of_slot(blend.output.clone()),
-                &SlotPath::of_slot(blend_input()),
-            ),
+            (&output, &SlotPath::of_slot(blend_input())),
             passed,
         )?;
         warnings.extend(blend_warnings);
@@ -625,6 +623,7 @@ impl SwitcherScene {
         let placement = &transition.placement;
         let scene = placement.scene(&self.scenes)?;
         let interface = scene.interface().ready_or_error()?;
+        let output = feeding_output(transition, ArchetypePart::TransitionOutput, interface)?;
         let playing = |part| input_playing(interface, part, placement);
         let mut body = HirGraph::new();
         let from = body.add_parameter::<DtyColorImage>("from");
@@ -648,10 +647,7 @@ impl SwitcherScene {
         let (shown, warnings) = lowering.place_off_canvas_reading(
             &mut body,
             placement,
-            (
-                &SlotPath::of_slot(transition.output.clone()),
-                &SlotPath::of_slot(transition_input()),
-            ),
+            (&output, &SlotPath::of_slot(transition_input())),
             passed,
         )?;
         let shown = shown_image_data(&mut body, shown)?;
@@ -692,6 +688,19 @@ fn shown_image_data(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     // Of its own colour ValueType: a `Radiance` clip is converted as a `Color` reader reads it.
     baked_as_image_data(graph, producer, &DataType::RADIANCE_IMAGE, None)
+}
+
+/// The output of `interface`, of the scene `nested` places in a layer, playing `part`, which the
+/// layer reads: a user error where none does.
+fn feeding_output(
+    nested: &NestedUiPlacement,
+    part: ArchetypePart,
+    interface: &Interface,
+) -> Result<SlotPath> {
+    let label = &nested.placement.label;
+    let chosen = nested.chosen_output.as_ref();
+    let output = output_feeding(FedInput::Playing(part), label, interface, chosen)?;
+    Ok(SlotPath::of_slot(output.contract.id.clone()))
 }
 
 /// The input of `interface`, of the scene `placement` places, playing `part`: a user error where

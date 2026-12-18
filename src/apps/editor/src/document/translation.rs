@@ -182,9 +182,9 @@ fn ui_node(id: NodeId, node: &ProjectedNode) -> ui_graph::UiNode {
 
 /// What the placements of `nested` place, by the input each feeds, setting only the values of
 /// their compile-time inputs, those nested in them nested in turn. One whose pins are not known
-/// yet is left out, as a wire from it would be; one whose scene lacks the output it feeds from is
-/// kept, its stand-in output (`projection::output_slot`) failing the compile rather than its input
-/// silently left unfed.
+/// yet is left out, as a wire from it would be; the lowering derives which of its outputs feeds
+/// its input (`coollab_formats::output_feeding`), failing the compile where its scene cannot say
+/// rather than leaving the input silently unfed.
 pub(super) fn compiled_nested(
     nested: &BTreeMap<SlotId, NestedPlacement>,
 ) -> BTreeMap<SlotId, NestedUiPlacement> {
@@ -192,9 +192,11 @@ pub(super) fn compiled_nested(
         .filter_map(|(input, nested)| {
             let held = &nested.placement;
             held.values.derived.interface()?;
-            let placement = compiled_placement(held);
-            let output = nested.output.clone();
-            Some((input.clone(), NestedUiPlacement { output, placement }))
+            let compiled = NestedUiPlacement {
+                chosen_output: nested.chosen_output.clone(),
+                placement: compiled_placement(held),
+            };
+            Some((input.clone(), compiled))
         })
         .collect()
 }

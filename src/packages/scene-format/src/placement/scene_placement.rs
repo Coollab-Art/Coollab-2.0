@@ -140,11 +140,14 @@ pub struct ScenePlacement<Inline, Values> {
     pub nested: BTreeMap<SlotId, NestedPlacement<Inline, Values>>,
 }
 
-/// A placement nested in an input of another ([`ScenePlacement::nested`]).
+/// A placement nested in an input of another ([`ScenePlacement::nested`]). Which of its outputs
+/// feeds the input, its format derives from the input and the scene's interface.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NestedPlacement<Inline, Values> {
-    /// Its output feeding the input.
-    pub output: SlotId,
+    /// The output the user wired it from into the input, before nesting it there: read only
+    /// where the format cannot tell which output feeds the input, its scene having several that
+    /// fit it. `None` for a default, or a scene picked for the input.
+    pub chosen_output: Option<SlotId>,
     pub placement: ScenePlacement<Inline, Values>,
 }
 
@@ -260,7 +263,7 @@ impl<Inline, Values> ScenePlacement<Inline, Values> {
         }
         nested.len().hash(compiled);
         for (input, nested) in nested {
-            (input, &nested.output).hash(compiled);
+            (input, &nested.chosen_output).hash(compiled);
             nested.placement.hash_compiled(compiled);
         }
     }

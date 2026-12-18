@@ -38,7 +38,7 @@ pub fn test() -> Result<Project> {
         GraphScene::new(disk_of_a_radius, scenes.clone()),
     ));
     let mut outline = ui_node("outline", StoredKind::placing_scene(OUTLINE));
-    let picked = nest(&mut outline, "shape", (DISK_GRAPH, "disk graph"), "shape")?;
+    let picked = nest(&mut outline, "shape", (DISK_GRAPH, "disk graph"))?;
     let radius = (
         ValueKey::AuthoredValue {
             scene: ROOT,

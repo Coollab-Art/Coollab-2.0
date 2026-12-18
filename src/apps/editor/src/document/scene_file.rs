@@ -221,12 +221,17 @@ impl PortableNodes {
                     node: holder,
                     input: input_id(at.input.as_str()),
                 };
-                let from = OutPin {
-                    node: nested,
-                    output: at.output,
-                };
+                // Its scene or its holder still being read, the output it was wired from, if
+                // any: without a wire, it is pasted as a UiNode of its own.
+                let output = (document.nested_output(nested).ok()).or(at.chosen_output);
                 // One alone, its holder left out, feeds no input of the others.
-                if with_nested.contains(&holder) {
+                if let Some(output) = output
+                    && with_nested.contains(&holder)
+                {
+                    let from = OutPin {
+                        node: nested,
+                        output,
+                    };
                     nesting_wires.push(PortableWire {
                         wire: Wire { from, to },
                         conversion: None,
