@@ -121,8 +121,12 @@ jobs:
         # cdb on Windows, as the unit tests.
         shell: bash
         run: |
-          ${{ runner.os == 'Windows' && 'python ../.github/scripts/run_with_crash_stacks.py' || '' }} \
-            ./target/debug/tests --verbose ${{ inputs.skip_extras && '--ignore-group "_extras*"' || '' }}
+          tests=(./target/debug/tests --verbose ${{ inputs.skip_extras && '--ignore-group "_extras*"' || '' }})
+          if [ "$RUNNER_OS" = Windows ]; then
+            python "$GITHUB_WORKSPACE/.github/scripts/run_with_crash_stacks.py" "${tests[@]}"
+          else
+            "${tests[@]}"
+          fi
 
       # Each group's memory against its budget for this platform (src/tests/README.md,
       # "Budgets"), and each editor scenario's (guidelines/profiling.md): both benches
