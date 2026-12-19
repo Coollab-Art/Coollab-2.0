@@ -1,0 +1,8 @@
+// More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CompareAnisotropy
+//
+// Passes on Windows, differs on macOS (SSIM 0.979): the right sphere shows, sharp, the green label
+// of the "grooved" material's base colour texture. See `CI Failures.md`. Done when the CI runs of
+// all three systems pass it.
+[
+  {}
+]

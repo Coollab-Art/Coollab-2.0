@@ -1,4 +1,8 @@
 // More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MorphPrimitivesTest
+//
+// Passes on Windows, differs on macOS and Linux (SSIM 0.97): the checker floor is filtered
+// differently at a grazing angle. See `CI Failures.md`. Done when the CI runs of all three
+// systems pass it.
 [
   {
     "inputs": {

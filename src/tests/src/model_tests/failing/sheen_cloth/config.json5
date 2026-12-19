@@ -1,4 +1,7 @@
 // More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SheenCloth
+//
+// Passes on Windows, differs on macOS (SSIM 0.742): a dotted pattern over the cloth. See
+// `CI Failures.md`. Done when the CI runs of all three systems pass it.
 [
   {
     "inputs": {

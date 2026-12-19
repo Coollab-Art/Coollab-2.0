@@ -1,4 +1,8 @@
 // More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlamVelvetSofa
+//
+// Passes on Windows, differs on macOS (SSIM 0.629): the velvet's texture shows sharp where the
+// reference smooths it, as if read at a finer mip level. See `CI Failures.md`. Done when the CI
+// runs of all three systems pass it.
 [
   {
     "inputs": {
