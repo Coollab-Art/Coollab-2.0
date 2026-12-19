@@ -41,6 +41,13 @@ impl ValueAddress {
         match self {
             ValueAddress::Input { holder, slot } => {
                 let document = sources.document;
+                if document.is_input_default(*holder, slot) {
+                    return Err(user_error!(
+                        "input '{slot}' is the default of an input of its scene, which only placing the scene reads"
+                    )
+                    .fix("map the input of the node or the clip placing the scene")
+                    .fix("for a value a control drives inside the scene, use a Value node"));
+                }
                 let (values, declared) = document.node_input(*holder, slot)?;
                 let wired = (holder.node()).is_some_and(|node| {
                     document.shows_wire_into(InPin {

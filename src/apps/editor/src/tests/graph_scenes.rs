@@ -7,18 +7,18 @@ use crate::command::CommandCompletion;
 use crate::command::commands::graph::{
     AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetSlotValue,
 };
-use crate::command::commands::controllers::DriveValue;
-use crate::command::commands::{Placing, SceneToRun, preview, scene};
+use crate::command::commands::{Placing, SceneToRun, controllers, preview, scene};
 use crate::document::output_ui_node_pin;
 use crate::document::test_support::input;
 use crate::document::test_support::input_ui_node_pin;
 use crate::document::{
-    NodeId, PinKind, PortableNode, PortableNodes, SceneId, StoredKind, input_id, output_id,
-    ValueAddress, own_value_input,
+    HolderId, NodeId, PinKind, PortableNode, PortableNodes, SceneId, StoredKind, UiNodeKind,
+    ValueAddress, input_id, output_id, own_value_input,
 };
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
 use crate::type_look::Family;
+use control::{ControlKind, VirtualController};
 use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT};
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
@@ -107,6 +107,15 @@ fn input_node(editor: &TestEditor, scene: SceneId) -> NodeId {
         .unwrap()
 }
 
+/// The input the Input UiNode `input` declares on the UiNodes placing its graph.
+fn declared_input(editor: &TestEditor, input: NodeId) -> SlotId {
+    let UiNodeKind::Input(declaration) = editor.document().node(input).unwrap().payload.node.kind()
+    else {
+        panic!("{input} is an Input UiNode");
+    };
+    declaration.id.clone()
+}
+
 /// What the preview outputs: one number.
 fn previewed_number(editor: &mut TestEditor) -> f64 {
     editor.settle();
@@ -125,14 +134,7 @@ fn a_graph_scene_runs_inside_another_with_the_value_set_on_its_input() {
     let parent = editor.shown_scene();
     let doubling = doubling_scene(&mut editor);
     editor.run_command(scene::Show { scene: parent }).unwrap();
-    let placed = editor.node(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(doubling)),
-        place_at: PlaceAt::Free {
-            scene: parent,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
+    let placed = place_scene(&mut editor, parent, doubling);
     super::render_node(&mut editor, placed);
     assert_eq!(previewed_number(&mut editor), 2.0);
 
@@ -327,14 +329,7 @@ fn editing_a_soft_range_does_not_recompile() {
     let parent = editor.shown_scene();
     let doubling = doubling_scene(&mut editor);
     editor.run_command(scene::Show { scene: parent }).unwrap();
-    let placed = editor.node(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(doubling)),
-        place_at: PlaceAt::Free {
-            scene: parent,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
+    let placed = place_scene(&mut editor, parent, doubling);
     let value = add_intrinsic(&mut editor, parent, "value.number", Pos2::new(0.0, 200.0));
     wire_from_own(&mut editor, value, placed, "number");
     set_number(&mut editor, value, 1.5);
@@ -377,56 +372,61 @@ fn editing_a_soft_range_does_not_recompile() {
     assert_eq!(placed_input, EditingSpec::of_soft_range(0.0, 10.0));
 }
 
-/// A value driven onto the default of an Input whose graph the preview places rather than shows
-/// drives the input of its placement, where the default was copied: a control mapped onto it
-/// while the graph was shown keeps working once it is placed (report 2026-12-17-13b0eb41).
+/// An Input's default is what placing its scene copies, not a value the scene runs with: a
+/// control is mapped onto the input of the node placing the scene, never onto the default.
 #[test]
-fn a_value_driven_onto_a_placed_graph_s_input_drives_its_placement() {
+fn a_control_maps_onto_a_placed_input_not_onto_its_default() {
     let mut editor = TestEditor::new();
     let parent = editor.shown_scene();
     let doubling = doubling_scene(&mut editor);
     editor.run_command(scene::Show { scene: parent }).unwrap();
     let placed = place_scene(&mut editor, parent, doubling);
-    super::render_node(&mut editor, placed);
-    assert_eq!(previewed_number(&mut editor), 2.0);
+    let map = |holder: HolderId, slot: &str| controllers::Map {
+        target: ValueAddress::Input {
+            holder,
+            slot: SlotId::new(slot).unwrap(),
+        },
+        control: VirtualController::control(ControlKind::Slider(0)),
+        action: None,
+    };
 
+    let default = map(input_node(&editor, doubling).into(), VALUE_INPUT);
+    assert!(matches!(
+        editor.try_run_command(default),
+        Ok(CommandCompletion::Unavailable { .. })
+    ));
+    let declared = declared_input(&editor, input_node(&editor, doubling));
     editor
-        .run_command(DriveValue {
-            target: ValueAddress::Input {
-                holder: input_node(&editor, doubling).into(),
-                slot: SlotId::new(VALUE_INPUT).unwrap(),
-            },
-            value: Value::Number(NumberValue(3.0)),
-        })
+        .run_command(map(placed.into(), declared.as_str()))
         .unwrap();
-    editor.settle();
-    assert_eq!(previewed_number(&mut editor), 6.0);
 }
 
-/// An Event triggered on the default of an Input whose graph the preview places triggers the
-/// input of its placement: the default itself is read by nothing (report 2026-12-17-13b0eb41).
+/// Triggering an Event Input's default while its scene is placed says to trigger the input of
+/// the node placing it, which triggers (report 2026-12-17-13b0eb41).
 #[test]
-fn an_event_triggered_on_a_placed_graph_s_input_triggers_its_placement() {
+fn an_event_input_s_default_is_triggered_through_the_node_placing_it() {
     let mut editor = TestEditor::new();
     let parent = editor.shown_scene();
     let passing = editor.add_blank_graph_scene();
     let event = add_intrinsic(&mut editor, passing, "input.event", Pos2::ZERO);
     let output = add_intrinsic(&mut editor, passing, "output.event", Pos2::new(400.0, 0.0));
-    editor
-        .run_command(Connect {
-            from: input_ui_node_pin(event),
-            to: output_ui_node_pin(output),
-            quick_fix: None,
-        })
-        .unwrap();
+    wire_into_output(&mut editor, event, GRAPH_UI_NODE_PIN, output);
     editor.run_command(scene::Show { scene: parent }).unwrap();
     let placed = place_scene(&mut editor, parent, passing);
     super::render_node(&mut editor, placed);
 
+    let default = preview::TriggerEvent {
+        holder: event.into(),
+        slot: SlotId::new(VALUE_INPUT).unwrap(),
+    };
+    assert!(matches!(
+        editor.try_run_command(default),
+        Ok(CommandCompletion::Unavailable { .. })
+    ));
     editor
         .run_command(preview::TriggerEvent {
-            holder: event.into(),
-            slot: SlotId::new(VALUE_INPUT).unwrap(),
+            holder: placed.into(),
+            slot: declared_input(&editor, event),
         })
         .unwrap();
 }
@@ -462,14 +462,7 @@ fn a_percentage_is_remapped_onto_the_range_the_input_showed_when_connected() {
     };
     show_range(&mut editor, 2.0, 10.0);
     editor.run_command(scene::Show { scene: parent }).unwrap();
-    let placed = editor.node(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(doubling)),
-        place_at: PlaceAt::Free {
-            scene: parent,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
+    let placed = place_scene(&mut editor, parent, doubling);
     let level = add_intrinsic(
         &mut editor,
         parent,
@@ -517,14 +510,7 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
     let parent = editor.shown_scene();
     let doubling = doubling_scene(&mut editor);
     editor.run_command(scene::Show { scene: parent }).unwrap();
-    let placed = editor.node(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(doubling)),
-        place_at: PlaceAt::Free {
-            scene: parent,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
+    let placed = place_scene(&mut editor, parent, doubling);
     let set_on_placed = |editor: &TestEditor| {
         editor
             .document()
@@ -647,14 +633,7 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
     wire_into_output(&mut editor, time, GRAPH_UI_NODE_PIN, now);
 
     editor.run_command(scene::Show { scene: parent }).unwrap();
-    let placed = editor.node(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(clock)),
-        place_at: PlaceAt::Free {
-            scene: parent,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
+    let placed = place_scene(&mut editor, parent, clock);
     let pins: Vec<bool> = editor
         .document()
         .node(placed)
@@ -708,14 +687,7 @@ fn a_nested_scene_reading_the_render_aspect_ratio_input_is_given_the_render_s() 
     wire_into_output(&mut editor, ratio, GRAPH_UI_NODE_PIN, output);
 
     editor.run_command(scene::Show { scene: parent }).unwrap();
-    let placed = editor.node(AddNode {
-        placing: Placing::Scene(SceneToRun::Scene(measuring)),
-        place_at: PlaceAt::Free {
-            scene: parent,
-            top_left: Pos2::ZERO,
-        },
-        input: None,
-    });
+    let placed = place_scene(&mut editor, parent, measuring);
     super::render_node(&mut editor, placed);
     editor.settle();
     editor.step();

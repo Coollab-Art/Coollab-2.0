@@ -811,8 +811,7 @@ impl Document {
 
     /// The Switcher scenes, in no particular order.
     pub fn switchers(&self) -> impl Iterator<Item = (SceneId, &EntryInProject, &SwitcherSource)> {
-        (self.scenes.iter())
-            .filter_map(|(id, scene)| Some((*id, scene, scene.switcher_source()?)))
+        (self.scenes.iter()).filter_map(|(id, scene)| Some((*id, scene, scene.switcher_source()?)))
     }
 
     /// The scenes the scene view shows - node graphs, particle scenes and Switchers - in their
@@ -876,6 +875,17 @@ impl Document {
     /// The scene the UiNode, the placement or the layer `id` is in.
     pub fn scene_of(&self, id: impl Into<HolderId>) -> Option<SceneId> {
         self.scene_of.get(&id.into()).copied()
+    }
+
+    /// Whether the input `slot` of `holder` is an Input UiNode's default: what placing its scene
+    /// copies onto the placement, then read there, and read by nothing while the scene is placed
+    /// (`376-Mappings Following a Placed Graph.md`).
+    pub fn is_input_default(&self, holder: impl Into<HolderId>, slot: &SlotId) -> bool {
+        let Some(node) = holder.into().node().and_then(|node| self.node(node)) else {
+            return false;
+        };
+        matches!(node.payload.node.kind(), UiNodeKind::Input(_))
+            && input_id(slot.as_str()) == own_value_input()
     }
 
     /// The input `slot` of `holder`, or why there is no such input.

@@ -614,7 +614,8 @@ pub(crate) fn inherited_roles(
                 add(InheritedRole::Clock(role));
             }
             // A scene only its placement holds (an Audio Levels) reads its roles too, resolved as
-            // lowering resolves it.
+            // lowering resolves it. One that fails to resolve declares nothing: its lowering
+            // reports why.
             let Ok(scene) = placed.scene(scenes) else {
                 continue;
             };

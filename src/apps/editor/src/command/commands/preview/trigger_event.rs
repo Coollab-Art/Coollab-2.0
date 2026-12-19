@@ -2,20 +2,17 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::HolderId;
-use crate::preview_reach::PreviewReach;
+use crate::document::{Document, HolderId};
 use runtime::ValueKey;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// Trigger an Event input of a node nothing is wired into, an Event Value
 /// node's value among them, for the preview's next step: a paused preview
-/// fires it once it plays or its time is stepped. An Input node's default
-/// triggers the input of each placement of its scene the preview shows. A
-/// moment, not a value: nothing of the project changes, and there is nothing
-/// to undo.
+/// fires it once it plays or its time is stepped. A moment, not a value:
+/// nothing of the project changes, and there is nothing to undo.
 #[derive(Clone, Hash, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TriggerEvent {
@@ -28,22 +25,20 @@ pub struct TriggerEvent {
 }
 
 impl TriggerEvent {
-    /// The entries of the preview's value store it triggers: its input's, or the inputs of the
-    /// placements its Input node's default was copied onto ([`PreviewReach::driven_inputs`]),
-    /// those the preview reads.
-    fn keys(&self, ctx: &CommandContext) -> Vec<ValueKey> {
-        let reads = |key: &ValueKey| ctx.preview.reads_value(key);
-        (PreviewReach::of_context(ctx).driven_inputs(self.holder, &self.slot, reads).into_iter())
-            .filter_map(|(holder, slot)| ctx.document.unwired_input_key(holder, &slot))
-            .filter(|key| reads(key))
-            .collect()
+    fn key(&self, document: &Document) -> Option<ValueKey> {
+        document.unwired_input_key(self.holder, &self.slot)
     }
 }
 
 impl Command for TriggerEvent {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let keys = self.keys(ctx);
-        ctx.events_to_trigger.extend(keys);
+        let key = (self.key(ctx.document)).with_internal_context(|| {
+            format!(
+                "triggering \"{}\" of {}, which availability refuses",
+                self.slot, self.holder
+            )
+        })?;
+        ctx.events_to_trigger.push(key);
         Ok(CommandOutput::Nothing.into())
     }
 
@@ -65,7 +60,14 @@ impl Command for TriggerEvent {
                 self.slot, self.holder
             ));
         }
-        if self.keys(ctx).is_empty() {
+        let is_read = (self.key(ctx.document)).is_some_and(|key| ctx.preview.reads_value(&key));
+        if !is_read && ctx.document.is_input_default(self.holder, &self.slot) {
+            return Availability::unavailable(format!(
+                "{} is an input of its scene, whose default is read only while the scene is shown on its own: trigger the input of the node or the clip placing the scene",
+                self.holder
+            ));
+        }
+        if !is_read {
             return Availability::unavailable(format!(
                 "the preview does not read input \"{}\" of {}: preview a scene running it, with nothing wired into the input",
                 self.slot, self.holder

@@ -135,7 +135,7 @@ pub(super) fn show_node(
             part_hint(ui, input.archetype_part);
             hint(
                 ui,
-                "An input of the scene: the nodes placing the scene show a pin for it, starting at its default.",
+                "An input of the scene: the nodes placing the scene show a pin for it, starting at its default. A node placed already keeps its own copy, which its Inspector edits and a controller can drive: the default only reaches the nodes placed later, and the scene shown on its own. For a value a controller drives inside the scene, use a Value node.",
             );
             if !input.takes_a_value() {
                 let stand_in = (input.stand_in_function().ok().flatten())

@@ -3,11 +3,9 @@ use crate::command::commands::preview::{SetSpeed, speed_availability};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
-use crate::document::{HolderId, PreviewValue, ValueAddress};
-use crate::preview_reach::PreviewReach;
+use crate::document::{PreviewValue, ValueAddress};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::SlotId;
 use slots::prelude::Value;
 use std::time::Duration;
 use utils::{OptionExt, Result, internal_error};
@@ -30,19 +28,11 @@ pub struct DriveValue {
 impl Command for DriveValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let set: Box<dyn Command> = match self.target {
-            ValueAddress::Input { holder, slot } => {
-                let mut completion = None;
-                for (holder, slot) in driven_inputs(ctx, holder, &slot) {
-                    let set = SetSlotValue {
-                        holder,
-                        slot,
-                        value: Some(self.value.clone()),
-                    };
-                    completion = Some(Box::new(set).execute(ctx)?);
-                }
-                return completion
-                    .internal_context("driving an input that drives no input of the preview");
-            }
+            ValueAddress::Input { holder, slot } => Box::new(SetSlotValue {
+                holder,
+                slot,
+                value: Some(self.value),
+            }),
             ValueAddress::Preview(PreviewValue::Speed) => Box::new(SetSpeed {
                 speed: (self.value.scalar()).internal_context(
                     "driving the preview's speed to a value availability refuses",
@@ -60,12 +50,9 @@ impl Command for DriveValue {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match &self.target {
-            ValueAddress::Input { holder, slot } => (driven_inputs(ctx, *holder, slot).iter())
-                .fold(Availability::Available, |availability, (holder, slot)| {
-                    availability.and_then(|| {
-                        slot_value_availability(ctx, *holder, slot, Some(&self.value))
-                    })
-                }),
+            ValueAddress::Input { holder, slot } => {
+                slot_value_availability(ctx, *holder, slot, Some(&self.value))
+            }
             ValueAddress::Preview(PreviewValue::Speed) => match self.value.scalar() {
                 Some(speed) => speed_availability(ctx, speed),
                 None => Availability::unavailable(format!(
@@ -92,13 +79,6 @@ impl Command for DriveValue {
             idle_timeout: Some(GESTURE_ENDS_AFTER),
         })
     }
-}
-
-/// What a value set on the input `slot` of `holder` sets: the input itself, or for an Input
-/// node's default the preview does not read, the inputs of the placements of its graph it shows
-/// ([`PreviewReach::driven_inputs`]).
-fn driven_inputs(ctx: &CommandContext, holder: HolderId, slot: &SlotId) -> Vec<(HolderId, SlotId)> {
-    PreviewReach::of_context(ctx).driven_inputs(holder, slot, |key| ctx.preview.reads_value(key))
 }
 
 impl StaticRisk for DriveValue {

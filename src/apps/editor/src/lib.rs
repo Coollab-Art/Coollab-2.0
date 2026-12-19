@@ -61,7 +61,6 @@ mod preview;
 mod preview_capture;
 mod preview_png;
 mod preview_profile;
-mod preview_reach;
 mod progress_bars;
 mod project;
 mod project_tab;

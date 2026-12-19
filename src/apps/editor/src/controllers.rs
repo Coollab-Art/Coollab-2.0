@@ -7,10 +7,10 @@
 
 use crate::command::commands::controllers;
 use crate::command::{Command, CommandContext};
-use crate::document::{Document, Edit, MappingId, ValueAddress};
+use crate::document::{Document, Edit, HolderId, MappingId, SceneId, ValueAddress};
 use crate::errors::{Errors, Location, StatusKey};
 use crate::mappable_value::ValueSources;
-use crate::preview_reach::PreviewReach;
+use crate::switchers_shown::SwitchersShown;
 use control::{
     Action, Devices, MappableValue, Mapping, OpenDevices, Routed, Router, TakeoverState,
 };
@@ -120,12 +120,11 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
         .collect();
     // A mapping onto a value the preview does not show is not listed: the router forgets its
     // takeover, which starts afresh once the value is shown again.
-    let preview = &*ctx.preview;
     let reach = (!verified.is_empty()).then(|| {
         PreviewReach::of(
             sources.document,
             ctx.node_graph.shown_scene(sources.document),
-            preview.switchers_shown(),
+            ctx.preview.switchers_shown(),
         )
     });
     let usable: Vec<(MappingId, ValueAddress, &Mapping)> = (sources.document)
@@ -143,10 +142,7 @@ pub fn commands_from_controls(ctx: &mut CommandContext) -> Vec<Box<dyn Command>>
         |control| sources.document.control_reading(control),
         |target| {
             let (id, _, _) = usable.iter().find(|(_, usable, _)| usable == target)?;
-            let current = &verified.get(id)?.as_ref().ok()?.current;
-            let driven = (reach.as_ref())
-                .and_then(|reach| reach.driven_value(target, |key| preview.reads_value(key)));
-            Some(driven.unwrap_or_else(|| current.clone()))
+            Some(verified.get(id)?.as_ref().ok()?.current.clone())
         },
     );
     wake_when_learn_decides(controllers, ctx.tasks, now, ctx.errors);
@@ -192,6 +188,71 @@ fn commands_of(
         }
     }
     commands
+}
+
+/// What of the project the preview shows, for the mappings it lists: the scene it shows, and the
+/// scenes placed by what it shows, transitively. Of a Switcher shown, a clip only while its layer
+/// shows it, or fades it out; a layer, its transition and its blend always.
+struct PreviewReach<'a> {
+    document: &'a Document,
+    switchers_shown: &'a SwitchersShown,
+    scenes: BTreeSet<SceneId>,
+}
+
+impl<'a> PreviewReach<'a> {
+    fn of(
+        document: &'a Document,
+        root: Option<SceneId>,
+        switchers_shown: &'a SwitchersShown,
+    ) -> Self {
+        let mut reach = Self {
+            document,
+            switchers_shown,
+            scenes: root.into_iter().collect(),
+        };
+        // From the root, the scenes each scene reached places where it is shown, each once.
+        let mut to_visit: Vec<SceneId> = root.into_iter().collect();
+        while let Some(scene) = to_visit.pop() {
+            let placed: Vec<SceneId> = (document.placements_in(scene))
+                .filter(|(id, _)| reach.reaches_id((*id).into()))
+                .filter_map(|(_, placement)| placement.placed.scene())
+                .collect();
+            for placed in placed {
+                if reach.scenes.insert(placed) {
+                    to_visit.push(placed);
+                }
+            }
+        }
+        reach
+    }
+
+    /// Whether the preview shows `target`; a value of its playback always.
+    fn reaches(&self, target: &ValueAddress) -> bool {
+        match target {
+            ValueAddress::Input { holder, .. } => self.reaches_id(*holder),
+            ValueAddress::Preview(_) | ValueAddress::PreviewEvent(_) => true,
+        }
+    }
+
+    /// Whether the preview shows `holder`: a UiNode, a clip, a layer or a placement nested in one.
+    fn reaches_id(&self, holder: HolderId) -> bool {
+        let Some(scene) = self.document.scene_of(holder) else {
+            return false;
+        };
+        if !self.scenes.contains(&scene) {
+            return false;
+        }
+        let Some(switcher) = self.document.switcher(scene) else {
+            return true;
+        };
+        let root = switcher.root_of(holder).node();
+        match root.and_then(|node| Some((node, switcher.clips().get(&node)?))) {
+            Some((clip, projected)) => {
+                (self.switchers_shown).is_clip_shown(self.document, scene, (clip, projected.cell))
+            }
+            None => true,
+        }
+    }
 }
 
 /// Keeps a task sleeping until the control change being learned is learned even if it sends
