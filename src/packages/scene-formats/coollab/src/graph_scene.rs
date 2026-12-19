@@ -605,7 +605,7 @@ pub(crate) fn inherited_roles(
         if let UiNodeKind::InheritedInput(input) = &node.kind() {
             add(input.role.clone());
         }
-        let (Some(_), Some(placement)) = (node.kind().scene(), node.placement()) else {
+        let Some(placement) = node.placement().filter(|_| node.kind().places_a_scene()) else {
             continue;
         };
         // The placements nested in it read their roles where it is placed.
@@ -613,10 +613,12 @@ pub(crate) fn inherited_roles(
             for role in placed.update_rate.clock_roles() {
                 add(InheritedRole::Clock(role));
             }
-            let Some(scene) = placed.placed.placed_entry() else {
+            // A scene only its placement holds (an Audio Levels) reads its roles too, resolved as
+            // lowering resolves it.
+            let Ok(scene) = placed.scene(scenes) else {
                 continue;
             };
-            let Some(interface) = scenes.interface(scene) else {
+            let Some(interface) = scene.interface().ready() else {
                 continue;
             };
             let is_top = rank == 0;

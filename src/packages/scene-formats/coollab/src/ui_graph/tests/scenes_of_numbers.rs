@@ -834,8 +834,9 @@ fn a_wire_into_a_missing_member_is_an_error() {
 /// interface, and a graph places another.
 mod graph_scenes {
     use super::*;
+    use crate::built_in::AUDIO_WINDOW;
     use crate::{
-        GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, InputDeclaration,
+        AudioBands, GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, InputDeclaration,
         OutputDeclaration, ValueDeclaration, graph_interface,
     };
     use slots::prelude::{FrequencyValue, NumberValue, Value};
@@ -1370,7 +1371,8 @@ mod graph_scenes {
 
     /// The inherited inputs a graph declares are those its lowering
     /// reads, whatever reads them - a Time Input, a placed scene's
-    /// role input or its image input left unwired, a UiNode at a rate
+    /// role input or its image input left unwired, the one of a scene only
+    /// its UiNode holds (Audio Levels), a UiNode at a rate
     /// of its own - and only for what its Output depends on.
     #[test]
     fn a_graph_declares_each_inherited_input_its_lowering_reads() {
@@ -1400,7 +1402,20 @@ mod graph_scenes {
             node
         };
         let time = InheritedRole::Clock(ClockRole::CurrentTime);
+        let bands = AudioBands::default();
+        let first_band = bands.bands()[0].output_id().unwrap();
         let cases = [
+            (
+                "an Audio Levels, a scene only its UiNode holds",
+                vec![
+                    ui_node_of(StoredKind::audio_levels(bands), "levels"),
+                    output("level", ValueType::Number),
+                ],
+                vec![into_output(0, first_band.as_str(), 1)],
+                vec![InheritedRole::Audio {
+                    history: AUDIO_WINDOW,
+                }],
+            ),
             (
                 "a Time Input",
                 vec![time_input(), output("now", ValueType::TimePoint)],
