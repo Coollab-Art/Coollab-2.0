@@ -15,6 +15,8 @@ Each version starts with its **Highlights**, a few lines for users on what chang
 
 ### All changes
 
+- 🐛 On a computer rendering without a graphics card, a Switcher layer crossfading between two images no longer freezes or crashes Coollab: the shader reading them was so big that Windows' software renderer took minutes to compile it.
+
 - 🐛 A Switcher scene can be placed in a node graph, like any scene you make, and in a cell of another Switcher: the nodes menu did not list it.
 - 🤏 A project's last scene can be deleted: the canvas then offers the scenes to add, and the project stays empty when opened again.
 - 🐛 A transition scene of your own picked for a Switcher's layer crossfades, in a project saved before too: the switch cut instantly, the layer still reading the output of the transition it replaced. A blend scene of your own picked for a layer failed with an internal error, for the same reason. A new version of a library scene renaming its output no longer drops what it feeds: a function picked for an input keeps feeding it, and a wire out of the renamed output follows it.
