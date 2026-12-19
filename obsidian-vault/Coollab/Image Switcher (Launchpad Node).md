@@ -75,3 +75,6 @@ So a "Launchpad Scene" would be just a regular graph scene, with a Launchpad Nod
 - A transition can only be picked from the node library. It should be able to be a [[Sketch Node]] / a user-authored graph, once a graph is exposed as a node - which is the same mechanism the scenes want
 - Only one transition per layer (was per switcher before the Switcher scene), applied to every switch of that layer. Per-clip incoming transitions (Resolume-style) were deliberately deferred until one transition per layer proves out
 - The transition's duration is a pin defaulting to 0.5 s. No easing - progress is linear in time. An easing curve belongs on the transition node itself or as a curve on the pin?
+- Manual transition progress, deferred (its usefulness is unproven): a crossfade driven by a hardware fader. If it comes back, the override lives on the host - the Switcher, or more likely a future A/B mixer whose T-bar drives a transition - never on the transition's hidden `progress`, which the host fills
+- A fade in is a transition from a transparent `from`, which removes the need for a separate fader
+- An idea, not proposed: a clip's while-hidden default derived from its scene's `duration` query (finite restarts, infinite continues). It would change behaviour by a property the user never sees

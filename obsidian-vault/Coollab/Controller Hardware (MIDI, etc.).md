@@ -1,1 +1,11 @@
 Make it easy to see all your current mappings (cf Anaïs request)
+- Controllers to implement at some point, each a backend of the one mapping model ([[MIDI]], `355-Controller Mappings.md`), which was checked against every one of them:
+	- [[OSC]] input, keyboard, gamepad (a joystick is a `Position2D` slot mapped to the stick's two axes)
+	- DMX input (Art-Net, sACN): a grandMA or another desk patching Coollab as a fixture; 16-bit DMX reads a coarse and a fine channel as one value; value ranges onto an `Enum` or `Integer` slot (the DMX convention "0-9 -> clip 1, 10-19 -> clip 2", the Switcher's selection)
+	- Timecode (LTC, MTC), as a source for the root clock ([[MIDI Clock]])
+	- GDTF export of the mappings, so a desk imports Coollab as a fixture
+	- CITP/MSEX: a desk showing scene thumbnails and selecting scenes
+	- DMX pixel-mapping output: a sink in the graph (`sink.input`), in `runtime` like NDI output, fed a fixture-layout Table ([[Tables]]), later importable from MVR
+	- OSC output, to drive other software
+	- Later, a whole device stream onto a structured slot: the notes held, all touches, tracked skeletons
+- Every source writes only on change: a desk resending unchanged channels 44 times a second produces nothing

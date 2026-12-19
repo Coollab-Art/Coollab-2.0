@@ -3,3 +3,8 @@
 - [ ] It would be neat to edit our Coollab tutorial videos inside Coollab. And our videos to present new versions. We could have a template ready, with scenes for the intro and outro.
 - [ ] Inspiration for features that are important to users: https://youtu.be/9tWEsqIgeDY
 - Exporting a span of time (a video, a sequence of images, a still at a given time) replays the scene from frame 0, stepping a simulation of its own awaited at the export's rate, so a frame is the same whatever the preview did - what an image export did for a while, before it rendered a fork of the preview instead, to show what the user sees (`228-Async Ops as Jobs.md`). Its cost is a step per frame since 0: show it as progress, and seek a [[Time]]-only scene without stepping? A state stepped live (a particle pool, a trail) is the one thing that needs the replay.
+- **Seeking a stateful scene exactly** (deferred by the slots plan to the timeline's design): scrubbing to 1:30 and seeing a trail as it would really be there needs the state at that time, so re-simulating:
+	- deterministic replay from the start or from the nearest snapshot, re-running the recorded clock sequence plus the recorded write intents and input streams (audio, later live video) - the same recording that replaying a show needs, since an audio-reactive show can't be replayed from the values alone
+	- state snapshots every N seconds to bound the replay (Houdini's simulation cache, After Effects caching particles), opt-in since GPU state costs memory
+	- fixed-rate clocks make the replay reproducible; a live clock reproduces only if its real deltas were recorded too
+	- Until a timeline exists, `time_jump` is the cheap answer: on a seek, each stateful UiNode clears, keeps or re-seeds

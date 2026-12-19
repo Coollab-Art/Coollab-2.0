@@ -11,3 +11,4 @@ What section F of the Slots plan described, which nothing consumes yet (`253-Roo
 - [ ] The fit policy chosen by the driver (an export option, two screens of different aspects) or on a wire, instead of the compiler's constant `Fit` + `Linear`
 - [ ] `slow_to_resize` on an image input: commit a size change on release
 - [ ] The `input_size` and `duration` queries
+- A `region_of_interest` role, if a case needs it: it would work like `render_size`, an inherited input with `for: [outputs]` (the slots plan's section F); a role the .mod protocol could adopt too

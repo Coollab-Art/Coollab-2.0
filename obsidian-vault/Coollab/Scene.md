@@ -144,3 +144,4 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 - The defaults and tables of a Switcher's placements do not converge across sessions the way a graph's do.
 - `PreviewSource` grows one method per piece of preview state the commands read (`switchers_shown` the latest).
 
+- An Input UiNode that nothing reads gets a hint on the UiNode ("this input isn't used"), the same for every type (the slots plan's section K). Forwarded inherited inputs can't be unused (they exist only because something reads them), so it concerns only Input UiNodes the user placed
