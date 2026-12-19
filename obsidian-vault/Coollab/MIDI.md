@@ -21,3 +21,4 @@ Expose all MIDI info (velocity, etc.)
 	- => NO, instance overrides (Unity prefab style: per-instance values and promotions by inner path, so Learn never edits a scene): read-only scenes with visible internals barely exist, and exposing already gives per-instance control
 - **Mapping processing** (smoothing, curves beyond a range), open: in the mapping itself, or by routing a mapping through a Shared Value ([[Variable]]) and UiNodes? See [[Wire Conversion]] for interpolating a periodic value
 - A per-mapping "exclusive" lock, if show safety ever needs it. => NO, locking every mapped slider in the UI: no editing without the hardware (prepping a show at home), and a value stuck if the controller disconnects mid-show
+- "Convert to input" on a mapped Value UiNode leaves its mapping broken: the Input's default can't be mapped (`376-Input Default Mappings.md`). Move the mapping onto the input of each UiNode placing the scene, or offer to?

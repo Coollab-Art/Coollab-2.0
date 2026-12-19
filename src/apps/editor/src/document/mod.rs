@@ -879,7 +879,7 @@ impl Document {
 
     /// Whether the input `slot` of `holder` is an Input UiNode's default: what placing its scene
     /// copies onto the placement, then read there, and read by nothing while the scene is placed
-    /// (`376-Mappings Following a Placed Graph.md`).
+    /// (`376-Input Default Mappings.md`).
     pub fn is_input_default(&self, holder: impl Into<HolderId>, slot: &SlotId) -> bool {
         let Some(node) = holder.into().node().and_then(|node| self.node(node)) else {
             return false;
