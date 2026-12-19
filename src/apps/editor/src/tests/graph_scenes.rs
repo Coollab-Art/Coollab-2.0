@@ -7,13 +7,14 @@ use crate::command::CommandCompletion;
 use crate::command::commands::graph::{
     AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetSlotValue,
 };
+use crate::command::commands::controllers::DriveValue;
 use crate::command::commands::{Placing, SceneToRun, preview, scene};
 use crate::document::output_ui_node_pin;
 use crate::document::test_support::input;
 use crate::document::test_support::input_ui_node_pin;
 use crate::document::{
     NodeId, PinKind, PortableNode, PortableNodes, SceneId, StoredKind, input_id, output_id,
-    own_value_input,
+    ValueAddress, own_value_input,
 };
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -374,6 +375,72 @@ fn editing_a_soft_range_does_not_recompile() {
         .editing_spec
         .clone();
     assert_eq!(placed_input, EditingSpec::of_soft_range(0.0, 10.0));
+}
+
+/// A value driven onto the default of an Input whose graph the preview places rather than shows
+/// drives the input of its placement, where the default was copied: a control mapped onto it
+/// while the graph was shown keeps working once it is placed (report 2026-12-17-13b0eb41).
+#[test]
+fn a_value_driven_onto_a_placed_graph_s_input_drives_its_placement() {
+    let mut editor = TestEditor::new();
+    let parent = editor.shown_scene();
+    let doubling = doubling_scene(&mut editor);
+    editor.run_command(scene::Show { scene: parent }).unwrap();
+    let placed = place_scene(&mut editor, parent, doubling);
+    super::render_node(&mut editor, placed);
+    assert_eq!(previewed_number(&mut editor), 2.0);
+
+    editor
+        .run_command(DriveValue {
+            target: ValueAddress::Input {
+                holder: input_node(&editor, doubling).into(),
+                slot: SlotId::new(VALUE_INPUT).unwrap(),
+            },
+            value: Value::Number(NumberValue(3.0)),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(previewed_number(&mut editor), 6.0);
+}
+
+/// An Event triggered on the default of an Input whose graph the preview places triggers the
+/// input of its placement: the default itself is read by nothing (report 2026-12-17-13b0eb41).
+#[test]
+fn an_event_triggered_on_a_placed_graph_s_input_triggers_its_placement() {
+    let mut editor = TestEditor::new();
+    let parent = editor.shown_scene();
+    let passing = editor.add_blank_graph_scene();
+    let event = add_intrinsic(&mut editor, passing, "input.event", Pos2::ZERO);
+    let output = add_intrinsic(&mut editor, passing, "output.event", Pos2::new(400.0, 0.0));
+    editor
+        .run_command(Connect {
+            from: input_ui_node_pin(event),
+            to: output_ui_node_pin(output),
+            quick_fix: None,
+        })
+        .unwrap();
+    editor.run_command(scene::Show { scene: parent }).unwrap();
+    let placed = place_scene(&mut editor, parent, passing);
+    super::render_node(&mut editor, placed);
+
+    editor
+        .run_command(preview::TriggerEvent {
+            holder: event.into(),
+            slot: SlotId::new(VALUE_INPUT).unwrap(),
+        })
+        .unwrap();
+}
+
+/// Places the graph scene `placed` in `scene`.
+fn place_scene(editor: &mut TestEditor, scene: SceneId, placed: SceneId) -> NodeId {
+    editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(placed)),
+        place_at: PlaceAt::Free {
+            scene,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
+    })
 }
 
 /// A percentage wired into a number is remapped onto the range the input shows when connected,
