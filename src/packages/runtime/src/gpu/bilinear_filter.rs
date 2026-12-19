@@ -44,16 +44,27 @@ pub fn bilinear_filter_wgsl(
     let filter_last = filter_size - vec2<i32>(1);
 "
     );
-    let mix = "mix(mix(filter_low_left, filter_low_right, filter_blend.x), mix(filter_high_left, filter_high_right, filter_blend.x), filter_blend.y)";
-    match outside {
+    // Bound first: an expression of `filter_base` would bind tighter to its last term.
+    for (side, raw) in SIDES {
+        wgsl += &format!("    let filter_{side}_raw = {raw};\n");
+    }
+    // Only the texels' coordinates, and whether they lie past an edge, depend on `outside`: the
+    // texels are loaded and passed through `per_texel` once, which keeps a shader filtering
+    // several images, each converting its texels, small enough for every driver to compile.
+    let masked = match outside {
         FilterOutside::Fixed(outside) => {
-            wgsl += &taps_wgsl(texture, level, outside, &per_texel);
-            wgsl += &format!("    let filtered = {mix};\n");
+            wgsl += &coordinates_wgsl(outside, "let ");
+            matches!(outside, Outside::Transparent)
         }
-        // `filter_outside` is uniform: only the chosen option's taps are loaded.
         FilterOutside::Read { position, constant } => {
-            wgsl +=
-                &format!("    var filtered: vec4<f32>;\n    let filter_outside = {position};\n");
+            wgsl += &format!(
+                r"    var filter_low: vec2<i32>;
+    var filter_high: vec2<i32>;
+    var filter_low_in = vec2<bool>(true);
+    var filter_high_in = vec2<bool>(true);
+    let filter_outside = {position};
+"
+            );
             let options = Outside::variants();
             for (index, option) in options.iter().enumerate() {
                 let branch = match index {
@@ -61,50 +72,61 @@ pub fn bilinear_filter_wgsl(
                     _ if index + 1 == options.len() => "else".to_owned(),
                     _ => format!("else if filter_outside == {}", constant(*option)),
                 };
-                wgsl += &format!(
-                    "    {branch} {{\n{}    filtered = {mix};\n    }}\n",
-                    taps_wgsl(texture, level, *option, &per_texel)
-                );
+                wgsl += &format!("    {branch} {{\n{}    }}\n", coordinates_wgsl(*option, ""));
             }
+            true
         }
+    };
+    wgsl += &taps_wgsl(texture, level, masked, &per_texel);
+    wgsl += "    let filtered = mix(mix(filter_low_left, filter_low_right, filter_blend.x), mix(filter_high_left, filter_high_right, filter_blend.x), filter_blend.y);\n";
+    wgsl
+}
+
+/// The two rows and columns of texels a filter reads, from the one before `filter_at` to the one
+/// after.
+const SIDES: [(&str, &str); 2] = [
+    ("low", "vec2<i32>(filter_base)"),
+    ("high", "vec2<i32>(filter_base) + vec2<i32>(1)"),
+];
+
+/// The statements setting `filter_low` and `filter_high`, the texels read for the raw ones past
+/// the edges as `outside` says, each statement starting with `binding` (`let ` or an assignment's
+/// nothing); and for `Outside::Transparent`, `filter_low_in` and `filter_high_in`, whether the raw
+/// ones lie inside.
+fn coordinates_wgsl(outside: Outside, binding: &str) -> String {
+    let mut wgsl = String::new();
+    for (side, _) in SIDES {
+        wgsl += &match outside {
+            Outside::Clamp => format!(
+                "    {binding}filter_{side} = clamp(filter_{side}_raw, vec2<i32>(0), filter_last);\n"
+            ),
+            Outside::Transparent => format!(
+                r"    {binding}filter_{side}_in = filter_{side}_raw >= vec2<i32>(0) & filter_{side}_raw < filter_size;
+    {binding}filter_{side} = clamp(filter_{side}_raw, vec2<i32>(0), filter_last);
+"
+            ),
+            Outside::Repeat => format!(
+                "    {binding}filter_{side} = ((filter_{side}_raw % filter_size) + filter_size) % filter_size;\n"
+            ),
+            Outside::Mirror => format!(
+                r"    let filter_{side}_folded = ((filter_{side}_raw % (2 * filter_size)) + 2 * filter_size) % (2 * filter_size);
+    {binding}filter_{side} = select(filter_{side}_folded, 2 * filter_size - vec2<i32>(1) - filter_{side}_folded, filter_{side}_folded >= filter_size);
+"
+            ),
+        };
     }
     wgsl
 }
 
 /// The statements binding the four texels `filter_low_left` to `filter_high_right` a filter mixes,
-/// past the edges read as `outside` says: zero there where it is transparent.
+/// zero where `masked` and `filter_low_in` or `filter_high_in` say it lies past an edge.
 fn taps_wgsl(
     texture: &str,
     level: &str,
-    outside: Outside,
+    masked: bool,
     per_texel: &impl Fn(&str) -> String,
 ) -> String {
     let mut wgsl = String::new();
-    for (side, raw) in [
-        ("low", "vec2<i32>(filter_base)"),
-        ("high", "vec2<i32>(filter_base) + vec2<i32>(1)"),
-    ] {
-        // Bound first: an expression of `raw` would bind tighter to its last term.
-        wgsl += &format!("    let filter_{side}_raw = {raw};\n");
-        wgsl += &match outside {
-            Outside::Clamp => format!(
-                "    let filter_{side} = clamp(filter_{side}_raw, vec2<i32>(0), filter_last);\n"
-            ),
-            Outside::Transparent => format!(
-                r"    let filter_{side}_in = filter_{side}_raw >= vec2<i32>(0) & filter_{side}_raw < filter_size;
-    let filter_{side} = clamp(filter_{side}_raw, vec2<i32>(0), filter_last);
-"
-            ),
-            Outside::Repeat => format!(
-                "    let filter_{side} = ((filter_{side}_raw % filter_size) + filter_size) % filter_size;\n"
-            ),
-            Outside::Mirror => format!(
-                r"    let filter_{side}_folded = ((filter_{side}_raw % (2 * filter_size)) + 2 * filter_size) % (2 * filter_size);
-    let filter_{side} = select(filter_{side}_folded, 2 * filter_size - vec2<i32>(1) - filter_{side}_folded, filter_{side}_folded >= filter_size);
-"
-            ),
-        };
-    }
     let corners = [
         ("filter_low_left", "filter_low", ("low", "low")),
         (
@@ -122,11 +144,10 @@ fn taps_wgsl(
     for (name, texel, (x, y)) in corners {
         let raw = format!("{name}_raw");
         let texel_wgsl = per_texel(&raw);
-        let value = match outside {
-            Outside::Transparent => {
-                format!("select(vec4<f32>(0.0), {texel_wgsl}, filter_{x}_in.x && filter_{y}_in.y)")
-            }
-            Outside::Mirror | Outside::Repeat | Outside::Clamp => texel_wgsl,
+        let value = if masked {
+            format!("select(vec4<f32>(0.0), {texel_wgsl}, filter_{x}_in.x && filter_{y}_in.y)")
+        } else {
+            texel_wgsl
         };
         wgsl += &format!(
             "    let {raw} = textureLoad({texture}, {texel}, {level});\n    let {name} = {value};\n"
