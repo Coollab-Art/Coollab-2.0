@@ -93,13 +93,15 @@ jobs:
       # On Linux and macOS, a test still running 4 minutes after libtest says it ran for 60 s gets
       # its test binary's stacks printed, and fails the step, instead of holding the runner until
       # the job's timeout: how a worker sleeping through the task scheduler's shutdown was found.
+      # On Windows, each test binary runs under cdb, which prints its stacks if it crashes.
       - name: Unit tests
         working-directory: src
         timeout-minutes: 45
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
-            cargo test --workspace --no-fail-fast ${{ env.FEATURES }}
+            CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER="python $GITHUB_WORKSPACE/.github/scripts/run_with_crash_stacks.py" \
+              cargo test --workspace --no-fail-fast ${{ env.FEATURES }}
           else
             python3 ../.github/scripts/test_with_hang_dump.py cargo test --workspace --no-fail-fast ${{ env.FEATURES }}
           fi
@@ -115,8 +117,12 @@ jobs:
       # instead of wrapping, and backtraces aren't munged by optimization.
       - name: Snapshot tests
         working-directory: src
-        # The binary the Build step made, not `cargo run`, which would rebuild (see Build).
-        run: ./target/debug/tests --verbose ${{ inputs.skip_extras && '--ignore-group "_extras*"' || '' }}
+        # The binary the Build step made, not `cargo run`, which would rebuild (see Build). Under
+        # cdb on Windows, as the unit tests.
+        shell: bash
+        run: |
+          ${{ runner.os == 'Windows' && 'python ../.github/scripts/run_with_crash_stacks.py' || '' }} \
+            ./target/debug/tests --verbose ${{ inputs.skip_extras && '--ignore-group "_extras*"' || '' }}
 
       # Each group's memory against its budget for this platform (src/tests/README.md,
       # "Budgets"), and each editor scenario's (guidelines/profiling.md): both benches
