@@ -304,6 +304,8 @@ pub struct Opened {
     /// Whether its folder exists: a new project's is created by its first
     /// change, so one left empty leaves nothing behind.
     pub on_disk: bool,
+    /// Whether it is a project made just now ([`Opened::new`]), which opening gives a first scene.
+    pub is_new: bool,
     pub loro: LoroDoc,
     /// What the user should know although the project opened: a change lost
     /// to a crash, history that could not be tidied up.
@@ -321,6 +323,7 @@ impl Opened {
             id,
             format: DOCUMENT_FORMAT,
             on_disk: false,
+            is_new: true,
             loro: LoroDoc::new(),
             warnings: Vec::new(),
             heartbeats: Vec::new(),
@@ -488,6 +491,7 @@ pub fn open(folder: &Path) -> Result<Opened> {
         id: manifest.id,
         format: manifest.format,
         on_disk: true,
+        is_new: false,
         loro,
         warnings,
         heartbeats,

@@ -130,7 +130,7 @@ pub fn show_cleanup_prompt(
         // one shown.
         // TODO(Scene) list only those no other scene uses, once scenes can be
         // used by others (the shared runtime plan).
-        for (scene, authored) in document.viewed_scenes() {
+        for (scene, authored) in document.authored_scenes() {
             if Some(scene) == shown_scene {
                 continue;
             }

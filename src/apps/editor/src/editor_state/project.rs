@@ -59,6 +59,7 @@ impl EditorState {
             id,
             format: _,
             on_disk,
+            is_new,
             loro,
             warnings,
             heartbeats,
@@ -70,9 +71,6 @@ impl EditorState {
         };
         let mut document = Document::from_loro(loro, derived)?;
         let written = document.own_change_count();
-        // A project its document holds nothing of yet: anything ever written, its scenes all
-        // deleted included, is no new project.
-        let is_new = document.loro().len_ops() == 0;
         // Who this session is, for the others; for a new project, a scene to place UiNodes in;
         // and the filters its UiNodes do not take cleared. Made after `written`, so they are
         // saved, and off the history, so they can't be undone.
@@ -83,6 +81,8 @@ impl EditorState {
             person: self.me(),
         }];
         first.extend(cleared.edits);
+        // Only a new project: one whose scenes were all deleted opens empty
+        // (`377-Empty Projects.md`).
         if is_new {
             let (id, name) = (new_scene_id()?, "Scene 1".to_owned());
             first.extend(graph_scene_edits(

@@ -2,9 +2,12 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Document, NodeId, ProjectedNode, SceneId, StoredKind, SwitcherSource};
+use crate::document::{
+    Document, EntryInProject, GraphSource, NodeId, ProjectedNode, SceneId, StoredKind,
+    SwitcherSource,
+};
 use crate::node_graph::{NodeGraphState, ViewSelection};
-use coollab_formats::{InlineScene, Placing};
+use coollab_formats::{AuthoredSceneKind, InlineScene, Placing};
 use egui_noodle::Node;
 use scene_format::Placed;
 use schemars::JsonSchema;
@@ -12,8 +15,9 @@ use serde::Deserialize;
 use serde_json::json;
 use utils::Result;
 
-/// The whole document as JSON: every node with its id, the scene it places
-/// and its position, every wire, every Switcher's grid, and which node the preview shows. What a driver
+/// The whole document as JSON: every scene in the scene bar's order - a graph's UiNodes, each
+/// with its id, the scene it places and its position, and its wires; a Switcher's grid - and
+/// which UiNode the preview shows. What a driver
 /// reads back to see what its commands did.
 #[derive(Deserialize, JsonSchema)]
 pub struct Dump;
@@ -38,26 +42,10 @@ impl Command for Dump {
 
 /// The whole document as JSON: what `document.dump` answers.
 fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json::Value {
-    let scenes: Vec<serde_json::Value> = document
-        .graph_scenes()
-        .map(|(id, scene, graph)| {
-            let nodes: Vec<serde_json::Value> = graph
-                .nodes()
-                .map(|(id, node)| node_json(id, node))
-                .collect();
-            json!({
-                "id": id,
-                "name": scene.name(),
-                "resolution_scale": graph.resolution_scale(),
-                "nodes": nodes,
-                "wires": graph.graph().wires(),
-            })
-        })
+    let scenes: Vec<serde_json::Value> = (document.authored_scenes())
+        .map(|(id, scene)| scene_json(id, scene))
         .collect();
-    let switchers: Vec<serde_json::Value> = (document.switchers())
-        .map(|(id, scene, switcher)| switcher_json(id, scene.name(), switcher))
-        .collect();
-    // The copies and the authored tables: what the authored scenes place.
+    // The entries that are no authored scene.
     let entries: Vec<serde_json::Value> = document
         .copies_and_tables()
         .map(|(id, scene)| {
@@ -72,7 +60,6 @@ fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json
         .collect();
     json!({
         "scenes": scenes,
-        "switchers": switchers,
         "entries": entries,
         "shown_scene": node_graph.shown_scene(document),
         "previewed_ui_node": node_graph.rendered_ui_node(document),
@@ -148,12 +135,36 @@ fn placed_json(placed: &Placing) -> serde_json::Value {
     }
 }
 
-/// The Switcher `id`, named `name`: its columns, its layers bottom first, each with what it
-/// nests (its transition, its blend), and its clips, each with its cell.
-fn switcher_json(id: SceneId, name: &str, switcher: &SwitcherSource) -> serde_json::Value {
-    let columns: Vec<serde_json::Value> = (switcher.settings().columns.iter())
-        .map(|column| json!({ "id": column.id, "name": column.name }))
+/// The authored scene `id`: its kind, and what it holds - a graph's UiNodes and wires, a
+/// Switcher's grid.
+fn scene_json(id: SceneId, scene: &EntryInProject) -> serde_json::Value {
+    let mut json = match (scene.graph_source(), scene.switcher_source()) {
+        (Some(graph), _) => graph_json(graph),
+        (None, Some(switcher)) => switcher_json(switcher),
+        (None, None) => json!({}),
+    };
+    json["id"] = json!(id);
+    json["name"] = json!(scene.name());
+    json["kind"] = json!(scene.authored_kind().map(AuthoredSceneKind::label));
+    json
+}
+
+/// What `graph` holds: its UiNodes and its wires.
+fn graph_json(graph: &GraphSource) -> serde_json::Value {
+    let nodes: Vec<serde_json::Value> = graph
+        .nodes()
+        .map(|(id, node)| node_json(id, node))
         .collect();
+    json!({
+        "resolution_scale": graph.resolution_scale(),
+        "nodes": nodes,
+        "wires": graph.graph().wires(),
+    })
+}
+
+/// What `switcher` holds: its columns, its layers bottom first, each with what it nests (its
+/// transition, its blend), and its clips, each with its cell.
+fn switcher_json(switcher: &SwitcherSource) -> serde_json::Value {
     let layers: Vec<serde_json::Value> = (switcher.stacked_layers().into_iter())
         .map(|(id, layer)| {
             let nested: serde_json::Map<String, serde_json::Value> = (layer.nested.iter())
@@ -173,9 +184,7 @@ fn switcher_json(id: SceneId, name: &str, switcher: &SwitcherSource) -> serde_js
         })
         .collect();
     json!({
-        "id": id,
-        "name": name,
-        "columns": columns,
+        "columns": switcher.settings().columns,
         "layers": layers,
         "clips": clips,
     })

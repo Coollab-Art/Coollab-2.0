@@ -10,7 +10,7 @@ use serde::Deserialize;
 use utils::{OptionExt, Result};
 
 /// Delete a scene and everything in it. Undo brings it back whole, which the
-/// notice it shows offers. The last one too: a project may hold no scene.
+/// notice it shows offers. Even the last scene: a project may hold none.
 #[derive(Clone, Hash, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Delete {

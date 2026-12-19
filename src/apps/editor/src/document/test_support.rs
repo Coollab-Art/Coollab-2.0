@@ -787,7 +787,7 @@ pub fn input(node: NodeId, name: &str) -> egui_noodle::InPin<NodeId> {
     }
 }
 
-/// The document's first scene, made if it has none.
+/// The document's first graph scene, made if it has none.
 pub fn scene(document: &mut Document) -> SceneId {
     if let Some((id, _, _)) = document.graph_scenes().next() {
         return id;

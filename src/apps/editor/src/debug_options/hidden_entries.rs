@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// each with where it comes from and the copies depending on it.
 pub fn show_hidden_entries(ui: &mut egui::Ui, document: &Document) {
     let hidden: Vec<_> = (document.copies_and_tables())
-        .filter(|(_, entry)| !entry.is_listed_in_project())
+        .filter(|(_, entry)| !entry.is_brought_in())
         .collect();
     if hidden.is_empty() {
         ui.label("The project holds no hidden entry.");

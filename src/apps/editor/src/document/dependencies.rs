@@ -431,7 +431,7 @@ fn main(p: vec2f) -> f32 {{
         let shapes = module_of(&document, ring, "coollab::shapes");
         let base = base_of(&document, ring);
         for module in [shapes, base] {
-            assert!(!document.scene(module).unwrap().is_listed_in_project());
+            assert!(!document.scene(module).unwrap().is_brought_in());
         }
         assert!(document.interface(ring).is_some());
 

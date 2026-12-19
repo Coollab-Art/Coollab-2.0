@@ -257,7 +257,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
 
     import(&mut editor, vec![picked.path().join("textured.fs")], None);
     let (_, scene) = editor.document().isfs().next().unwrap();
-    assert!(scene.is_listed_in_project());
+    assert!(scene.is_brought_in());
     assert_eq!(scene.assets().len(), 1);
 }
 

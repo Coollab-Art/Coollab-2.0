@@ -384,10 +384,10 @@ impl<G, S> EntryInProject<G, S> {
         !self.is_module() && !matches!(self.origin, Some(Origin::Library { .. }))
     }
 
-    /// Whether the Project lists it: a scene UiNodes place - a copy
-    /// or an authored table - not placed from a library.
-    pub fn is_listed_in_project(&self) -> bool {
-        self.authored_spec().is_none() && !matches!(self.origin, Some(Origin::Library { .. }))
+    /// Whether the Project lists it: what [`Self::is_placeable_from_project`] says, but an
+    /// authored scene, which the scene bar lists - a copy or an authored table.
+    pub fn is_brought_in(&self) -> bool {
+        self.authored_spec().is_none() && self.is_placeable_from_project()
     }
 }
 

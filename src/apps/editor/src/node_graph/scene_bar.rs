@@ -21,7 +21,7 @@ pub(super) fn show(
     commands: &mut CommandQueue,
 ) {
     ui.horizontal(|ui| {
-        for (id, scene) in document.viewed_scenes() {
+        for (id, scene) in document.authored_scenes() {
             match renaming {
                 Some((renamed, name)) if *renamed == id => {
                     match rename_in_place(ui, name, scene.name(), 120.0) {
@@ -78,7 +78,7 @@ pub(super) fn show(
 }
 
 /// What the canvas shows while the project has no scene: the scenes to add.
-pub(super) fn show_no_scene(ui: &mut Ui, commands: &mut CommandQueue) {
+pub(super) fn show_empty_project(ui: &mut Ui, commands: &mut CommandQueue) {
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() / 3.0);
         ui.weak("This project has no scene.");

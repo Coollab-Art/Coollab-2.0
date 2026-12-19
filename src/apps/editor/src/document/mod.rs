@@ -310,7 +310,7 @@ impl Document {
             if used_scenes.contains(&id) {
                 continue;
             }
-            if scene.is_listed_in_project() {
+            if scene.is_brought_in() {
                 unused.imported.push(id);
             } else {
                 unused.library.push(id);
@@ -478,8 +478,8 @@ impl Document {
             .find(|person| person.machine_id == machine_id)
     }
 
-    /// The entries UiNodes place but the authored scenes: the copies - of a
-    /// file, a built-in scene, a particle rule - and the authored tables.
+    /// The entries that are no authored scene: the copies - of a file, a
+    /// built-in scene, a particle rule - and the authored tables.
     pub fn copies_and_tables(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
         self.scenes
             .iter()
@@ -488,7 +488,7 @@ impl Document {
     }
 
     /// The entries a UiNode places as the project's own, whatever their kind
-    /// ([`EntryInProject::is_placeable_from_project`]), in no particular order.
+    /// ([`EntryInProject::is_placeable_from_project`]).
     pub fn placeable_project_entries(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
         (self.scenes.iter())
             .filter(|(_, scene)| scene.is_placeable_from_project())
@@ -575,7 +575,7 @@ impl Document {
     pub fn imported_scenes(&self) -> Vec<(SceneId, &EntryInProject)> {
         let mut imported: Vec<_> = self
             .copies_and_tables()
-            .filter(|(id, scene)| scene.is_listed_in_project() && self.interface(*id).is_some())
+            .filter(|(id, scene)| scene.is_brought_in() && self.interface(*id).is_some())
             .collect();
         imported.sort_by_key(|(_, scene)| scene.name());
         imported
@@ -804,7 +804,8 @@ impl Document {
                 .is_some_and(|graph| !graph.wires().iter().any(|wire| wire.from.node == node))
     }
 
-    /// The scenes holding a graph - node graphs and particle scenes - in their order, each with it.
+    /// The scenes holding a graph - node graphs and particle scenes - in their order, each with
+    /// its graph.
     pub fn graph_scenes(&self) -> impl Iterator<Item = (SceneId, &EntryInProject, &GraphSource)> {
         let scenes = (self.scenes.iter())
             .filter_map(|(id, scene)| Some((*id, scene, scene.graph_source()?)));
@@ -816,9 +817,9 @@ impl Document {
         (self.scenes.iter()).filter_map(|(id, scene)| Some((*id, scene, scene.switcher_source()?)))
     }
 
-    /// The scenes the scene view shows - node graphs, particle scenes and Switchers - in their
-    /// order.
-    pub fn viewed_scenes(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
+    /// The scenes the user authors, of every kind - node graphs, particle scenes and Switchers -
+    /// in their order: what the scene bar shows.
+    pub fn authored_scenes(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
         let scenes = (self.scenes.iter())
             .filter_map(|(id, scene)| Some((*id, scene, scene.authored_order()?)));
         (sorted_by_order(scenes, |(id, _, order)| (*order, *id)).into_iter())

@@ -224,9 +224,9 @@ impl NodeGraphState {
     pub fn shown_scene(&self, document: &Document) -> Option<SceneId> {
         self.shown
             .filter(|shown| {
-                document.scene_graph(*shown).is_some() || document.switcher(*shown).is_some()
+                (document.scene(*shown)).is_some_and(|scene| scene.authored_kind().is_some())
             })
-            .or_else(|| document.viewed_scenes().next().map(|(id, _)| id))
+            .or_else(|| document.authored_scenes().next().map(|(id, _)| id))
     }
 
     /// The graph of the scene the canvas shows.
@@ -401,7 +401,7 @@ impl NodeGraphState {
             commands,
         );
         let Some(scene) = shown else {
-            scene_bar::show_no_scene(ui, commands);
+            scene_bar::show_empty_project(ui, commands);
             return;
         };
         self.show_scene(scene);

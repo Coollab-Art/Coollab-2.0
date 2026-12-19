@@ -119,12 +119,12 @@ fn the_notice_of_a_deletion_undone_since_undoes_nothing() {
 /// The last scene is deleted like any other: the project then holds none, where nothing can be
 /// placed, and gets none back when opened again; undo brings it back.
 #[test]
-fn the_last_scene_is_deleted_and_none_comes_back() {
+fn the_last_scene_is_deleted_and_reopening_adds_none() {
     let mut editor = TestEditor::new();
     let scene = editor.shown_scene();
     editor.run_command(scene::Delete { scene }).unwrap();
     editor.settle();
-    assert_eq!(editor.document().viewed_scenes().count(), 0);
+    assert_eq!(editor.document().authored_scenes().count(), 0);
     let open_menu = nodes_menu::Open::default();
     let completion = editor.try_run_command(open_menu).unwrap();
     assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
@@ -134,7 +134,7 @@ fn the_last_scene_is_deleted_and_none_comes_back() {
     editor.run_command(scene::Delete { scene }).unwrap();
     editor.settle();
     let editor = editor.restart();
-    assert_eq!(editor.document().viewed_scenes().count(), 0);
+    assert_eq!(editor.document().authored_scenes().count(), 0);
 }
 
 /// Undo shows the scene it changed, so the user sees what it did.

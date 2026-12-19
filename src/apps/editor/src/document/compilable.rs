@@ -420,7 +420,7 @@ impl Document {
     fn after_landing(&mut self, entry: SceneId) -> Result<Landed> {
         self.revision += 1;
         let placing = BTreeSet::from([entry]);
-        let authored: Vec<SceneId> = self.viewed_scenes().map(|(scene, _)| scene).collect();
+        let authored: Vec<SceneId> = self.authored_scenes().map(|(scene, _)| scene).collect();
         let mut holding = BTreeSet::new();
         for scene in authored {
             if self.refresh_ui_nodes_of(scene, &placing)? {

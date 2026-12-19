@@ -325,7 +325,7 @@ fn placing_outline_copies_its_default_disk_once() {
     assert_eq!(copies_of(&editor, "Bricks/Disk.clbbrick"), 1);
     let document = editor.document();
     let disk = default_disk_of(&editor, outline);
-    assert!(!document.scene(disk).unwrap().is_listed_in_project());
+    assert!(!document.scene(disk).unwrap().is_brought_in());
     assert_eq!(
         document.entries_used_by(outline),
         BTreeSet::from([placed_entry(&editor, outline), disk])
