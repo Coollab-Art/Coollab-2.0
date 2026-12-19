@@ -4,6 +4,9 @@ Back as a Switcher scene, a grid of layers and clips with a clock per clip ([371
 - [ ] A selection per placement of a Switcher scene (two placements showing different clips): the grid would have to be opened on a placement, not on the scene
 - [ ] Live cells: the clip's own image in its cell (the shown clip's frame, a hidden clip's last one), instead of its scene's thumbnail at 1 s
 - [ ] A Switcher UiNode, a grid inside a graph, if a use asks for one
+- A clip playing at another speed: no per-clip speed setting, it would be fed a retimed clock by a [[Retime]] node, which waits for the Time plan (after Bundles)
+- Thumbnails of the scenes offered when filling a cell (nodes menu, pick dropdowns): see [[Thumbnail]]
+- Preparing the clip a layer may switch to next, so a switch shows it at once: [[Graph Warm-Up]], [[Preload]]
 
 ![[{4BFFEB1F-6A6D-4489-8451-AD5CF882E586}.png]]
 
@@ -70,5 +73,5 @@ So a "Launchpad Scene" would be just a regular graph scene, with a Launchpad Nod
 ## Open after [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md)
 
 - A transition can only be picked from the node library. It should be able to be a [[Sketch Node]] / a user-authored graph, once a graph is exposed as a node - which is the same mechanism the scenes want
-- Only one transition per switcher, applied to every switch. Per-scene incoming transitions (Resolume-style) were deliberately deferred until the single-transition case proves out
+- Only one transition per layer (was per switcher before the Switcher scene), applied to every switch of that layer. Per-clip incoming transitions (Resolume-style) were deliberately deferred until one transition per layer proves out
 - The transition's duration is a pin defaulting to 0.5 s. No easing - progress is linear in time. An easing curve belongs on the transition node itself or as a curve on the pin?
