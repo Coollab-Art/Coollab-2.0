@@ -124,15 +124,19 @@ pub(crate) fn sample_body_wgsl(
             && encoding.alpha() == Some(AlphaEncoding::Straight));
     let field = |name: &str| format!("{uniform_variable}.{name}");
     let constant = |option: Outside| option_constant(OUTSIDE_PREFIX, option.label());
-    let outside = match (grid, reading) {
+    let fixed_outside = match (grid, reading) {
         (GridShape::Texture1D, _) | (GridShape::Texture2D, ImageReading::AsATexture) => {
-            constant(Outside::Clamp)
+            Some(Outside::Clamp)
         }
-        (GridShape::Texture2D, ImageReading::OfTheScene) => field(&span.outside),
+        (GridShape::Texture2D, ImageReading::OfTheScene) => None,
     };
-    let read_outside = FilterOutside::Read {
-        position: &outside,
-        constant: &constant,
+    let outside = fixed_outside.map_or_else(|| field(&span.outside), constant);
+    let filter_outside = match fixed_outside {
+        Some(fixed) => FilterOutside::Fixed(fixed),
+        None => FilterOutside::Read {
+            position: &outside,
+            constant: &constant,
+        },
     };
     let (min, max) = (field(&span.region_min), field(&span.region_max));
     let level_statements = level_wgsl(texture, grid, reading, &min, &max);
@@ -148,7 +152,7 @@ pub(crate) fn sample_body_wgsl(
             constant(Outside::Transparent)
         ),
         None if is_straight_colour => {
-            bilinear_filter_wgsl(texture, "uv", level, read_outside, |texel| {
+            bilinear_filter_wgsl(texture, "uv", level, filter_outside, |texel| {
                 format!("vec4<f32>({texel}.rgb * {texel}.a, {texel}.a)")
             })
         }
@@ -157,11 +161,11 @@ pub(crate) fn sample_body_wgsl(
                 flags,
                 filtering: FlagsFiltering::ByHand,
                 ..
-            } => bilinear_filter_wgsl(texture, "uv", level, read_outside, |texel| {
+            } => bilinear_filter_wgsl(texture, "uv", level, filter_outside, |texel| {
                 format!("converted_by_flags({texel}, vec2<u32>({flags}.x, 0u))")
             }),
             SampledTexels::Encoded(_) | SampledTexels::ConvertedByFlags { .. } => {
-                bilinear_filter_wgsl(texture, "uv", level, read_outside, str::to_owned)
+                bilinear_filter_wgsl(texture, "uv", level, filter_outside, str::to_owned)
             }
         },
     };
