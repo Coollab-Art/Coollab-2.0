@@ -3,7 +3,7 @@
 
 use super::{connect, place, undo, wires};
 use crate::command::CommandCompletion;
-use crate::command::commands::{project, scene};
+use crate::command::commands::{nodes_menu, project, scene};
 use crate::document::SceneId;
 use crate::placeable::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -24,7 +24,7 @@ fn node_count(editor: &TestEditor, scene: SceneId) -> usize {
 #[test]
 fn a_new_project_has_one_scene() {
     let editor = TestEditor::new();
-    assert_eq!(editor.document().authored_scene_count(), 1);
+    assert_eq!(editor.document().graph_scenes().count(), 1);
 }
 
 #[test]
@@ -116,12 +116,25 @@ fn the_notice_of_a_deletion_undone_since_undoes_nothing() {
     assert_eq!(node_count(&editor, other), placed_before + 1);
 }
 
+/// The last scene is deleted like any other: the project then holds none, where nothing can be
+/// placed, and gets none back when opened again; undo brings it back.
 #[test]
-fn the_last_scene_cannot_be_deleted() {
+fn the_last_scene_is_deleted_and_none_comes_back() {
     let mut editor = TestEditor::new();
     let scene = editor.shown_scene();
-    let completion = editor.try_run_command(scene::Delete { scene }).unwrap();
+    editor.run_command(scene::Delete { scene }).unwrap();
+    editor.settle();
+    assert_eq!(editor.document().viewed_scenes().count(), 0);
+    let open_menu = nodes_menu::Open::default();
+    let completion = editor.try_run_command(open_menu).unwrap();
     assert!(matches!(completion, CommandCompletion::Unavailable { .. }));
+
+    undo(&mut editor);
+    assert!(editor.document().scene(scene).is_some());
+    editor.run_command(scene::Delete { scene }).unwrap();
+    editor.settle();
+    let editor = editor.restart();
+    assert_eq!(editor.document().viewed_scenes().count(), 0);
 }
 
 /// Undo shows the scene it changed, so the user sees what it did.
@@ -172,7 +185,7 @@ fn an_exported_scene_is_imported_into_another_project() {
     }
     let imported: Vec<SceneId> = editor
         .document()
-        .authored_scenes()
+        .graph_scenes()
         .map(|(id, _, _)| id)
         .filter(|id| node_count(&editor, *id) == 2)
         .collect();

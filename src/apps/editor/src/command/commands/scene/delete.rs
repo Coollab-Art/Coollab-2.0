@@ -10,8 +10,7 @@ use serde::Deserialize;
 use utils::{OptionExt, Result};
 
 /// Delete a scene and everything in it. Undo brings it back whole, which the
-/// notice it shows offers. The last node graph or particle scene can't be
-/// deleted: there would be nowhere to place a node.
+/// notice it shows offers. The last one too: a project may hold no scene.
 #[derive(Clone, Hash, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Delete {
@@ -40,12 +39,6 @@ impl Command for Delete {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if ctx.document.scene_graph(self.scene).is_some() && ctx.document.authored_scene_count() < 2
-        {
-            return Availability::unavailable(
-                "a project keeps at least one node graph or particle scene",
-            );
-        }
         super::require_scene(ctx, self.scene)
     }
 

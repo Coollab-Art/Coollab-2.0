@@ -395,7 +395,9 @@ fn show_empty_preview_hint(
         }
         // A Switcher shows what its layers show, transparent while they show nothing.
         Some(AuthoredSceneKind::Switcher) => return,
-        Some(AuthoredSceneKind::Graph) | None => match node_graph.rendered_ui_node(document) {
+        // The canvas says the project has no scene, and what to add.
+        None => return,
+        Some(AuthoredSceneKind::Graph) => match node_graph.rendered_ui_node(document) {
             None => {
                 "Add an Output node to the scene, and wire what it makes into it, to see it here."
                     .to_owned()

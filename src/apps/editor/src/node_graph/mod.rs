@@ -391,18 +391,20 @@ impl NodeGraphState {
         performance_badges: Option<PerformanceBadges>,
         (switchers_shown, thumbnails): (&SwitchersShown, &mut Thumbnails),
     ) {
-        let Some(scene) = self.shown_scene(document) else {
-            return;
-        };
-        self.show_scene(scene);
+        let shown = self.shown_scene(document);
         scene_bar::show(
             ui,
             document,
-            scene,
+            shown,
             &mut self.renaming,
             performance_badges.is_some(),
             commands,
         );
+        let Some(scene) = shown else {
+            scene_bar::show_no_scene(ui, commands);
+            return;
+        };
+        self.show_scene(scene);
         if let Some(switcher) = document.switcher(scene) {
             let context = GridContext {
                 document,

@@ -287,7 +287,7 @@ impl Document {
     pub(super) fn owned_entry_copy_edits(&self, library: &SceneLibrary) -> Result<Vec<Edit>> {
         let mut plan = DependencyPlan::new(library, Vec::new());
         let mut resolving = Vec::new();
-        let graphs = self.authored_scenes().map(|(scene, entry, source)| {
+        let graphs = self.graph_scenes().map(|(scene, entry, source)| {
             // What its bridged wires route through, too.
             let mut named: BTreeSet<LibraryEntryId> = (source.bridged_wires().into_iter())
                 .flat_map(|wire| wire.bridge.steps().iter().map(|step| step.entry()))

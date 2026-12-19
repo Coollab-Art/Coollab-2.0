@@ -130,7 +130,7 @@ fn a_particle_scene_holds_its_rule_across_a_restart() {
             .rule()
             .is_some()
     );
-    assert_eq!(document.authored_scene_count(), 2);
+    assert_eq!(document.graph_scenes().count(), 2);
 }
 
 /// A particle scene's particles are disks until set otherwise: setting their shape recompiles
@@ -736,7 +736,7 @@ fn an_exported_particle_scene_is_imported_as_one() {
     editor.run_command(scene::Import { path }).unwrap();
     editor.settle();
     let document = editor.document();
-    let (imported, _, _) = (document.authored_scenes())
+    let (imported, _, _) = (document.graph_scenes())
         .find(|(_, scene, _)| scene.authored_kind() == Some(AuthoredSceneKind::Particles))
         .unwrap();
     let held = (document.nodes()).find(|(id, _)| document.scene_of(*id) == Some(imported));

@@ -1109,14 +1109,14 @@ mod tests {
     fn shape(document: &Document) -> Shape {
         (
             document.graph().wires().iter().copied().collect(),
-            (document.authored_scenes())
+            (document.graph_scenes())
                 .flat_map(|(_, _, source)| source.nodes())
                 .map(|(id, node)| {
                     let what = node.payload.name(document.entries());
                     (id, node.pos, what, node.payload.node.slot_values().clone())
                 })
                 .collect(),
-            (document.authored_scenes())
+            (document.graph_scenes())
                 .flat_map(|(_, _, source)| {
                     (source.nested.iter()).filter_map(|(id, at)| {
                         let holder = source.nested_in_inputs_of(at.holder.node()?)?;

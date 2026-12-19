@@ -3,9 +3,11 @@
 
 use super::{
     forget_library_files, load_entries_after_opening, place, redo, reload_entries, reload_entry,
-    replaced, undo,
+    render_node, replaced, undo,
 };
-use crate::command::commands::graph::{Connect, PickImplementation, PickScene, SetSlotValue};
+use crate::command::commands::graph::{
+    AddNode, Connect, PickImplementation, PickScene, SetSlotValue,
+};
 use crate::command::commands::scene::{Add, NewScene, Show};
 use crate::command::commands::switcher::{
     AddColumn, AddLayer, FillCell, MoveClip, MoveColumn, MoveLayer, RemoveClip, RemoveColumn,
@@ -18,6 +20,7 @@ use crate::document::{
     Edit, GridCell, HolderId, NodeId, PlacementAt, SceneId, StoredKind, input_id, output_id,
     output_ui_node_pin,
 };
+use crate::placeable::{self, PlaceAt};
 use crate::test_harness::TestEditor;
 use coollab_formats::ui_graph::{Producer, owned_id};
 use coollab_formats::{
@@ -536,6 +539,97 @@ fn a_layer_crossfades_through_its_transition() {
     let (scene, layer) = add_switcher(&mut editor);
     let pixels = switching_in(&mut editor, scene, layer, AN_HOUR);
     assert!(fade_in(&pixels), "{pixels:?}");
+}
+
+/// Whether the nodes menu of the scene `into` lists the project's scene `scene`, and whether
+/// `into` may hold it.
+fn listed_in(editor: &TestEditor, into: SceneId, scene: SceneId) -> Option<bool> {
+    let placing = Placing::Scene(SceneToRun::Scene(scene));
+    (placeable::entries(editor.document(), editor.scene_library(), into).into_iter())
+        .find(|entry| entry.placing == placing)
+        .map(|entry| entry.placeable_here.is_ok())
+}
+
+/// A Switcher is placed in a node graph like any scene: its nodes menu lists it, and the UiNode
+/// placing it shows the clip its layer shows.
+#[test]
+fn a_switcher_is_placed_in_a_graph_and_shows_its_clip() {
+    let mut editor = TestEditor::new();
+    let graph = editor.shown_scene();
+    let (switcher, layer) = add_switcher(&mut editor);
+    switching_in(&mut editor, switcher, layer, Duration::ZERO);
+    editor.run_command(Show { scene: graph }).unwrap();
+    assert_eq!(listed_in(&editor, graph, switcher), Some(true));
+    let node = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(switcher)),
+        place_at: PlaceAt::Free {
+            scene: graph,
+            top_left: Pos2::ZERO,
+        },
+        input: None,
+    });
+    render_node(&mut editor, node);
+    let pixels: Vec<[u8; 4]> = (0..3)
+        .map(|_| {
+            editor.advance(Duration::from_millis(20));
+            editor.render_preview_middle_pixel().unwrap().unwrap()
+        })
+        .collect();
+    assert!(shown(&pixels), "{pixels:?}");
+}
+
+/// A Switcher one of whose clips places a graph is listed in that graph's nodes menu, greyed: it
+/// would place itself.
+#[test]
+fn a_switcher_placing_the_graph_holding_it_is_greyed() {
+    let mut editor = TestEditor::new();
+    let graph = editor.shown_scene();
+    let (switcher, layer) = add_switcher(&mut editor);
+    let cell = GridCell {
+        layer,
+        column: columns(&editor, switcher)[0],
+    };
+    editor
+        .run_command(FillCell {
+            scene: switcher,
+            cell,
+            place: Placing::Scene(SceneToRun::Scene(graph)),
+        })
+        .unwrap();
+    editor.settle();
+    // The graph's Output has nothing wired into it, which is not what this tests.
+    editor.take_error();
+    assert_eq!(listed_in(&editor, graph, switcher), Some(false));
+}
+
+/// A Switcher fills a cell of another, as any scene giving an image does.
+#[test]
+fn a_switcher_fills_a_cell_of_another() {
+    let mut editor = TestEditor::new();
+    let (inner, _) = add_switcher(&mut editor);
+    let (outer, layer) = add_switcher(&mut editor);
+    assert_eq!(listed_in(&editor, outer, inner), Some(true));
+    let cell = GridCell {
+        layer,
+        column: columns(&editor, outer)[0],
+    };
+    editor
+        .run_command(FillCell {
+            scene: outer,
+            cell,
+            place: Placing::Scene(SceneToRun::Scene(inner)),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(cell_of_scene(&editor, outer, inner), Some(cell));
+}
+
+/// The cell of the Switcher `scene` holding a clip placing `placed`.
+fn cell_of_scene(editor: &TestEditor, scene: SceneId, placed: SceneId) -> Option<GridCell> {
+    let switcher = editor.document().switcher(scene)?;
+    (switcher.clips().values())
+        .find(|clip| clip.placement.placed.scene() == Some(placed))
+        .map(|clip| clip.cell)
 }
 
 /// A new graph scene of `template`, shown, each of its parts wired through a UiNode placing the

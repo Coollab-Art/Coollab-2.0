@@ -1,7 +1,7 @@
 //! The row of scene tabs above the canvas: click to show one, double-click to
 //! rename it, right-click to rename or delete it, `+` to add one, asking
 //! what it is made from. At its end, the toggle of the UiNodes' performance
-//! badges.
+//! badges. Below it, while the project has no scene, what to add.
 //!
 //! No `x` on a tab: it reads as closing a tab, which loses nothing, where it
 //! would delete the scene (report `2026-12-09-94486b81`).
@@ -15,7 +15,7 @@ use egui::{Button, Ui};
 pub(super) fn show(
     ui: &mut Ui,
     document: &Document,
-    shown: SceneId,
+    shown: Option<SceneId>,
     renaming: &mut Option<(SceneId, String)>,
     show_performance: bool,
     commands: &mut CommandQueue,
@@ -36,7 +36,7 @@ pub(super) fn show(
                     }
                 }
                 _ => {
-                    let response = ui.selectable_label(id == shown, scene.name());
+                    let response = ui.selectable_label(Some(id) == shown, scene.name());
                     if response.double_clicked() {
                         *renaming = Some((id, scene.name().to_owned()));
                     } else if response.clicked() {
@@ -58,11 +58,8 @@ pub(super) fn show(
             }
         }
         ui.menu_button("+", |ui| {
-            for scene in commands::scene::NewScene::offered() {
-                let add = commands::scene::Add { scene };
-                if command_button_with(ui, commands, Button::new(scene.label()), add).clicked() {
-                    ui.close();
-                }
+            if add_scene_buttons(ui, commands) {
+                ui.close();
             }
         })
         .response
@@ -78,4 +75,23 @@ pub(super) fn show(
             }
         });
     });
+}
+
+/// What the canvas shows while the project has no scene: the scenes to add.
+pub(super) fn show_no_scene(ui: &mut Ui, commands: &mut CommandQueue) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(ui.available_height() / 3.0);
+        ui.weak("This project has no scene.");
+        add_scene_buttons(ui, commands);
+    });
+}
+
+/// A button adding each scene the user can add: whether one was clicked.
+fn add_scene_buttons(ui: &mut Ui, commands: &mut CommandQueue) -> bool {
+    let mut clicked = false;
+    for scene in commands::scene::NewScene::offered() {
+        let add = commands::scene::Add { scene };
+        clicked |= command_button_with(ui, commands, Button::new(scene.label()), add).clicked();
+    }
+    clicked
 }

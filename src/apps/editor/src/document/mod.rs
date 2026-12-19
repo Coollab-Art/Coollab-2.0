@@ -487,6 +487,14 @@ impl Document {
             .map(|(id, scene)| (*id, scene))
     }
 
+    /// The entries a UiNode places as the project's own, whatever their kind
+    /// ([`EntryInProject::is_placeable_from_project`]), in no particular order.
+    pub fn placeable_project_entries(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
+        (self.scenes.iter())
+            .filter(|(_, scene)| scene.is_placeable_from_project())
+            .map(|(id, scene)| (*id, scene))
+    }
+
     /// The first of `numbered(1)`, `numbered(2)`... that names no scene of the
     /// project.
     pub fn unused_scene_name(&self, numbered: impl Fn(u32) -> String) -> String {
@@ -796,14 +804,8 @@ impl Document {
                 .is_some_and(|graph| !graph.wires().iter().any(|wire| wire.from.node == node))
     }
 
-    pub fn authored_scene_count(&self) -> usize {
-        self.authored_scenes().count()
-    }
-
-    /// The authored scenes - node graphs and particle scenes - in their order.
-    pub fn authored_scenes(
-        &self,
-    ) -> impl Iterator<Item = (SceneId, &EntryInProject, &GraphSource)> {
+    /// The scenes holding a graph - node graphs and particle scenes - in their order, each with it.
+    pub fn graph_scenes(&self) -> impl Iterator<Item = (SceneId, &EntryInProject, &GraphSource)> {
         let scenes = (self.scenes.iter())
             .filter_map(|(id, scene)| Some((*id, scene, scene.graph_source()?)));
         sorted_by_order(scenes, |(id, _, graph)| (graph.order, *id)).into_iter()
@@ -860,15 +862,12 @@ impl Document {
         })
     }
 
-    /// The graph of the document's one authored scene, for a test that made one.
+    /// The graph of the document's one graph scene, for a test that made one.
     #[cfg(test)]
     pub fn graph(&self) -> &Graph<ProjectedNode, NodeId> {
-        let mut graphs = self.authored_scenes();
-        let (_, _, graph) = graphs.next().expect("the test expects one authored scene");
-        assert!(
-            graphs.next().is_none(),
-            "the test expects one authored scene"
-        );
+        let mut graphs = self.graph_scenes();
+        let (_, _, graph) = graphs.next().expect("the test expects one graph scene");
+        assert!(graphs.next().is_none(), "the test expects one graph scene");
         graph.graph()
     }
 

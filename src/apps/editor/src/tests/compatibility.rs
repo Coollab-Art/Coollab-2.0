@@ -66,7 +66,7 @@ fn every_release_s_project_still_opens() {
 
         assert_eq!(folder(&editor), opened.path(), "{}", release.display());
         let mut placed = 0;
-        for (_, _, scene) in editor.document().authored_scenes() {
+        for (_, _, scene) in editor.document().graph_scenes() {
             for (id, node) in scene.nodes() {
                 placed += 1;
                 if let InterfaceState::Failed(error) = node.payload.derived().interface_state()

@@ -423,11 +423,8 @@ fn project_entries<'a>(
     target: &Result<PlacementTarget>,
 ) -> Vec<PlaceableEntry<'a>> {
     let placements = document.placements();
-    let authored = document.authored_scenes().map(|(id, scene, _)| (id, scene));
-    let brought_in =
-        (document.copies_and_tables()).filter(|(_, scene)| scene.is_listed_in_project());
     let mut entries = Vec::new();
-    for (id, scene) in authored.chain(brought_in) {
+    for (id, scene) in document.placeable_project_entries() {
         let verify_placeable_here =
             |kind: StoredKind| document.verify_may_place(into, &kind, &placements);
         let placed =

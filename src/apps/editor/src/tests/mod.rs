@@ -299,14 +299,14 @@ fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
 fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
     editor
         .document()
-        .authored_scenes()
+        .graph_scenes()
         .flat_map(|(_, _, scene)| scene.graph().wires().iter().copied())
         .collect()
 }
 
 /// Every wire of every scene: what an undo must restore whole.
 fn all_wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
-    (editor.document().authored_scenes())
+    (editor.document().graph_scenes())
         .flat_map(|(_, _, scene)| scene.graph().wires().to_vec())
         .collect()
 }

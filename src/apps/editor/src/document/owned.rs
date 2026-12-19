@@ -247,7 +247,7 @@ impl Document {
     /// one whose output its scene cannot tell, or whose UiNodes are still being read.
     fn wires_moved_onto_renamed_outputs(&self) -> Vec<Edit> {
         let mut edits = Vec::new();
-        for (_, _, source) in self.authored_scenes() {
+        for (_, _, source) in self.graph_scenes() {
             for wire in source.held_wires() {
                 if let Some(moved) = self.moved_onto_renamed_output(source, wire) {
                     edits.push(Edit::Rewire(moved));
@@ -299,7 +299,7 @@ impl Document {
     /// ([`default_particle_renderer`]) from `library`, where the project holds a particle scene
     /// placing no renderer of its own and no copy of it.
     fn implicit_renderer_copy_edits(&self, library: &SceneLibrary) -> Result<Vec<Edit>> {
-        let draws_implicitly = (self.authored_scenes()).any(|(_, in_project, source)| {
+        let draws_implicitly = (self.graph_scenes()).any(|(_, in_project, source)| {
             in_project.particle_settings().is_some()
                 && !places_a_renderer(&PlanView::of(source), self.compilable_scenes())
         });
@@ -320,7 +320,7 @@ impl Document {
         let mut edits = Vec::new();
         let mut failures = BTreeMap::new();
         let renderer = self.implicit_renderer_copy();
-        for (scene, in_project, source) in self.authored_scenes() {
+        for (scene, in_project, source) in self.graph_scenes() {
             let implicit =
                 (in_project.particle_settings().and(renderer)).map(|renderer| ImplicitRenderer {
                     particle_scene: scene,

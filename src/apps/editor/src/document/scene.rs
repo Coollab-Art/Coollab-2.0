@@ -377,6 +377,13 @@ impl<G, S> EntryInProject<G, S> {
             .unwrap_or_default()
     }
 
+    /// Whether a UiNode places it as one of the project's own entries: a scene the user authored,
+    /// of any kind, or what they brought in. Never a module, which code imports, nor a copy of a
+    /// library entry, which the library's entry stands for.
+    pub fn is_placeable_from_project(&self) -> bool {
+        !self.is_module() && !matches!(self.origin, Some(Origin::Library { .. }))
+    }
+
     /// Whether the Project lists it: a scene UiNodes place - a copy
     /// or an authored table - not placed from a library.
     pub fn is_listed_in_project(&self) -> bool {

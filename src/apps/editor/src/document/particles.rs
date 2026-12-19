@@ -249,7 +249,7 @@ impl Document {
             .chain(changes.scenes.iter().copied())
             .collect();
         if changes.every_scene {
-            scenes.extend(self.authored_scenes().map(|(id, _, _)| id));
+            scenes.extend(self.graph_scenes().map(|(id, _, _)| id));
         }
         let mut edits = Vec::new();
         let mut turned_off = Vec::new();
